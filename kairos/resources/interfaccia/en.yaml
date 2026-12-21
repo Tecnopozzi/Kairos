@@ -1,0 +1,70 @@
+messages:
+  pipeline:
+    degrado: ⚠️ I can't reach your data right now, so what follows is not verified.
+    interrotto: (interrupted)
+    nessun_modello_credito: No model available — the selected one has run out of credit
+      or is unreachable.
+    inferenza_degenere: 'Degenerate inference: the model produced an unusable answer.
+      Try again shortly.'
+    non_riuscito: I couldn't do it.
+    manca_un_pezzo: I need one more thing to continue; I'll come back to it.
+    problema: Sorry, something went wrong. Please try again shortly.
+  router:
+    nessun_modello: 'I can''t think: none of the configured models answered. Check
+      the key in the configurator (/installazione) or the local gateway if you use
+      one; the logs show the line «TUTTE le catene ... esaurite».'
+    scudo_assente: 'I can''t think: Outis stopped a cloud destination because the
+      shield model that removes personal data is missing. Install it from the configurator
+      (/installazione, step «Proteggo i tuoi dati»).'
+    non_completo: I cannot complete the answer. Try again shortly.
+    confusa: I got confused while answering, please try again.
+    appunti_ripetuti: 'I got stuck preparing the answer: can you repeat?'
+  guardiano:
+    dato_mancante: 'I do not have this information: would you like me to search for
+      it?'
+    dati_web_non_trovati: I removed some details I could not find in the sources I
+      checked.
+    nomi_web_non_trovati: 'I searched, but the results contain no verifiable names:
+      here is where to look.'
+    azione_non_eseguita: 'I did not do it: no tool executed it.'
+    ricerca_non_eseguita: 'I have not searched yet: would you like me to do so now?'
+    lavoro_differito_non_disponibile: 'I cannot continue in the background: ask me
+      again to resume.'
+    promessa_file_non_mantenuta: 'I have not created any file: I cannot do this yet.
+      If you like, I can learn: tell me and I will build the capability.'
+  heartbeat:
+    stalled: '⚠️ Heartbeat stalled for {n} attempts (last error: {err_name}). I cannot
+      reach the model.'
+  agent:
+    strumento_mancante: 'I can''t check it in this turn: the required tool is missing.'
+  model_switch:
+    proposta: 'We already did {count} coding {turns}. If you still need that, I can
+      switch to my programmer brain: it takes about a minute and a half, and while
+      it stays on I am better at code but weaker on everything else — including questions
+      about your data. Shall I?'
+  uscita:
+    non_prodotto_con_artefatti: The unverified items named above were not produced.
+    non_prodotto: Nothing was produced.
+  dedalo:
+    non_accettato: The last check of the work did not accept it; the task is not confirmed
+      as complete.
+    modificati: 'Changed: {elenco}'
+    ripristinato: 'The last attempt was not accepted and the engine restored an earlier
+      version; the task is not confirmed as complete: {elenco}'
+    build_non_ripristinata: 'The following files or projects are still broken (build/compile
+      failed) and were not restored: {elenco}. The task is not complete.'
+    file_soluzione: 'Solution files changed: {elenco}'
+    progetto_non_verificabile: Project changes could not be verified; no saved fix
+      can be confirmed.
+    nessuna_modifica: No solution changes were saved in this turn.
+    solo_prove: 'Only test/check files changed: {elenco}'
+    comportamento_verificato: 'Behaviour verified on current files: {esito}'
+    si: 'yes'
+    'no': 'no'
+    osservazioni: 'Latest recorded observations:'
+    resta_da_fare: The solution still needs to be implemented and verified.
+motore:
+  vista_assente: None of the configured models can read images. Add a vision model
+    in setup.
+  generazione_assente: None of the configured models can generate images. Add an image
+    generation model in setup.

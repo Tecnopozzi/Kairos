@@ -1,0 +1,19 @@
+name: engine
+on: [push, pull_request]
+jobs:
+  contracts:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      KAIROS_USO: modello
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - run: uv sync --all-extras
+      - run: uv run python tools/check_imports.py
+      - run: uv run pytest -o addopts="" -q tests

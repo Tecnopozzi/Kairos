@@ -1,0 +1,6 @@
+messages: {}
+motore:
+  vista_assente: Nessuno dei modelli configurati legge le immagini. Aggiungi un modello
+    con vista dal configuratore.
+  generazione_assente: Nessuno dei modelli configurati genera immagini. Aggiungi un
+    modello per generare immagini dal configuratore.
