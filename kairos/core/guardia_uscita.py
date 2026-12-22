@@ -88,7 +88,7 @@ def scatto(nome: str, dettaglio: Any = "") -> None:
             dettaglio = ", ".join(map(str, dettaglio))
         traccia_gusci.registra_guardia(nome, str(dettaglio if dettaglio is not None else "")[:300])
     except Exception:
-        logging.getLogger("kairos.guardia_uscita").debug("scatto non registrato: %s", nome, exc_info=True)
+        logging.getLogger("kairos.guardia_uscita").debug("trip not recorded: %s", nome, exc_info=True)
 
 
 def inizia(richiesta: str, contesto: str = "") -> None:

@@ -150,21 +150,21 @@ def _hook(outbound: OutboundMessage, ctx: UserContext) -> OutboundMessage:
         if briciola is None:
             return outbound
         if not pulito:
-            logger.warning("risposta composta dalla sola briciola: rifaccio il turno")
+            logger.warning("answer made only of the breadcrumb: redoing the turn")
             try:
                 pulito = _rifai_il_turno(ctx)
             except Exception as exc:          # una rete che cade non vale il turno
-                logger.warning("turno non rifatto: %s", exc)
+                logger.warning("turn not redone: %s", exc)
                 pulito = ""
             if not pulito:
-                logger.warning("turno perso anche al secondo tentativo")
+                logger.warning("turn lost on the second attempt too")
                 pulito = _components.component("empty_response", "The model returned no answer. Please retry.")
         scope = ctx.extra.get("session_key") or ctx.memory_scope
         outbound.text = pulito
         registra(scope, briciola)
         _insegna(scope, ctx, briciola)
     except Exception as exc:                 # una briciola persa non vale un turno
-        logger.warning("briciola non registrata: %s", exc)
+        logger.warning("breadcrumb not recorded: %s", exc)
     return outbound
 
 

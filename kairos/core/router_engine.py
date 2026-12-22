@@ -2713,23 +2713,27 @@ def _client_probe(command: str) -> str | None:
 def _completion_facts() -> str:
     """Recorded facts for the completion judge: changed pre-existing test lines and regressions."""
     from kairos.core.verifica_completamento import (
-        TEST_DIFF_PROBE, regression_fact, stato_riproduzione, test_edit_fact)
+        TEST_DIFF_PROBE, regression_fact, removed_check_fact, stato_riproduzione, test_edit_fact)
 
     turn = guardia_uscita.stato_estensioni()
-    turn['completion_test_diff'] = client_tools.cached_diff_probe(TEST_DIFF_PROBE) or ''
-    facts = [test_edit_fact(turn['completion_test_diff']), regression_fact(turn.get('completion_history', [])),
-             stato_riproduzione().get('red_run_evidence', '')]
+    bridge = client_tools.active()
+    # Without a repository the test diff is empty too: the probe is not sent again.
+    turn['completion_test_diff'] = ('' if bridge is not None and bridge.completion_state.get('no_repository')
+                                    else client_tools.cached_diff_probe(TEST_DIFF_PROBE) or '')
+    history = turn.get('completion_history', [])
+    facts = [test_edit_fact(turn['completion_test_diff']), regression_fact(history),
+             removed_check_fact(history, turn['completion_test_diff']), stato_riproduzione().get('red_run_evidence', '')]
     return ''.join('\n' + fact.strip() for fact in facts if fact)
 
 
 def _requirement_review(request: str) -> str:
     """Requirements, recorded results and the delivered diff for the completion judge."""
     from kairos.core.proof_runs import requirement_proof_review
-    from kairos.core.verifica_completamento import DELIVERY_DIFF_PROBE, requirement_review
+    from kairos.core.verifica_completamento import delivery_diff, requirement_review
 
     turn = guardia_uscita.stato_estensioni()
     # _completion_gap reads this same diff: its D numbers are the ones the judge was shown.
-    turn['delivery_diff'] = client_tools.cached_diff_probe(DELIVERY_DIFF_PROBE) or ''
+    turn['delivery_diff'] = delivery_diff()[0]
     history = turn.get('completion_history', [])
     # The proofs on the final revision, measured against the request and the base (instabili1612).
     return (requirement_review(request, history, turn['delivery_diff'])
@@ -2790,6 +2794,9 @@ def _completion_gap(request: str, reply: str, *, judge_decides: bool = False) ->
            or citation_gap(request, reply, history, turn.get('delivery_diff', '')))
     if gap:
         return gap
+    bridge = client_tools.active()
+    if bridge is not None and bridge.completion_state.get('no_repository'):
+        return ''
     output = _client_probe("if git rev-parse --verify HEAD >/dev/null 2>&1; then "
                            "if _k_diff=\"$(git diff --name-only)\"; then "
                            "if test -z \"$_k_diff\"; then echo 'completion-diff: empty'; "
@@ -5214,10 +5221,10 @@ def esegui_turno(
         if short_judge:
             from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
             from kairos.extensions.observability import traccia_gusci
-            from kairos.core.verifica_completamento import DELIVERY_DIFF_PROBE
+            from kairos.core.verifica_completamento import delivery_diff
 
             turn_facts = guardia_uscita.stato_estensioni()
-            diff = client_tools.cached_diff_probe(DELIVERY_DIFF_PROBE) or ''
+            diff, no_repository = delivery_diff()
             turn_facts['delivery_diff'] = diff
             # Refusals and submit summaries change the prompt without changing the work.
             if (client_review_cache is not None and client_steps == client_review_cache[0]
@@ -5228,11 +5235,15 @@ def esegui_turno(
             history = turn_facts.get('completion_history', [])
             _completion_facts()  # Refresh the existing test-diff observations, without copying output.
             facts = judge.recorded_facts(history, diff, turn_facts.get('completion_test_diff', ''))
+            judge_diff, measured = judge.judge_evidence(richiesta, diff, no_repository, history,
+                                                        bool(reproduction_gap))
+            if measured:
+                facts += '\n' + measured
             if reproduction_gap:
                 facts += '\nReproduction evidence gap: ' + reproduction_gap
             judge.save_log(prompt_c or '', history)
             claims = re.findall(r'(?ms)^\[dedalo\] ?(.*?)(?=\n\[(?:engine|demiurgo|dedalo)\]|\n<<<GUSCIO>>>|\Z)', prompt_c or '')
-            shells = judge.request_shells(richiesta, diff, facts, claims[-1] if claims else '')
+            shells = judge.request_shells(richiesta, judge_diff, facts, claims[-1] if claims else '')
             # The independent bare judge uses S0 evidence and puts its whole task last (R6).
             system, prompt = judge.request_call(shells)
             if client_review_cache is not None and client_review_request == (system, prompt):

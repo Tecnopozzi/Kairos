@@ -107,7 +107,6 @@ def lingua_predefinita() -> str:
     _LINGUA_CACHE[chiave] = risultato
     return risultato
 
-SEARXNG_DIR = DATA_DIR / "searxng"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 # Il cloud deve poter ragionare su questi dati, che da soli non identificano
 # una persona. Il riconoscitore continua a rilevarli: la policy vive nello scudo.
@@ -206,13 +205,8 @@ def _load_env_file(path: Path, overwrite: bool = False) -> None:
 
 
 def _bootstrap_env() -> None:
-    """Legge il .env locale e l'endpoint facoltativo salvato dall'installazione.
-
-    Il .env del workspace NON si legge piu':
-    le sue chiavi trapelavano in un'installazione che si crede vergine, facendo
-    risultare provider gia' configurati (bug "gia' pronto", 23/09)."""
-    _load_env_file(PROJECT_DIR / ".env", overwrite=True)           # Kairos/.env
-    _load_env_file(SEARXNG_DIR / "kairos.env")
+    """Load the .env file of KAIROS_PROJECT_DIR; variables already exported win."""
+    _load_env_file(PROJECT_DIR / ".env")
 
 
 _bootstrap_env()
@@ -230,7 +224,7 @@ _LIVELLI_SICUREZZA = frozenset({"aperto", "protetto", "blindato"})
 LIVELLO_SICUREZZA = os.environ.get("KAIROS_SICUREZZA", "protetto").strip().lower()
 if LIVELLO_SICUREZZA not in _LIVELLI_SICUREZZA:
     logger.warning(
-        "KAIROS_SICUREZZA sconosciuto '%s': uso 'protetto'", LIVELLO_SICUREZZA,
+        "unknown KAIROS_SICUREZZA '%s': using 'protetto'", LIVELLO_SICUREZZA,
     )
     LIVELLO_SICUREZZA = "protetto"
 
@@ -712,7 +706,8 @@ MODELLI_VISION_NOTI = frozenset({
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", os.environ.get("OPEN_ROUTER_KEY", "")).strip()
 OPENROUTER_API_BASE = os.environ.get("OPENROUTER_API_BASE", "https://openrouter.ai/api/v1").rstrip("/")
 
-LOCALROUTER_API_BASE = os.environ.get("LOCALROUTER_API_BASE", "").rstrip("/")
+# The engine appends /v1 itself; accept the usual OpenAI-style base too.
+LOCALROUTER_API_BASE = os.environ.get("LOCALROUTER_API_BASE", "").rstrip("/").removesuffix("/v1")
 LOCALROUTER_API_KEY = os.environ.get("LOCALROUTER_API_KEY", "").strip()
 
 # ─── Pool di server locale (multi-macchina) ───

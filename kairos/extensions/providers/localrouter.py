@@ -191,18 +191,18 @@ def con_riprova_impianto(azione, vivo=None):
                 riprove += 1
                 attesa = attesa_impianto(exc)
                 logger.warning(
-                    "impianto (%s) → riprovo tra %.0fs",
+                    "backend failure (%s), retrying in %.0fs",
                     type(exc).__name__, attesa,
                 )
                 time.sleep(attesa)
                 continue
             if vivo is not None and _aspetta_ritorno(vivo, scadenza):
-                logger.warning("impianto: server tornato vivo, riprovo la stessa chiamata")
+                logger.warning("backend: server is back, retrying the same call")
                 riprove = 0
                 continue
             _riprove_impianto_esaurite = True
             logger.warning(
-                "impianto esaurito (%s) dopo %d tentativi",
+                "backend still failing (%s) after %d attempts",
                 type(exc).__name__, riprove + 1,
             )
             raise
@@ -386,7 +386,7 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
             finally:
                 risposta.close()
         except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-            logger.debug("contesto effettivo non disponibile per %r", modello)
+            logger.debug("effective context unavailable for %r", modello)
         return None
 
     def _limita_contesto(
@@ -775,7 +775,7 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
             finally:
                 risposta.close()
         except Exception as exc:
-            logger.warning("segnalibro di fine prompt fallito: %s", type(exc).__name__)
+            logger.warning("end-of-prompt bookmark failed: %s", type(exc).__name__)
 
     def lascia_segnalibro_prosecuzione(self, richiesta, messaggi) -> None:
         """Checkpoint dopo l'assistant e il risultato tool, prima del Ciclope."""
@@ -794,7 +794,7 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
             prosecuzione, _ = self._limita_contesto(prosecuzione, consenti_taglio=False)
             self._lascia_segnalibro(prosecuzione)
         except Exception as exc:
-            logger.warning("segnalibro della prosecuzione fallito: %s", type(exc).__name__)
+            logger.warning("continuation bookmark failed: %s", type(exc).__name__)
 
     def close(self) -> None:
         self._trasporto.close()

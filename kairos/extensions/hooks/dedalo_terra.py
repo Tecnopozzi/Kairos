@@ -358,7 +358,7 @@ def verifica_fatto_con_decisore(
         _log_scatola({"tipo": "dedalo_a_terra_b", "valori": valori, "decisione": dettaglio})
         return not (scelta == "N" or prob_n > 0.5), dettaglio
     except Exception as exc:
-        logger.warning("dedalo a terra: decisore B non disponibile: %s", type(exc).__name__)
+        logger.warning("dedalo grounded: decider B unavailable: %s", type(exc).__name__)
         _log_scatola({"tipo": "dedalo_a_terra_b", "valori": valori, "errore": type(exc).__name__})
         return False, "B non disponibile"
 
@@ -489,7 +489,7 @@ def _log_scatola(payload: dict[str, Any]) -> None:
 
         traccia_gusci.registra_richiesta(payload, {"ok": True}, url="kairos:dedalo-a-terra", ms=0.0)
     except Exception:
-        logger.debug("dedalo a terra: log scatola nera non scritto", exc_info=True)
+        logger.debug("dedalo grounded: black box log not written", exc_info=True)
 
 
 def registra_hooks() -> None:

@@ -173,8 +173,11 @@ class ClientBridge:
                     result, fingerprint = _read_diff_stat(str(result))
                     self.completion_state['diff_probe_fingerprint'] = fingerprint
                 elif not (heartbeat or observation):
-                    # A worker command may have changed the tree: the next probe measures again.
+                    # A worker command may have changed the tree (or created a repository with
+                    # `git init`/`git clone`): the next probe measures again.
                     self.completion_state.pop('diff_probe_fingerprint', None)
+                    self.completion_state.pop('no_repository', None)
+                    self.completion_state.pop('written_files', None)
                 from kairos.core import guardia_uscita
 
                 # Each client step grants a fresh slice of engine time. Waiting for
@@ -220,20 +223,33 @@ _STAT_END = '\n[/engine-diff-stat]\n'
 
 
 def _with_diff_stat(command: str) -> str:
-    """Measure alongside an existing client command, preserving its output and exit status."""
+    """Measure alongside an existing client command, preserving its output and exit status.
+
+    The fingerprint hashes the whole tracked diff plus the untracked files' names and contents:
+    a `--stat` line keeps its counts when an edit is replaced by another of the same size.
+    """
     return ("{\n" + command + "\n}\n_k_probe_status=$?\n"
-            "if _k_probe_stat=$(git -c color.ui=false diff HEAD --stat=4096 --no-ext-diff 2>/dev/null); then\n"
+            "if _k_probe_stat=$(git rev-parse -q --verify HEAD >/dev/null 2>&1 && { "
+            "git -c color.ui=false diff HEAD --binary --no-ext-diff; "
+            "git ls-files --others --exclude-standard -- ':/'; "
+            # `cat` goes on past an unreadable entry (a nested repository, a dangling link).
+            "git ls-files -z --others --exclude-standard -- ':/' | xargs -0 cat; "
+            "} 2>/dev/null | git hash-object --stdin); then\n"
             "printf '\\n[engine-diff-stat]\\n%s\\n[/engine-diff-stat]\\n' \"$_k_probe_stat\"\n"
             "fi\n(exit \"$_k_probe_status\")")
 
 
 def _read_diff_stat(output: str) -> tuple[str, str | None]:
-    """Missing evidence invalidates the cache; an empty stat is a measured clean tree."""
+    """Missing evidence invalidates the cache; an empty stat is a measured clean tree.
+
+    A client may append its own trailer to every output (a prompt line, the cwd): it stays in
+    the output, the measurement goes.
+    """
     original, marker, tail = output.rpartition(_STAT_BEGIN)
-    if not marker or not tail.endswith(_STAT_END):
+    stat, end, trailer = tail.partition(_STAT_END)
+    if not marker or not end:
         return output, None
-    stat = tail[:-len(_STAT_END)]
-    return original, hashlib.sha256(stat.encode()).hexdigest()
+    return original + trailer, hashlib.sha256(stat.encode()).hexdigest()
 
 
 def _command_key(bridge: ClientBridge) -> str | None:

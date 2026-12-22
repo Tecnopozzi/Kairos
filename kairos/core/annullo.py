@@ -47,7 +47,7 @@ def turno(scope: str, *, esclusivo: bool = False) -> Iterator[threading.Event]:
         acquisito = lock.acquire(timeout=config.TURNO_ATTESA_LOCK_S)
         if not acquisito:
             logger.warning(
-                "Scope %s: attesa lock oltre %.1f s, il turno prosegue senza esclusione",
+                "Scope %s: lock wait over %.1f s, the turn continues without exclusion",
                 scope, config.TURNO_ATTESA_LOCK_S,
             )
     evento = threading.Event()

@@ -110,7 +110,7 @@ def agno_sqlite_db(db_path: str | None = None) -> Any:
     # secondo pool che abbiamo appena finito di togliere: meglio saperlo subito
     # che inseguire un `disk I/O error` per tre giorni.
     if _agno_db_file[0] != atteso:
-        logger.warning("db Agno gia' aperto su %s: ignorato %s",
+        logger.warning("Agno db already open on %s: ignoring %s",
                        _agno_db_file[0], atteso)
     return _agno_db_instance
 
@@ -141,12 +141,12 @@ def guarda_chi_cancella_lo_shm(path: Path | str, ogni: float = 0.5) -> None:
             time.sleep(ogni)
             adesso = shm.exists()
             if c_era and not adesso:
-                logger.error("SPIA: -shm SPARITO su %s — stack di tutti i thread:", path)
+                logger.error("WARNING: -shm VANISHED on %s — stacks of all threads:", path)
                 faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
             c_era = adesso
 
     threading.Thread(target=_occhio, name="spia-shm", daemon=True).start()
-    logger.info("SPIA -shm accesa su %s", path)
+    logger.info("WARNING -shm present on %s", path)
 
 
 def _diagnosi(path: Path | str) -> str:
@@ -207,14 +207,14 @@ def connect(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
         # cause diverse): tre teatrini morti e zero indizi su QUALE fosse.
         # Il thread conta perche' il sospetto e' un Future del SHARED_POOL mai
         # atteso: l'eccezione si perde li', e questa e' l'unica riga che resta.
-        logger.error("DB non apribile [%s] (%s): %s — %s",
+        logger.error("DB cannot be opened [%s] (%s): %s — %s",
                       threading.current_thread().name, exc, path, _diagnosi(path))
         raise
     try:
         yield conn
         conn.commit()
     except sqlite3.Error as exc:
-        logger.error("DB in errore durante l'uso [%s] (%s): %s — %s",
+        logger.error("DB error while in use [%s] (%s): %s — %s",
                       threading.current_thread().name, exc, path, _diagnosi(path))
         raise
     finally:
@@ -233,4 +233,4 @@ def init_db(db_path: Path | None = None) -> None:
     _tieni_vivo_il_wal(path)
     if os.environ.get("KAIROS_SPIA_SHM", "").strip() in {"1", "si", "true", "True"}:
         guarda_chi_cancella_lo_shm(path)
-    logger.info("DB inizializzato: %s (%d blocchi DDL)", path, len(_DDL_BLOCKS))
+    logger.info("DB initialised: %s (%d DDL blocks)", path, len(_DDL_BLOCKS))

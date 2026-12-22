@@ -1271,9 +1271,13 @@ def _tool_capable(model_id: str) -> bool:
     try:
         from kairos.core import db
         with db.connect() as conn:
+            # The table belongs to an optional extension: without it, use the known patterns.
+            presente = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dmn_collaudo_models'"
+            ).fetchone()
             r = conn.execute(
                 "SELECT capabilities FROM dmn_collaudo_models WHERE model_id = ?",
-                (model_id,)).fetchone()
+                (model_id,)).fetchone() if presente else None
         if r is not None:
             return "tools" in (r["capabilities"] or "")
     except Exception:

@@ -29,7 +29,7 @@ class _LogAgno(logging.Handler):
             if testo.startswith("Could not add tool"):
                 registro.registra({"tipo": "log_agno", "livello": record.levelname, "messaggio": testo})
         except Exception:
-            logger.exception("Riga di log Agno non registrata")
+            logger.exception("Agno log line not recorded")
 
 
 for _nome in ("agno", "agno-team"):
@@ -49,7 +49,7 @@ def _dopo_http(response: Any) -> None:
         response.read()
         _registra_http(response)
     except Exception:
-        logger.exception("Osservazione HTTP non disponibile")
+        logger.exception("HTTP observation unavailable")
 
 
 async def _prima_http_async(request: Any) -> None:
@@ -64,7 +64,7 @@ async def _dopo_http_async(response: Any) -> None:
         await response.aread()
         _registra_http(response)
     except Exception:
-        logger.exception("Osservazione HTTP asincrona non disponibile")
+        logger.exception("Async HTTP observation unavailable")
 
 
 def _registra_http(response: Any) -> None:
@@ -158,7 +158,7 @@ def osserva_modello(model: Any) -> Any:
                 try:
                     richiesta = _richiesta(model, metodo, args, kwargs)
                 except Exception:
-                    logger.exception("Richiesta Agno non serializzabile")
+                    logger.exception("Agno request not serialisable")
                     richiesta = {"model": getattr(model, "id", ""), "errore_registro": "richiesta non serializzabile"}
                 stato = {"richiesta": richiesta, "inizio": time.perf_counter(), "registrata": False}
                 return stato, _corrente.set(stato)

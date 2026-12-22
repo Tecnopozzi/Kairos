@@ -271,13 +271,13 @@ def _accumula(
                  ms_risparmiati, int(getattr(_locale, "turno_id", 0) or 0) or None),
             )
     except Exception:
-        logger.debug("accumulo inferenze_giorno fallito", exc_info=True)
+        logger.debug("inferenze_giorno accumulation failed", exc_info=True)
     try:
         _scrivi_archivio(
             giorno, modello, guscio, cache_n, prompt_n, predicted_n, ms_agg,
         )
     except Exception:
-        logger.debug("accumulo kv_misure fallito", exc_info=True)
+        logger.debug("kv_misure accumulation failed", exc_info=True)
 
 
 def sunto(giorno: str | None = None) -> list[dict]:
@@ -556,7 +556,7 @@ def accumula_run(result: Any, guscio: str) -> None:
             ms_risparmiati=None,
         )
     except Exception:
-        logger.debug("accumula_run fallito", exc_info=True)
+        logger.debug("accumula_run failed", exc_info=True)
 
 
 def inizia_turno() -> None:

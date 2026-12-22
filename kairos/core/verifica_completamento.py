@@ -348,6 +348,62 @@ def _failed_nodes(output: str) -> set[str]:
     return {node for node, state in _node_status(output).items() if state != 'PASSED'}
 
 
+_COLLECTION_ERROR = re.compile(r'(?m)^_* ?ERROR collecting ([^\s:]+?)(?: _+)?[ \t\r]*$'
+                               r'|^ERROR ([^\s:]+\.py)(?:[ \t]+-[ \t].*)?[ \t\r]*$')
+
+
+def _collection_errors(output: str) -> set[str]:
+    """Test files pytest could not collect (import error, missing module): red with no node id."""
+    return {a or b for a, b in _COLLECTION_ERROR.findall(output)}
+
+
+def _collection_units(output: str) -> set[str]:
+    """Each uncollectable test file with its error, «path (Error: message)», or the path alone.
+
+    The error is the last `E   …` line of the file's «ERROR collecting» section, else the
+    message of its short summary line `ERROR path - …`.
+    """
+    units = set()
+    for path in _collection_errors(output):
+        quoted = re.escape(path)
+        section = re.search(r'(?ms)^_* ?ERROR collecting ' + quoted + r'\b.*?(?=^_{3,}|^={3,}|\Z)', output)
+        errors = re.findall(r'(?m)^E\s+(\S.*?)\s*$', section[0]) if section else []
+        short = re.search(r'(?m)^ERROR ' + quoted + r'[ \t]+-[ \t]+(\S.*?)\s*$', output)
+        error = (errors[-1] if errors else short[1] if short else '').removesuffix('...').rstrip()
+        units.add(f'{path} ({error})' if error else path)
+    return units
+
+
+def _new_units(units: set[str], known: set[str]) -> set[str]:
+    """Units not already red in `known`.
+
+    Two collection errors of the same file are the same red when one text starts the other: a short
+    summary line truncates the message («...»), and a side that prints no message matches by path.
+    """
+    def parts(unit: str) -> tuple[str, str | None]:
+        if '::' in unit:
+            return unit, None
+        path, _, error = unit.partition(' (')
+        return path, error[:-1]
+
+    def same(unit: str, other: str) -> bool:
+        (path, error), (other_path, other_error) = parts(unit), parts(other)
+        if error is None or other_error is None:
+            return unit == other
+        return path == other_path and (error.startswith(other_error) or other_error.startswith(error))
+
+    return {unit for unit in units if not any(same(unit, other) for other in known)}
+
+
+def _failed_units(output: str) -> set[str]:
+    """Failing nodes plus whole test files that failed to collect, keyed by their path and error.
+
+    A file that cannot be collected on the original code gives no node to compare: the same file
+    failing to collect with the same error is the same pre-existing red; another error is new.
+    """
+    return _failed_nodes(output) | _collection_units(output)
+
+
 def _base_results(history: list[dict[str, Any]]) -> tuple[set[str], set[str], list[tuple[str, ...]]]:
     """Test nodes on the original code, before the first edit or with the patch stashed.
 
@@ -358,8 +414,7 @@ def _base_results(history: list[dict[str, Any]]) -> tuple[set[str], set[str], li
 
     current = guardia_uscita._correnti.get()
     request = current.materiale_utente if current else ''
-    written = '\n'.join(recorded_command(r) + '\n' + str(_recorded_arguments(r).get('path') or '')
-                        for r in history if _is_edit(r))
+    written = _patch_writes(history)
     failed: set[str] = set()
     measured: set[str] = set()
     covered: list[tuple[str, ...]] = []
@@ -368,26 +423,50 @@ def _base_results(history: list[dict[str, Any]]) -> tuple[set[str], set[str], li
         if base and _executed(command):
             output = _clean_output(record)
             status = _node_status(output)
-            measured |= set(status)
-            failed |= _failed_nodes(output)
+            measured |= set(status) | _collection_errors(output)
+            failed |= _failed_units(output)
             # An unfiltered run listing all its failures shows every other test it covered passing.
             run, counts = _pytest_run(command), _case_counts(output)
             if run and not run[2] and counts and len(_failed_nodes(output)) >= counts[0]:
                 covered.append(run[1])
+    # Units the engine itself measured red on the original code (see _baseline_probe).
+    engine_base = set(stato_riproduzione().get('baseline_red_units', ()))
+    failed |= engine_base
+    measured |= engine_base
     pre_existing = {node for node in failed if not _work_node(node, written, request)}
     return pre_existing, measured, covered
 
 
+def _patch_writes(history: list[dict[str, Any]]) -> str:
+    """Commands and paths of the records that write files.
+
+    `git stash && <tests>; git stash pop` only brings the patch back: the tests it names are the
+    ones it ran on the original code, not files the patch writes.
+    """
+    return '\n'.join(recorded_command(r) + '\n' + str(_recorded_arguments(r).get('path') or '')
+                     for r in history if _is_edit(r) and not _restores_stash_only(r))
+
+
+def _restores_stash_only(record: dict[str, Any]) -> bool:
+    command = recorded_command(record)
+    return bool(re.search(r'\bgit\s+stash\s+(?:pop|apply)\b', command)
+                and not re.search(r'\bgit\s+apply\b', command) and not _modifies_files(command)
+                and not (_recorded_arguments(record).get('path')
+                         and command in ('create', 'str_replace', 'insert', 'undo_edit')))
+
+
 def _work_node(node: str, written: str, request: str) -> bool:
     """A test the patch writes, or one the request names, is the work itself."""
+    if '::' not in node:
+        node = node.split(' (', 1)[0]  # an uncollectable file with its error
     return node.split('::', 1)[0] in written or bool(re.search(
         r'(?<![\w./])' + re.escape(node.split('::')[-1].split('[', 1)[0]) + r'(?![\w/])', request))
 
 
 def _only_pre_existing(output: str, failed: int, pre_existing: set[str]) -> bool:
-    """Every failure of the run is listed by node and was already red on the original code."""
-    nodes = _failed_nodes(output)
-    return bool(nodes) and failed <= len(nodes) and nodes <= pre_existing
+    """Every failure of the run is listed by node (or uncollectable file) and was already red on the original code."""
+    nodes = _failed_units(output)
+    return bool(nodes) and failed <= len(nodes) and not _new_units(nodes, pre_existing)
 
 
 def _running_line(command: str) -> str:
@@ -491,10 +570,10 @@ def weakened_evidence(history: list[dict[str, Any]]) -> str:
     return 'weakened evidence: ' + '; '.join(facts) if facts else ''
 
 
-_TEST_PATH = re.compile(r'(?:^|/)(?:tests?|testing)/|(?:^|/)test_[^/]*$|_tests?\.\w+$|\.(?:test|spec)\.\w+$')
+from kairos.extensions.daimones.core.ciclope.completion_locations import TEST_PATH as _TEST_PATH  # noqa: E402
 
 TEST_DIFF_PROBE = ("git diff HEAD --diff-filter=M --name-only 2>/dev/null | grep -E "
-                   + shlex.quote(_TEST_PATH.pattern.replace('(?:', '(')) + " | head -n 20 | "
+                   + shlex.quote(_TEST_PATH.pattern) + " | head -n 20 | "
                    "xargs -r git diff HEAD -U0 -- 2>/dev/null | head -c 6000")
 
 
@@ -615,8 +694,155 @@ def regressions(history: list[dict[str, Any]]) -> list[str]:
             if deselected and summary and len(statuses) >= selected and len(omitted) <= int(deselected[-1]):
                 with_patch.update({node: 'DESELECTED' for node in omitted})
     excluded = {n for n in active_on_base if with_patch.get(n) in ('XFAIL', 'XPASS', 'SKIP', 'DESELECTED')}
-    return sorted({n for n in passed_on_base if with_patch.get(n) in ('FAILED', 'ERROR')}
+    removed = set(removed_checks(history))
+    failing = {n for n in passed_on_base if with_patch.get(n) in ('FAILED', 'ERROR')} - removed
+    return sorted(failing | (_vanished(history, passed_on_base) - removed)
                   | (excluded if not _requested_test_exclusion() else set()))
+
+
+def _vanished(history: list[dict[str, Any]], passed_on_base: set[str]) -> set[str]:
+    """Base passes the newest complete run of their file, with the patch, no longer collects."""
+    from kairos.core.proof_runs import on_original_code
+
+    listings = [found for record, base in zip(history, on_original_code(history))
+                if not base and (found := _run_listing(record)) is not None]
+    by_path: dict[str, set[str]] = {}
+    for node in passed_on_base:
+        by_path.setdefault(node.split('::', 1)[0], set()).add(node)
+    vanished: set[str] = set()
+    for path, nodes in by_path.items():
+        listed = next((found for listing in reversed(listings)
+                       if (found := _listing_of(listing, path)) is not None), None)
+        if listed is not None:
+            vanished |= nodes - listed
+    return vanished
+
+
+def _complete_run_without(record: dict[str, Any], path: str, node: str) -> bool:
+    """An unfiltered pytest run of `path` listing every collected case, none of them `node`."""
+    listed = _listing_of(_run_listing(record), path)
+    return listed is not None and node not in listed
+
+
+_STOPPED_EARLY = re.compile(
+    r'(?m)^!+ *(?:stopping after|Interrupted|KeyboardInterrupt|_pytest\.outcomes\.Exit|Exit\b)')
+_RUN_SUMMARY = re.compile(
+    r'(?m)^.*\b\d+ (?:passed|failed|skipped|xfailed|xpassed|errors?|deselected)\b.*\bin [\d.]+s\b.*$')
+
+
+def _run_listing(record: dict[str, Any]) -> tuple[tuple[str, ...], set[str]] | None:
+    """(paths, cases) of one unfiltered, uninterrupted pytest run listing every case it collected; else None."""
+    run = _pytest_run(recorded_command(record))
+    if not run or run[2]:
+        return None
+    output = _clean_output(record)
+    # A run stopped early (-x, --maxfail, Ctrl-C, pytest.exit) never reached the remaining cases.
+    if _STOPPED_EARLY.search(output):
+        return None
+    summary = _RUN_SUMMARY.findall(output)
+    # Two summaries are two invocations: which case belongs to which run is unknown.
+    if len(summary) != 1 or re.search(r'\b\d+ deselected\b', summary[0]):
+        return None
+    # Parametrized ids may contain spaces («[rho4-Cannot infer dimensions]»): one verbose line per case.
+    listed = set(re.findall(r'(?m)^(\S+::.*?)\s+(?:PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b', output))
+    selected = sum(int(n) for n in re.findall(
+        r'\b(\d+) (?:passed|failed|skipped|xfailed|xpassed|errors?)\b', summary[0]))
+    return (run[1], listed) if 0 < selected <= len(listed) else None
+
+
+def _listing_of(listing: tuple[tuple[str, ...], set[str]] | None, path: str) -> set[str] | None:
+    """The cases of `path` in a complete listing, when the listing names that file with the same id.
+
+    Ids relative to another directory (`cd sub && pytest`, a different rootdir) never name it: unknown,
+    so a whole file that vanished is a missed fact rather than a false one.
+    """
+    if listing is None or not _covers(listing[0], path):
+        return None
+    cases = {case for case in listing[1] if case.split('::', 1)[0] == path}
+    return cases or None
+
+
+def removed_checks(history: list[dict[str, Any]]) -> list[str]:
+    """Base passes the patch removed: their last run failed with the patch, or passed.
+
+    After that last status the patch wrote the check's test file, and the file written whole no
+    longer defines it or a later complete run of that file no longer collects it. Its last status is not a measurement of the delivery: the removal
+    goes to the judge with the removed lines (see `removed_check_fact`), it is never excused here.
+    """
+    return sorted(_removal_proofs(history))
+
+
+def _removal_proofs(history: list[dict[str, Any]]) -> dict[str, str]:
+    """Each removed check with its proof: 'text' (the file written whole) or 'run' (a complete run)."""
+    from kairos.core.proof_runs import edit_paths, on_original_code
+
+    base_flags = on_original_code(history)
+    writes = edit_paths(history)
+    passed_on_base: set[str] = set()
+    last_seen: dict[str, int] = {}
+    for index, (record, base) in enumerate(zip(history, base_flags)):
+        if not _executed(recorded_command(record)):
+            continue
+        for node, state in _node_status(_clean_output(record)).items():
+            if base:
+                passed_on_base.update([node] if state == 'PASSED' else [])
+            last_seen[node] = index
+    removed: dict[str, str] = {}
+    for node, index in last_seen.items():
+        path = node.split('::', 1)[0]
+        if node not in passed_on_base:
+            continue
+        rewrites = [i for i in range(index + 1, len(history)) if any(
+            p.replace('\\', '/') == path or p.replace('\\', '/').endswith('/' + path) for p in writes[i] or ())]
+        if not rewrites:
+            continue
+        if _defined_after(history, rewrites, path, node) is False:
+            removed[node] = 'text'
+        elif any(not base_flags[i] and _complete_run_without(history[i], path, node)
+                 for i in range(rewrites[0] + 1, len(history))):
+            removed[node] = 'run'
+    return removed
+
+
+def _defined_after(history: list[dict[str, Any]], rewrites: list[int], path: str, node: str) -> bool | None:
+    """Whether the test function of `node` is still defined after these writes of its file.
+
+    Known only from a file written whole with its text in the command (`cat > f << EOF`, create);
+    a later write that names the function may define it again: unknown (None).
+    """
+    from kairos.core.proof_runs import _script_texts
+
+    function = node.split('::')[-1].split('[', 1)[0]
+    defined: bool | None = True
+    for index in rewrites:
+        record = history[index]
+        texts: dict[str, str] = {}
+        _script_texts(recorded_command(record), _recorded_arguments(record), texts)
+        whole = [text for name, text in texts.items() if name == path or name.endswith('/' + path)]
+        if whole:
+            defined = bool(re.search(r'(?m)^[ \t]*(?:async[ \t]+)?def[ \t]+' + re.escape(function) + r'\b', whole[-1]))
+        elif re.search(r'(?<!\w)' + re.escape(function) + r'(?!\w)', recorded_command(record)):
+            defined = None
+    return defined
+
+
+def removed_check_fact(history: list[dict[str, Any]], diff: str) -> str:
+    """The checks the patch removed, with the lines it removes from their test files."""
+    proofs = _removal_proofs(history)
+    if not proofs:
+        return ''
+    nodes = sorted(proofs)
+    files = {node.split('::', 1)[0] for node in nodes}
+    lines = [line for name, changed in changed_test_lines(diff).items()
+             if any(name == f or name.endswith('/' + f) for f in files) for line in changed if line.startswith('-')]
+    reasons = {'text': 'the patch then wrote its test file whole, and that text no longer defines it',
+               'run': 'after its last recorded run the patch rewrote its test file, and the latest complete '
+                      'run of that file no longer collects it'}
+    told = '; '.join(', '.join(n for n in nodes if proofs[n] == proof) + ': ' + reason
+                     for proof, reason in reasons.items() if proof in proofs.values())
+    return ('FACT: removed by the patch: ' + ', '.join(nodes) + '. Each passed on the unmodified base. '
+            + told + '. Decide from the request whether it asks to remove or change these checks.'
+            + ('\nLines the patch removes from those test files:\n' + '\n'.join(lines[:40]) if lines else ''))
 
 
 def regression_fact(history: list[dict[str, Any]]) -> str:
@@ -774,12 +1000,50 @@ def _requested_test_exclusion() -> bool:
                     or _POLITE_ASK.match(clause) or _WISH.search(clause)) for clause in clauses)
 
 
+# «OS: Ubuntu», «Python version: 3.12»: a short label and a value with no verb describe the
+# reporter's environment; nothing the delivery changes can show them, so they are not requirements.
+_LABEL_VALUE = re.compile(r'^([A-Za-z][\w .()/-]{0,40}?):(?:\s+(\S.*))?$')
+
+
+def _metadata_entry(item: str) -> bool:
+    """An imperative label with code in the value («Rename: `a` to `b`») or a comparison makes it a requirement."""
+    match = _LABEL_VALUE.match(item)
+    value = re.sub(r'\([^()]*\)', '', match[2] or '') if match else ''
+    # A one-word label is the verb of the item; longer labels name a property («Runtime version»).
+    verb = match and len(match[1].split()) == 1 and _ARTEFACT_ACT.match(match[1])
+    # Code in the value asks for a change only under a verb label: a version in backticks is metadata.
+    requirement = (verb and '`' in value) or re.search(r'(?i)\b(?:instead of|rather than)\b', value)
+    return bool(match and len(match[1].split()) <= 4 and not requirement and not _STATEMENT.search(value)
+                and not _ARTEFACT_ACT.search(value))
+
+
+# A report template asks its author for material («Include output of `tool --info`») and the
+# author pastes it in the fenced block right below: that item is answered, not open work. An
+# instruction followed by a code example («Update `build()` to …» + snippet) stays a requirement.
+_ANSWERED_ASK = re.compile(
+    r'(?im)^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]*)?(?:please[ \t]+)?'
+    r'(?:include|paste|attach|provide|share|post|copy)\b[^\n]*'
+    r'\b(?:outputs?|logs?|tracebacks?|traces?|information|info|details|versions?)\b[^\n]*\n'
+    r'(?:[ \t]*\n)*(?=[ \t]*(?:```|~~~))')
+
+
+def _without_client_instructions(request: str) -> str:
+    """The request without the client's own instructions: they say how to work, not what to deliver."""
+    return re.sub(r'(?s)<client_instructions>.*?</client_instructions>', '', request)
+
+
 def enumerated_requirements(request: str) -> list[str]:
-    """Keep literal Markdown list items that ask something, excluding fenced source examples."""
+    """Keep the user's literal Markdown list items that ask something.
+
+    The client's own instructions (``<client_instructions>``) describe how to work, not the
+    task. Fenced source examples are not items, and a request for material answered by the
+    fenced block right below it is not open work (``_ANSWERED_ASK``).
+    """
+    request = _ANSWERED_ASK.sub('', _without_client_instructions(request))
     text = re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', '', request)
     items = [m.strip() for m in re.findall(
         r'(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+)(?:\[[ xX]\]\s*)?(.+)', text)]
-    return [item for item in items if _asks_something(item)]
+    return [item for item in items if _asks_something(item) and not _metadata_entry(item)]
 
 
 def requirement_gap(request: str, reply: str, history: list[dict[str, Any]]) -> str:
@@ -848,16 +1112,54 @@ _DIFF_LINES_SHOWN = 300
 _DIFF_LINE_CHARS = 160
 
 # POSIX sh on the client: tracked changes and new non-ignored files, zero context lines.
+# Without git, or outside a repository, the probe states it in one marker line instead of
+# exiting 127 with no output: the judge read that silence as «no evidence» (video task, 22/12).
+NO_REPOSITORY = '[kairos] no-repository:'
 DELIVERY_DIFF_PROBE = (
-    '( _k_top="$(git rev-parse --show-toplevel 2>/dev/null)" && cd "$_k_top" && '
+    'if ! command -v git >/dev/null 2>&1; then echo "' + NO_REPOSITORY + ' git is not installed"; '
+    'elif ! _k_top="$(git rev-parse --show-toplevel 2>/dev/null)"; then '
+    'echo "' + NO_REPOSITORY + ' the working directory is not a git repository, nor inside one"; '
+    'else ( cd "$_k_top" && '
     '{ git diff HEAD --no-ext-diff -U0 -- .; git ls-files --others --exclude-standard | '
     'while IFS= read -r _k_f; do git diff --no-ext-diff --no-index -U0 -- /dev/null "$_k_f"; done; } '
-    '| head -c 200000 )')
+    '| head -c 200000 ); fi')
+
+
+def no_repository_fact(output: str) -> str:
+    """The deterministic fact behind a delivery probe that found no repository, else ''."""
+    line = next((row for row in output.splitlines() if row.startswith(NO_REPOSITORY)), '')
+    if not line:
+        return ''
+    reason = line[len(NO_REPOSITORY):].strip()
+    return (f'No source diff exists: {reason}. This is a property of the environment, not missing work: '
+            'judge the delivery on the current content of the files the tools wrote and on the '
+            'recorded results of the commands run after them.')
+
+
+def delivery_diff() -> tuple[str, str]:
+    """The delivered diff, or '' and the fact that the client has no repository.
+
+    A client without git (or outside a repository) keeps that property until the worker's next
+    step: until then the probe is not sent again.
+    """
+    from kairos.core import client_tools
+
+    bridge = client_tools.active()
+    state = bridge.completion_state if bridge is not None else {}
+    if state.get('no_repository'):
+        return '', state['no_repository']
+    output = client_tools.cached_diff_probe(DELIVERY_DIFF_PROBE) or ''
+    fact = no_repository_fact(output)
+    if not fact:
+        return output, ''
+    state['no_repository'] = fact
+    guardia_uscita.scatto('router.delivery_without_repository', fact)
+    return '', fact
 
 
 def stated_requirements(request: str) -> list[str]:
     """Prose sentences of the request that state an obligation on the delivered behaviour."""
-    text = re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', '', request)
+    text = re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', '', _without_client_instructions(request))
     found = []
     for paragraph in re.split(r'\n\s*\n', text):
         prose = ' '.join(line.strip() for line in paragraph.splitlines()
@@ -1310,19 +1612,22 @@ def _baseline_probe(job: dict[str, Any], history: list[dict[str, Any]], record: 
     output = '' if _modifies_files(line) else _client_probe(_BASELINE_PROBE.format(
         cd=f'cd {shlex.quote(run[0])} 2>/dev/null\n' if run and run[0] else '', line=line))
     current, _, base = (output or '').partition(_BASELINE_MARK)
-    current_nodes, base_nodes = _failed_nodes(current), _failed_nodes(base)
+    current_nodes, base_nodes = _failed_units(current), _failed_units(base)
     counts, base_counts = _case_counts(current), _case_counts(base)
     request = (guardia_uscita._correnti.get().materiale_utente if guardia_uscita._correnti.get() else '')
-    written = '\n'.join(recorded_command(r) for r in history if _is_edit(r))
+    written = _patch_writes(history)
     measured = _BASELINE_RESTORED in base
     # Solo nodi elencati per intero dimostrano che non ci sono regressioni nuove.
     already_red = (measured and counts is not None and base_counts is not None
                    and len(current_nodes) == counts[0] and len(base_nodes) == base_counts[0]
-                   and current_nodes <= base_nodes)
+                   and not _new_units(current_nodes, base_nodes))
     job.setdefault('baseline_cleared_runs', []).append([key, edits])
+    if measured:
+        # The original code does not change: what is red there stays pre-existing for every later check.
+        job['baseline_red_units'] = sorted(set(job.get('baseline_red_units', ())) | base_nodes)
     if already_red and not any(_work_node(n, written, request) for n in current_nodes):
         return True
-    new = sorted(current_nodes - base_nodes)
+    new = sorted(_new_units(current_nodes, base_nodes))
     evidence = (f'The worker sent the submit command {count} times on the same red run with no file edit in '
                 f'between. The engine attempted to measure it on the current code and, with the changes set aside, on the '
                 f'original code: {line[:_REVIEW_COMMAND_CHARS]!r}.'
@@ -1352,6 +1657,9 @@ def _no_source_changed(record: dict[str, Any], history: list[dict[str, Any]]) ->
             if not paths or any(_repository_path(path, probe_root=False) for path in paths):
                 return False
 
+    bridge = client_tools.active()
+    if bridge is not None and bridge.completion_state.get('no_repository'):
+        return False
     diff = client_tools.cached_diff_probe(_SOURCE_DIFF_PROBE)
     # Outside a Git work tree the diff is empty without proving anything.
     if diff is None or _IN_GIT_MARK not in diff:

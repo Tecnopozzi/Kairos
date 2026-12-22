@@ -1,4 +1,4 @@
-"""Verifica AST degli import interni, inclusi quelli lazy e relativi."""
+"""AST check of internal imports, lazy and relative ones included."""
 from __future__ import annotations
 import ast
 import importlib.util
@@ -42,7 +42,7 @@ def check(root: Path) -> tuple[int, list[str]]:
 if __name__ == '__main__':
     root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
     count, errors = check(root)
-    print(f'Import interni controllati: {count}; fuori confine: {len(errors)}')
+    print(f'Internal imports checked: {count}; unresolved: {len(errors)}')
     for error in errors:
         print(error)
     raise SystemExit(bool(errors))

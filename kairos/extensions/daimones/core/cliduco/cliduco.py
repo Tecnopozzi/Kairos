@@ -204,7 +204,7 @@ def _fernet() -> Fernet:
         finally:
             os.close(fd)
         _restringi_a_chi_la_usa(CHIAVE_MAESTRA)
-        logger.warning("chiave maestra creata: %s (NON committarla)", CHIAVE_MAESTRA)
+        logger.warning("master key created: %s (do NOT commit it)", CHIAVE_MAESTRA)
     return Fernet(CHIAVE_MAESTRA.read_bytes())
 
 
@@ -230,7 +230,7 @@ def _restringi_a_chi_la_usa(percorso) -> None:
     if esito.returncode:
         # Mai in silenzio: qui la chiave resta leggibile da altri utenti.
         logger.error(
-            "permessi della chiave maestra NON ristretti su %s: %s",
+            "master key permissions NOT restricted on %s: %s",
             percorso,
             (esito.stderr or esito.stdout).strip(),
         )
@@ -510,7 +510,7 @@ def gancio_httpx(richiesta: Any) -> None:
     if not hasattr(richiesta, "_content"):
         if _e_richiesta_modello(richiesta, None):
             logger.warning(
-                "Cliduco: corpo in streaming non controllato (%s)",
+                "Cliduco: streaming body not checked (%s)",
                 path or "?",
             )
         return
@@ -529,7 +529,7 @@ def gancio_httpx(richiesta: Any) -> None:
     if headers is not None:
         headers["content-length"] = str(len(nuovo))
     logger.warning(
-        "Cliduco: chiave rimossa dal corpo di una richiesta al modello (%s)",
+        "Cliduco: key removed from the body of a model request (%s)",
         path or "?",
     )
 

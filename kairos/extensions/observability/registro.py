@@ -201,7 +201,7 @@ def _pulisci() -> None:
                 _scrivi(voce["scope"], voce["evento"], voce["ts"])
             path.unlink(missing_ok=True)
         except Exception:
-            logger.exception("Ripiego del registro non ancora importabile")
+            logger.exception("Log fallback not yet importable")
     for path in Path(config.REGISTRO_ROOT).glob("*/registro.sqlite"):
         archivio = scatole_db.Archivio(path)
         conn = archivio.conn
@@ -276,7 +276,7 @@ class _Scrittore:
                     _pulisci()
                     prossima_pulizia = time.monotonic() + 60
             except Exception:
-                logger.exception("Registro di produzione non scritto o non ruotato")
+                logger.exception("Production log not written or not rotated")
             finally:
                 if voce != ():
                     self.coda.task_done()
@@ -313,7 +313,7 @@ def registra(evento: dict[str, Any]) -> None:
                 _writer = _Scrittore()
             _writer.coda.put_nowait((scope, voce, time.time()))
     except Exception:
-        logger.exception("Registro di produzione non accodato")
+        logger.exception("Production log not queued")
 
 
 def svuota() -> None:

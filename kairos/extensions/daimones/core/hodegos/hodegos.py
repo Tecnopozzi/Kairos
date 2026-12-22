@@ -738,7 +738,7 @@ def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo
         r.raise_for_status()
         righe = r.json().get("data", [])
     except Exception:
-        logger.warning("catalogo localrouter '%s' non disponibile", server)
+        logger.warning("localrouter catalog '%s' unavailable", server)
         return []
     out: list[ModelloCatalogo] = []
     if not isinstance(righe, list):
@@ -772,7 +772,7 @@ def _fetch_groq() -> list[ModelloCatalogo]:
                                servizio="groq", raw=dict(riga))
                 for riga in righe if isinstance(riga, dict) and riga.get("id")]
     except Exception:
-        logger.warning("catalogo groq non disponibile")
+        logger.warning("groq catalog unavailable")
         return []
 
 
@@ -858,7 +858,7 @@ def _fetch_openrouter() -> list[ModelloCatalogo]:
         r.raise_for_status()
         righe = r.json().get("data", [])
     except Exception as exc:
-        logger.warning("catalogo openrouter non disponibile: %s", exc)
+        logger.warning("openrouter catalog unavailable: %s", exc)
         return []
     out: list[ModelloCatalogo] = []
     if not isinstance(righe, list):
@@ -911,7 +911,7 @@ def _leggi_catalogo(
     now = time.monotonic()
     if server is not None:
         if server not in pool:
-            logger.warning("catalogo localrouter: server '%s' assente dal pool", server)
+            logger.warning("localrouter catalog: server '%s' not in the pool", server)
             return []
         cfg = pool[server]
         return _pezzo_localrouter(server, cfg["base"], cfg["key"], now=now, force=force)

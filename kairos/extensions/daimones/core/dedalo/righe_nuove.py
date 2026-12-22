@@ -19,16 +19,13 @@ from typing import Any
 _RUNNER = Path(__file__).with_name("misura_righe.py")
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 _XDIST = re.compile(r"^(?:-n\S*|--numprocesses(?:=.*)?|--dist(?:=.*)?)$")
-_TEST_DIRS = {"test", "tests", "testing"}
 CAP = 10
 
 
 def _is_test(relative: str) -> bool:
-    from kairos.extensions.observability import dedalo_esecuzioni
+    from kairos.extensions.daimones.core.ciclope.completion_locations import TEST_PATH
 
-    parts = relative.split("/")
-    return (dedalo_esecuzioni.e_file_di_test(relative) or parts[-1] == "conftest.py"
-            or any(p in _TEST_DIRS for p in parts[:-1]))
+    return bool(TEST_PATH.search(relative))
 
 
 def added_lines(project: Path, head: str) -> dict[str, list[int]]:

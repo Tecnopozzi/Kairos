@@ -203,7 +203,7 @@ def _file_albero(cartella: Path, *, prove: bool = False) -> dict[str, bytes] | N
         return contenuti
     except (OSError, RuntimeError, subprocess.SubprocessError):
         # Path.resolve solleva RuntimeError sui cicli con Python precedente a 3.13.
-        logger.warning("Impronta della consegna non disponibile", exc_info=True)
+        logger.warning("Delivery fingerprint unavailable", exc_info=True)
         return None
 
 
@@ -1264,7 +1264,7 @@ def restore_broken_build() -> list[str]:
             restored.append(str(project))
             non_ripristinati[:] = [p for p in non_ripristinati if not Path(p).is_relative_to(project)]
         except (OSError, ValueError, subprocess.SubprocessError):
-            logger.exception("Build rotta non ripristinata: %s", project)
+            logger.exception("Broken build not restored: %s", project)
             non_ripristinati.append(str(project))
     if restored:
         dedalo.archivia_prove_del_turno()
@@ -1931,7 +1931,7 @@ def registra(turno: Turno, evento: dict[str, Any]) -> None:
             with path.open("a", encoding="utf-8") as f:
                 f.write(riga_azione(evento) + "\n")
         except OSError:
-            logger.warning("Registro leggibile delle azioni non scritto", exc_info=True)
+            logger.warning("Readable action log not written", exc_info=True)
 
 
 def registro_azioni(turno: Turno) -> Path:
@@ -2326,7 +2326,7 @@ def verifica_progetti(turno: Turno | None, progetti: list[str]) -> tuple[bool, s
                 and (radice / nome).is_file()
             }) if registro.is_file() else []
         except OSError:
-            logger.warning("Provenienza dei file non disponibile", exc_info=True)
+            logger.warning("File provenance unavailable", exc_info=True)
             creati = []
         if creati:
             righe.append("files created by Dedalo (absent before its first write):\n"

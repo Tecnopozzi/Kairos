@@ -71,6 +71,31 @@ def _changes(patch: str) -> tuple[set[int], set[int], list[tuple[int, str]]]:
     return old_changed, new_changed, removed
 
 
+# The one rule that tells a test file from source, shared by the engine, this scanner and the
+# client-side checks (Python `re` and POSIX `grep -E` read it alike). A file is a test by its own
+# name, or by a conventional test directory (`tests/`, `test/`, `src/test/`, `__tests__/`) at any
+# depth: paths may be absolute. A package directory named `testing/` is library source.
+TEST_PATH_PATTERN = (r'(^|/)(tests?|__tests__)/'
+                     r'|(^|/)(test_[^/]*|conftest\.py|[^/]+[._-](tests?|spec)\.[A-Za-z0-9]+'
+                     r'|[^/]+Tests?\.(java|kt|scala|groovy|cs|swift))$')
+TEST_PATH = re.compile(TEST_PATH_PATTERN)
+
+
+def _is_test(path: str) -> bool:
+    return bool(TEST_PATH.search(path))
+
+
+def _substantive(line: str) -> bool:
+    """A removed line that carries logic: not an import, not a bare keyword or bracket line.
+
+    `if len(x) > 1:` or `return None` occur everywhere; `parts = cfg.get_platform()` or
+    `return resolve_platform()` names a specific computation (an attribute, an assignment or a
+    call to a compound snake_case/camelCase name), and finding it elsewhere unchanged is worth a look.
+    """
+    return (len(line) >= 16 and not re.match(r'(?:import|from)\s', line)
+            and bool(re.search(r'\w\.\w|[^=!<>]=[^=]|\b[A-Za-z]\w*(?:_[A-Za-z0-9]|[a-z][A-Z])\w*\s*\(', line)))
+
+
 def _named(text: str, name: str) -> bool:
     return bool(re.search(r'(?<![\w./])' + re.escape(name) + r'(?![\w/])', text))
 
@@ -131,7 +156,11 @@ def scan(request: str, reasons: str, commands: list[str]) -> list[dict[str, Any]
             if number not in changed_lines.get(path, set()):
                 by_line.setdefault(line.strip(), []).append((path, number))
     for origin, number, line in removed:
+        if _is_test(origin) or not _substantive(line):
+            continue
         for path, present in by_line.get(line, []):
+            if _is_test(path):
+                continue
             facts.append({'kind': 'removed_line_elsewhere', 'removed_from': origin,
                           'removed_line': number, 'path': path, 'line': present})
     for path in sorted(sources):
@@ -150,6 +179,12 @@ def scan(request: str, reasons: str, commands: list[str]) -> list[dict[str, Any]
                               'execution': 'no recorded execution command named this location'})
     unique = {json.dumps(f, sort_keys=True): f for f in facts}
     return list(unique.values())[:128]
+
+
+def _still_unmeasured(facts: list[dict[str, Any]], commands: list[str]) -> list[dict[str, Any]]:
+    """Earlier facts minus the named locations a recorded command now names, as `scan` decides."""
+    return [fact for fact in facts if fact.get('kind') != 'named_unmeasured' or not any(
+        _named(c, fact.get('path', '')) or (fact.get('name') and _named(c, fact['name'])) for c in commands)]
 
 
 def review_locations(state: dict[str, Any]) -> dict[str, Any]:
@@ -202,10 +237,24 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
                                               module.replace('.', '/') + '/__init__.py'))
                 command = ' '.join(names)
             executed.append(command)
-    current = guardia_uscita._correnti.get()
-    request = current.materiale_utente.rsplit('</client_instructions>', 1)[-1] if current else ''
+    # The scan depends on the working tree: while its fingerprint is the one of the last scan, the
+    # facts are the same and only commands run since then can make a named location measured.
+    # The diff measurement is the one this review reads next, so it costs no extra client step.
+    # Other judge reasons name other locations: the scan is reused only for the same reasons.
+    from kairos.core.verifica_completamento import delivery_diff
+
+    if delivery_diff()[1]:
+        return {'location_facts': [], 'location_measurement': 'unavailable: the client has no git repository'}
     reasons = '\n'.join(dict.fromkeys(str(v.get('reason') or '')
                                       for v in state.get('verdetti_ciclope', [])))[-REASONS_LIMIT:]
+    fingerprint = bridge.completion_state.get('diff_probe_fingerprint')
+    key = (fingerprint, reasons) if fingerprint is not None else None
+    previous = bridge.completion_state.get('location_scan')
+    if key is not None and previous and previous[0] == key:
+        return {'location_facts': _still_unmeasured(previous[1], executed),
+                'location_measurement': previous[2] + '; reused, working tree unchanged since that scan'}
+    current = guardia_uscita._correnti.get()
+    request = current.materiale_utente.rsplit('</client_instructions>', 1)[-1] if current else ''
     # Every review stays in the client's transcript for good: the scanner and the request are
     # written once per task to content-addressed client files, later reviews send only the payload.
     source = Path(__file__).read_text(encoding="utf-8")
@@ -229,8 +278,10 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
             continue
         bridge.completion_state['location_probe'] = digest
         omitted = re.search(r'(?m)^completion-location-omitted: (\d+)$', result)
-        return {'location_facts': measured, 'location_measurement': 'client repository; bounded text scan'
-                + (f'; {omitted[1]} further facts omitted' if omitted else '')}
+        measurement = 'client repository; bounded text scan' + (f'; {omitted[1]} further facts omitted' if omitted else '')
+        if key is not None:
+            bridge.completion_state['location_scan'] = (key, measured, measurement)
+        return {'location_facts': measured, 'location_measurement': measurement}
     return {'location_facts': [], 'location_measurement': 'unavailable: client probe did not return facts'}
 
 

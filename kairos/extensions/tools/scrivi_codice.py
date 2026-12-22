@@ -116,7 +116,7 @@ def provenienza_file(p: Path, file: Path) -> str:
         if registro.is_file() and relativo in registro.read_text(encoding="utf-8").splitlines():
             return "[File created by Dedalo; absent before its first write]\n"
     except (OSError, ValueError, UnicodeError):
-        logger.debug("Provenienza del file non disponibile", exc_info=True)
+        logger.debug("File provenance unavailable", exc_info=True)
     return ""
 
 
@@ -317,7 +317,7 @@ def risolvi_percorso_file(
     # ⛔ Guardia del core (KAIROS_AGORA_DISEGNO §1): punto unico delle scritture
     # del coder. Risolto = anche `..` e symlink; vale pure se il progetto sta nel core.
     if _nel_core(p / rel):
-        logger.warning("dedalo: scrittura nel core rifiutata: %r", rel)
+        logger.warning("dedalo: write into the core refused: %r", rel)
         return None
     # ⛔ La gabbia vale anche per cio' che dice il modello: un percorso
     # assoluto o con `..` uscirebbe dal progetto.
@@ -329,7 +329,7 @@ def risolvi_percorso_file(
         or ".." in Path(rel).parts
         or any(c in rel for c in "*?[]{}")
     ):
-        logger.warning("dedalo: percorso rifiutato dal modello: %r", rel)
+        logger.warning("dedalo: path refused from the model: %r", rel)
         return None
     # Solo il nome, e nel progetto c'e' UN file con quel nome altrove: e' quello
     # (scatola nera 02/10, progetto client: «Transpose.java» nella radice, lo stub
@@ -357,7 +357,7 @@ def risolvi_percorso_file(
     # La cartella stessa non e' un file: «.» (o il percorso assoluto del
     # progetto) faceva IsADirectoryError e perdeva gli altri file.
     if p.resolve() not in dest.parents:
-        logger.warning("dedalo: percorso fuori dalla gabbia: %r", rel)
+        logger.warning("dedalo: path outside the sandbox: %r", rel)
         return None
     return rel
 

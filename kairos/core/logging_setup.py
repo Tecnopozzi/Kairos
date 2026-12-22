@@ -43,7 +43,7 @@ def setup_logging() -> None:
         _outis.installa_trasporto()
     except Exception:
         logging.getLogger("kairos.logging_setup").exception(
-            "Outis/Cliduco: installazione trasporto fallita"
+            "Outis/Cliduco: transport installation failed"
         )
     _CONFIGURED = True
 

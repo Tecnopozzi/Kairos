@@ -144,7 +144,7 @@ def _create_session(scope: str) -> dict[str, Any]:
         conn.execute(
             "INSERT INTO chat_sessions (scope, session_id, file_path, active) VALUES (?, ?, ?, 1)",
             (scope, sid, str(path)))
-    logger.info("nuova sessione %s per scope=%s", sid, scope)
+    logger.info("new session %s for scope=%s", sid, scope)
     return {"scope": scope, "session_id": sid, "file_path": str(path), "active": 1}
 
 
@@ -193,7 +193,7 @@ def append_turn(scope: str, role: str, text: str, *, message_id: int | None = No
         with open(sess["file_path"], "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
-        logger.exception("append_turn fallita (scope=%s)", scope)
+        logger.exception("append_turn failed (scope=%s)", scope)
 
 
 def rietichetta_turno(scope: str, ts_utente: str, filone: str,
@@ -300,7 +300,7 @@ def tutti_i_turni(scope: str) -> list[dict[str, Any]]:
         try:
             righe = path.read_text(encoding="utf-8").splitlines()
         except (OSError, UnicodeError) as exc:
-            logger.warning("sessione illeggibile %s: %s", path, exc)
+            logger.warning("unreadable session %s: %s", path, exc)
             continue
         for riga in righe:
             if not riga.strip():
@@ -486,7 +486,7 @@ def adesso_per_il_prompt(scope: str = "", *, includi_ora: bool = True, lang: str
         try:
             ultimo = ultimo_turno_utente(scope)
         except Exception:
-            logger.warning("gap non calcolabile (scope=%s)", scope)
+            logger.warning("gap not computable (scope=%s)", scope)
             ultimo = None
         if ultimo is not None:
             quando = _quanto_fa(datetime.now(timezone.utc) - ultimo)
@@ -643,7 +643,7 @@ def rotate_if_stale(scope: str, lang: str = "it") -> bool:
         idle_h = (datetime.now(timezone.utc) - last).total_seconds() / 3600
         if idle_h < config.SESSION_IDLE_HOURS:
             return False
-        logger.info("sessione di %s inattiva da %.1fh: rotazione automatica", scope, idle_h)
+        logger.info("session of %s idle for %.1fh: automatic rotation", scope, idle_h)
         with db.connect() as conn:
             conn.execute("UPDATE chat_sessions SET active = 0 WHERE scope = ? AND active = 1",
                          (scope,))
@@ -651,7 +651,7 @@ def rotate_if_stale(scope: str, lang: str = "it") -> bool:
         config.SHARED_POOL.submit(_summarize_to_memory, scope, turns, lang)
         return True
     except Exception:   # best-effort: mai rompere il pipeline per la rotazione
-        logger.exception("rotate_if_stale fallita (scope=%s)", scope)
+        logger.exception("rotate_if_stale failed (scope=%s)", scope)
         return False
 
 
@@ -665,7 +665,7 @@ def clear_session(scope: str, *, summarize: bool = True, lang: str = "it") -> di
         dialogo_l1 = _components.component('dialogo_l1')
         dialogo_l1.cancella_pendente(scope)
     except Exception:
-        logger.exception("cleanup pendenza L1 fallito (scope=%s)", scope)
+        logger.exception("L1 pending cleanup failed (scope=%s)", scope)
     ids = tracked_message_ids(scope)
     if summarize:
         _summarize_to_memory(scope, lang=lang)

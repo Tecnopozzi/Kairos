@@ -262,8 +262,8 @@ def slot_default(role: str) -> list[str] | None:
         # itera sui CARATTERI e la cascata del daimon diventa N model_id da un
         # carattere, in silenzio. Stesso difetto gia' visto su `politica`.
         logger.warning(
-            "daimon '%s': chain_defaults['%s'] e' una stringa, non una tupla "
-            "(manca la virgola?); la tratto come catena da un modello",
+            "daimon '%s': chain_defaults['%s'] is a string, not a tuple "
+            "(missing comma?); treating it as a one-model chain",
             parti[1], slot)
         catena = (catena,)
     # `slot not in` e non `if catena`: una catena dichiarata VUOTA e' una scelta
@@ -506,7 +506,7 @@ def raw_chain(role: str, *, resolve_dynamic: bool = True) -> list[str]:
         suo = slot_default(role)
         if suo is not None:
             logger.warning(
-                "catena '%s': override DB assente, uso il default del daimon", role)
+                "chain '%s': no DB override, using the daimon default", role)
             return suo if resolve_dynamic else _expand_refs(suo, resolve_dynamic=False)
         parts = role.split(":")
         if len(parts) >= 3:
@@ -534,14 +534,14 @@ def raw_chain(role: str, *, resolve_dynamic: bool = True) -> list[str]:
         # cheap e la dashboard mostrava modelli chat nella catena immagini
         if MODEL_LISTS[role]:
             logger.warning(
-                "catena '%s': override DB assente, uso il default del codice", role)
+                "chain '%s': no DB override, using the code default", role)
         # `_expand_refs` anche qui: un default puo' essere un ref ('chat' punta
         # a 'cheap'), e senza espansione tornerebbe la stringa 'role:cheap'
         # come se fosse un model_id.
         return default_chain(role, resolve_dynamic=resolve_dynamic)
     logger.warning(
-        "catena '%s': ruolo SCONOSCIUTO, ripiego sulla costante 'cheap'. "
-        "Chi lo chiede sta scavalcando la catena salvata in DB.", role)
+        "chain '%s': UNKNOWN role, falling back to the 'cheap' constant. "
+        "The caller is bypassing the chain saved in the DB.", role)
     return default_chain("cheap", resolve_dynamic=resolve_dynamic)
 
 
@@ -570,7 +570,7 @@ def save_chain(role: str, model_ids: list[str], *, _interno: bool = False) -> li
             conn.execute(
                 "INSERT INTO routing_chains (role, position, model_id) VALUES (?, ?, ?)",
                 (target_role, i, mid))
-    logger.info("catena '%s' aggiornata: %d modelli", target_role, len(cleaned))
+    logger.info("chain '%s' updated: %d models", target_role, len(cleaned))
     return raw_chain(role)
 
 

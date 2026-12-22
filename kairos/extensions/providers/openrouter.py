@@ -34,6 +34,31 @@ class OpenRouterGusci(OpenRouter):
             formato["content"] = llm.blocchi_con_cache(contenuto)
         return formato
 
+    def _format_all_messages(self, messages: list[Message], compress_tool_results: bool = False) -> list[dict[str, Any]]:
+        """Also marks the tail, so the growing history is read from cache on the next call.
+
+        Anthropic keeps at most four breakpoints: the system keeps three, the last message gets the fourth.
+        Without it only the system (a few thousand tokens) was cached, and an agent loop of 70k tokens
+        paid full price on every step (22/12: 7.80 $ against 0.41 $ for the same model alone).
+        """
+        formati = super()._format_all_messages(messages, compress_tool_results)
+        if not formati or not self.id.startswith(_CACHE_SU_RICHIESTA):
+            return formati
+        segni = 0
+        for formato in formati:
+            for blocco in formato.get("content") if isinstance(formato.get("content"), list) else []:
+                if isinstance(blocco, dict) and "cache_control" in blocco:
+                    segni += 1
+                    if segni > 3:
+                        del blocco["cache_control"]
+        ultimo = formati[-1]
+        contenuto = ultimo.get("content")
+        if isinstance(contenuto, str) and contenuto:
+            ultimo["content"] = [{"type": "text", "text": contenuto, "cache_control": {"type": "ephemeral"}}]
+        elif isinstance(contenuto, list) and contenuto and isinstance(contenuto[-1], dict):
+            contenuto[-1]["cache_control"] = {"type": "ephemeral"}
+        return formati
+
 
 def _api_key() -> str:
     from kairos.extensions.daimones.core.cliduco import cliduco as _cliduco

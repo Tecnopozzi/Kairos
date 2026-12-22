@@ -34,7 +34,7 @@ def discover_extensions(package: str = EXTENSIONS_PACKAGE) -> dict[str, list[str
     try:
         pkg: ModuleType = importlib.import_module(package)
     except Exception:
-        logger.exception("Package estensioni non importabile: %s", package)
+        logger.exception("Extensions package cannot be imported: %s", package)
         return {"loaded": loaded, "failed": [package]}
 
     if config.USO != "modello":
@@ -63,11 +63,11 @@ def discover_extensions(package: str = EXTENSIONS_PACKAGE) -> dict[str, list[str
             importlib.import_module(mod.name)
             loaded.append(mod.name)
         except Exception:
-            logger.exception("Estensione saltata (import fallito): %s", mod.name)
+            logger.exception("Extension skipped (import failed): %s", mod.name)
             failed.append(mod.name)
 
     if config.USO != "modello":
         for plugin in entry_points(group="kairos.assistant.finalize"):
             plugin.load()()
-    logger.info("Estensioni caricate: %d, fallite: %d", len(loaded), len(failed))
+    logger.info("Extensions loaded: %d, failed: %d", len(loaded), len(failed))
     return {"loaded": loaded, "failed": failed}

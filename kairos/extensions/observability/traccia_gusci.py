@@ -281,7 +281,7 @@ def _scrivi(riga: dict[str, Any], *, vuole_fase: bool = True, tipo_registro: str
                 file.write(json.dumps(riga, ensure_ascii=False, default=str) + "\n")
             _pulisci_vecchie(radice)
     except Exception:
-        logger.exception("traccia gusci non scritta; il turno prosegue")
+        logger.exception("shell trace not written; the turn continues")
 
 
 def registra(
@@ -413,7 +413,7 @@ def registra_inferenza(*, modello: str, risposta: Any, ms: float) -> None:
             **reply,
         })
     except Exception:
-        logger.exception("pensiero non registrato; il turno prosegue")
+        logger.exception("reasoning not recorded; the turn continues")
 
 
 def _sorgente_scatole(tipo: str, scope: str, turno_id: Any) -> str:
@@ -537,7 +537,7 @@ def _registra_scatola(
                     riga, sorgente=_sorgente_scatole("scatola", scope, turno_id), raw=raw_richiesta,
                 )
     except Exception:
-        logger.exception("scatola nera non scritta; il turno prosegue")
+        logger.exception("black box not written; the turn continues")
 
 
 def registra_scudo_pii(modello: str, quanti: int) -> None:

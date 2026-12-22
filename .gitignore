@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+.env
+# Runtime data when KAIROS_PROJECT_DIR or KAIROS_DATA_DIR point inside the checkout.
+data/
+config/

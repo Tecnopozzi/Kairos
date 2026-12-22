@@ -488,7 +488,7 @@ def _riproduci_a_ritroso(
         return None
     from kairos.core import guardia_uscita
     guardia_uscita.scatto("dedalo.riproduzione_a_ritroso")
-    logger.info("Riproduzione a ritroso: la prova non si costruisce sul codice di inizio turno")
+    logger.info("Backward reproduction: the check does not build on the code at turn start")
     return {**evento, "origine": "gabbia", "soluzione_scritta": False, "exit_code": prima.returncode,
             "output": output, "stdout": prima.stdout or "", "stderr": prima.stderr or "",
             # Non e' una prova dello stato di adesso: senza impronta non puo' valere come checkpoint.
@@ -743,20 +743,20 @@ def _esegui_figlio(
                         try:
                             evento["testa"] = _testa_verificata(cwd)
                         except (OSError, subprocess.SubprocessError):
-                            logger.exception("Checkpoint verificato non disponibile; conservo l'esecuzione")
+                            logger.exception("Verified checkpoint unavailable; keeping the execution")
                     try:
                         a_ritroso = (None if project_test_phase else
                             _riproduci_a_ritroso(cmd, cwd, cartella or cwd, env, timeout, evento, stato))
                     except Exception:
                         # Una prova aggiuntiva indisponibile non cancella il comando gia' eseguito.
-                        logger.exception("Riproduzione a ritroso non disponibile; conservo l'esecuzione")
+                        logger.exception("Backward reproduction unavailable; keeping the execution")
                         a_ritroso = None
                     for e in (a_ritroso, evento) if a_ritroso else (evento,):
                         stato.setdefault("dedalo_esecuzioni", []).append(e)
                         if turno:
                             dedalo_esecuzioni.registra(turno, e)
                 except Exception:
-                    logger.exception("Esecuzione non registrata; il comando mantiene il suo esito")
+                    logger.exception("Execution not recorded; the command keeps its outcome")
 
 
 # Un argomento: pezzi tra virgolette doppie, o tra singole se aprono l'argomento,
@@ -1923,7 +1923,7 @@ def _file_in_testo(
                 k = i + 1
                 while k < len(righe) and not _CHIUSURA_FENCE.match(righe[k].strip("\n")):
                     k += 1
-                logger.debug("dedalo: nome in fence associato al blocco successivo: %s", percorso)
+                logger.debug("dedalo: fence name bound to the next block: %s", percorso)
         # 09/10 go-ledger g2 (scatola 20261009-174620-1 riga 59; T2 macina su
         # «path: check.go»): etichetta LLM «path: file.go» / «file: …» non e'
         # un nome di file — senza strip nasceva un file letterale con «:».
@@ -1996,7 +1996,7 @@ def _file_in_testo(
                 i = k + 1 if k < len(righe) else i + 1
                 continue
             if usato_fallback and file_forniti:
-                logger.info("dedalo: blocco senza percorso associato al file fornito %s", percorso)
+                logger.info("dedalo: block without path bound to the given file %s", percorso)
             if blocchi_da_prosa is not None:
                 blocchi_da_prosa.append(not esplicito)
             file.append((percorso, contenuto))
@@ -2106,7 +2106,7 @@ def scrivi_file_in_testo(
     # leggevano il messaggio d'errore come «gia' salvato»; al modello: «first draft, already saved».
     if all(e.startswith(_NON_ASSOCIABILE) for _, e in esiti):
         if esiti:
-            logger.warning("dedalo: nessun file in testo scritto: %s", "; ".join(e for _, e in esiti))
+            logger.warning("dedalo: no file in the written text: %s", "; ".join(e for _, e in esiti))
         return ""
     return "\n\n".join(e for _, e in esiti)
 
@@ -2287,7 +2287,7 @@ def _nota_prove_nel_sorgente(richiesta: str, p: Path) -> str:
         try:
             testo = f.read_text(encoding="utf-8", errors="replace")
         except PermissionError:
-            logger.warning("Prove nel sorgente non leggibili: %s", f)
+            logger.warning("Checks in the source not readable: %s", f)
             continue
         if _PROVE_NEL_FILE.search(testo):
             from kairos.core import guardia_uscita
@@ -2731,7 +2731,7 @@ def _con_wrapper_progetto(comando: str, cartella: Path, radice: Path | None = No
     if wrapper is None:
         return comando
     nuovo = " ".join([wrapper, *parole[1:]])
-    logger.info("Dedalo: wrapper del progetto, «%s» → «%s»", comando, nuovo)
+    logger.info("Dedalo: project wrapper, «%s» → «%s»", comando, nuovo)
     return nuovo
 
 
@@ -2762,7 +2762,7 @@ def _verifica_contratto(nome: str, p: Path, materiale: str, esegui_comando) -> s
             try:
                 sorgenti[n] = f.read_text(encoding="utf-8", errors="replace")
             except PermissionError:
-                logger.warning("Sorgente non leggibile per il contratto: %s", f)
+                logger.warning("Source not readable for the contract: %s", f)
     crate = ""
     manifest = p / "Cargo.toml"
     if manifest.is_file():
@@ -2848,7 +2848,7 @@ def _contenuto_finale_se_il_diff_non_entra(p: Path, budget: int) -> str:
         try:
             testo = candidato.read_text(encoding="utf-8", errors="replace")
         except PermissionError:
-            logger.warning("Contenuto finale non leggibile: %s", candidato)
+            logger.warning("Final content not readable: %s", candidato)
             return ""
         blocco = f"\n\n--- {nome} ---\n{testo}"
         if usato + len(blocco) > budget:
@@ -3342,7 +3342,7 @@ def _log_lavoro(nome: str, evento: str) -> None:
         with open(p, "a", encoding="utf-8") as f:
             f.write(f"- {datetime.now():%Y-%m-%d %H:%M} · {' '.join(evento.split())[:220]}\n")
     except Exception:
-        logger.warning("diario: log non scritto per %s", nome)
+        logger.warning("journal: log not written for %s", nome)
 
 
 def _aggiorna_sunto(nome: str) -> None:
@@ -3365,7 +3365,7 @@ def _aggiorna_sunto(nome: str) -> None:
                         testo, count=1, flags=_re.DOTALL)
         p.write_text(nuovo, encoding="utf-8")
     except Exception:
-        logger.warning("diario: sunto non aggiornato per %s", nome)
+        logger.warning("journal: summary not updated for %s", nome)
 
 
 # ── tool dell'agente (tutti in gabbia) ────────────────────────────
@@ -3757,7 +3757,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             istruzioni_scrittura += (
                 "\n\n# User request (verbatim)\n\n" + riduci(richiesta)
             )
-            logger.info("Dedalo scrittore: richiesta originale conservata nel compito")
+            logger.info("Dedalo writer: original request kept in the task")
         scritti, errore = _scrivi_col_modello(
             p, istruzioni_scrittura,
             **({"messaggi_prima": messaggi_prima} if messaggi_prima else {}),
@@ -4649,7 +4649,7 @@ def handle(task: Task, ctx: UserContext) -> Result:
     try:
         text = run_daimon_agent(agent, task_prompt(task), name="dedalo", ctx=ctx)
     except Exception as exc:
-        logger.warning("dedalo: agent fallito: %s", type(exc).__name__)
+        logger.warning("dedalo: agent failed: %s", type(exc).__name__)
         return Result(task_id=task.id, status="problema",
                       user_message="Problema nell'officina del codice. Riprova.",
                       data={"error": str(exc)})
@@ -4901,7 +4901,7 @@ def file_nominati_nella_richiesta(richiesta: str, tetto: int = 15_000, tetto_imp
         righe = citate[nome]
         if None not in righe and min(righe) > len(contenuto.splitlines()):
             # citato solo con una riga che il file locale non ha: non e' quello che ha girato
-            logger.debug("file %s non allegato: citato alla riga %d, il locale ne ha %d",
+            logger.debug("file %s not attached: cited at line %d, the local copy has %d",
                       nome, min(righe), len(contenuto.splitlines()))
             continue
         progetto = DEDALO_ROOT / trovati[0].relative_to(DEDALO_ROOT).parts[0]

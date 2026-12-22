@@ -101,7 +101,7 @@ def begin_run(
             ctx.extra.setdefault("trace_events", [])
         return run_id
     except Exception:
-        logger.exception("begin_run fallita")
+        logger.exception("begin_run failed")
         return 0
 
 
@@ -128,7 +128,7 @@ def append_event(
                 (run_id, seq, kind, actor, summary, _json_payload(payload or {})),
             )
     except Exception:
-        logger.exception("append_event fallita run=%s", run_id)
+        logger.exception("append_event failed run=%s", run_id)
 
 
 def _flush_ctx_events(ctx: UserContext, run_id: int) -> None:
@@ -167,7 +167,7 @@ def finish_run_by_id(
                  interaction_id, duration_ms, _json_payload(meta or {}), run_id),
             )
     except Exception:
-        logger.exception("finish_run_by_id fallita run=%s", run_id)
+        logger.exception("finish_run_by_id failed run=%s", run_id)
 
 
 def finish_run(
@@ -385,7 +385,7 @@ def _legacy_run_detail(iid: int) -> dict[str, Any] | None:
         run["legacy"] = True
         return run
     except Exception:
-        logger.exception("_legacy_run_detail fallita iid=%s", iid)
+        logger.exception("_legacy_run_detail failed iid=%s", iid)
         return None
 
 
@@ -453,11 +453,11 @@ def list_runs(
                     ).fetchone()["c"]
                     total = int(total) + int(untraced)
                 except Exception:
-                    logger.debug("legacy interactions non disponibili", exc_info=True)
+                    logger.debug("legacy interactions unavailable", exc_info=True)
 
         return {"runs": runs[:limit], "total": total, "limit": limit, "offset": offset}
     except Exception:
-        logger.exception("list_runs fallita")
+        logger.exception("list_runs failed")
         return {"runs": [], "total": 0, "limit": limit, "offset": offset}
 
 
@@ -489,7 +489,7 @@ def get_run(run_id: int) -> dict[str, Any] | None:
             out["meta"] = {}
         return out
     except Exception:
-        logger.exception("get_run fallita id=%s", run_id)
+        logger.exception("get_run failed id=%s", run_id)
         return None
 
 
@@ -546,7 +546,7 @@ def list_chat_sessions(user_id: str = "") -> list[dict[str, Any]]:
             out.append(d)
         return out
     except Exception:
-        logger.exception("list_chat_sessions fallita")
+        logger.exception("list_chat_sessions failed")
         return []
 
 

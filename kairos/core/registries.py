@@ -61,7 +61,7 @@ def register_tool(spec: ToolSpec) -> None:
     if spec.name in _TOOLS:
         raise ValueError(f"Tool già registrato: '{spec.name}'")
     _TOOLS[spec.name] = spec
-    logger.debug("Tool registrato: %s", spec.name)
+    logger.debug("Tool registered: %s", spec.name)
 
 
 def _access_ok(have: str, need: str) -> bool:
@@ -142,7 +142,7 @@ def register_channel(name: str, factory: Callable[[], Channel]) -> None:
     if name in _CHANNELS:
         raise ValueError(f"Canale già registrato: '{name}'")
     _CHANNELS[name] = factory
-    logger.debug("Canale registrato: %s", name)
+    logger.debug("Channel registered: %s", name)
 
 
 def build_channel(name: str) -> Channel:
@@ -192,7 +192,7 @@ def register_persona(spec: PersonaSpec, *, scope: str = "") -> None:
     from kairos.core.perimetro import proteggi_daimon
 
     target[spec.name] = proteggi_daimon(spec)
-    logger.debug("Persona registrata: %s", spec.name)
+    logger.debug("Persona registered: %s", spec.name)
 
 
 def _current_personas() -> dict[str, PersonaSpec]:
@@ -360,7 +360,7 @@ def register_provider(spec: ProviderSpec) -> None:
         raise ValueError(f"Provider già registrato: '{spec.prefix}'")
     from kairos.extensions.observability.registro_modelli import osserva_provider
     _PROVIDERS[spec.prefix] = osserva_provider(spec)
-    logger.debug("Provider registrato: %s", spec.prefix)
+    logger.debug("Provider registered: %s", spec.prefix)
 
 
 def get_provider(prefix: str) -> ProviderSpec:
@@ -411,7 +411,7 @@ def person_instructions(ctx: UserContext) -> list[str]:
         except Exception:
             # Un'istruzione guasta non deve far cadere il turno di chi scrive.
             logging.getLogger("kairos.registries").warning(
-                "istruzione di persona '%s' fallita", name, exc_info=True,
+                "persona instruction '%s' failed", name, exc_info=True,
             )
             continue
         if text:
@@ -456,7 +456,7 @@ def register_hook(point: str, fn: Callable, *, priority: int = 100) -> None:
         raise ValueError(f"Hook point sconosciuto: '{point}' (validi: {HOOK_POINTS})")
     _HOOKS[point].append(_HookEntry(priority, fn))
     _HOOKS[point].sort()
-    logger.debug("Hook registrato su %s (prio=%d)", point, priority)
+    logger.debug("Hook registered on %s (prio=%d)", point, priority)
 
 
 def run_hooks(point: str, payload: Any, ctx: UserContext) -> Any:
@@ -472,7 +472,7 @@ def run_hooks(point: str, payload: Any, ctx: UserContext) -> Any:
             if out is not None:
                 payload = out
         except Exception:
-            logger.exception("Hook su '%s' fallito (ignorato)", point)
+            logger.exception("Hook on '%s' failed (ignored)", point)
     return payload
 
 
@@ -513,7 +513,7 @@ def register_job(spec: JobSpec) -> None:
             return
         raise ValueError(f"Job già registrato: '{spec.name}'")
     _JOBS[spec.name] = spec
-    logger.debug("Job registrato: %s (%s)", spec.name, spec.cron)
+    logger.debug("Job registered: %s (%s)", spec.name, spec.cron)
 
 
 def all_jobs() -> list[JobSpec]:

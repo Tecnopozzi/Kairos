@@ -10,6 +10,7 @@ import shlex
 from pathlib import PurePosixPath
 from typing import Any, Callable
 
+from kairos.extensions.daimones.core.ciclope.completion_locations import TEST_PATH_PATTERN
 from kairos.core.ciclo import AVANZA, GIRA_A_VUOTO, NON_CE_LA_FACCIAMO, CAMBIA_STRADA, SEMBRA_FATTO, Verdetto
 from . import source_recovery
 
@@ -53,8 +54,14 @@ def declared_identifiers(request: str) -> list[str]:
     for block in _FENCE.findall(request):
         names += [name for name in _DEF.findall(block)
                   if not name.startswith(("test", "__")) and name != "main"
-                  and (not _used_in_block(name, block) or re.search(rf"(?<![\w.]){re.escape(name)}\b", prose))]
+                  and (not _used_in_block(name, block) or _named_in_prose(name, prose))]
     return list(dict.fromkeys(names))
+
+
+def _named_in_prose(name: str, prose: str) -> bool:
+    """The prose writes the name itself, not a file named after it («put this in `run.py`», `./run.py`)."""
+    suffixes = "|".join(sorted(_FILE_SUFFIXES))
+    return bool(re.search(rf"(?<![\w./\\-]){re.escape(name)}(?!\.(?:{suffixes})\b)\b", prose))
 
 
 def _used_in_block(name: str, block: str) -> bool:
@@ -73,8 +80,9 @@ def _used_in_block(name: str, block: str) -> bool:
 
 
 # Runs in the client's repository. A declared name is delivered when it occurs on an added line of
-# the diff against HEAD (untracked, non-ignored files count whole), or when a changed line lies in
-# the body of a definition of that name in the current file: an edited body keeps its name on an
+# the diff against HEAD outside test files, when an untracked, non-ignored source file defines it (test files do not
+# deliver an interface, nor does a top-level scratch script where the sources live in subdirectories), or
+# when a changed line lies in the body of a definition of that name in the current file: an edited body keeps its name on an
 # unchanged line. Hunk headers and context lines never count. `--list` prints only the absent names,
 # after a marker line so that a client without python3 is not read as «nothing absent».
 DECLARED_CHECK = r"""
@@ -85,6 +93,8 @@ def git(*args):
 
 DEFINITION = re.compile(r'\b(?:def|class|function|func|fn|struct|interface|trait|enum|module)\b'
                         r'(?:\s*\([^)]*\))?\s+([A-Za-z_]\w*)')
+
+TEST = re.compile(@TEST_PATH@)
 
 def indent(line):
     return len(line) - len(line.lstrip()) if line.strip() else None
@@ -107,13 +117,16 @@ if not top:
 os.chdir(top)
 listing = sys.argv[1:2] == ['--list']
 names = sys.argv[2:] if listing else sys.argv[1:]
-added, hunks, path, header, hunk = [], [], None, True, None
+added, hunks, path, header, hunk, skip = [], [], None, True, None, False
 for row in git('diff', 'HEAD', '--no-ext-diff', '-U0').splitlines():
     if row.startswith('diff --git '):
-        path, header, hunk = None, True, None
+        path, header, hunk, skip = None, True, None, False
     elif header and row.startswith('+++ '):
         target = row[4:].strip()
         path = target[2:] if target.startswith('b/') else None
+        skip = path is not None and bool(TEST.search(path))
+    elif skip:
+        continue
     elif row.startswith('@@'):
         header = False
         match = re.match(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@', row)
@@ -124,12 +137,28 @@ for row in git('diff', 'HEAD', '--no-ext-diff', '-U0').splitlines():
         added.append(row[1:])
     elif not header and row.startswith('-') and hunk and hunk[3] is None:
         hunk[3] = row[1:]
-for name in git('ls-files', '--others', '--exclude-standard', '-z').split('\0'):
-    try:
-        added.append(open(name, encoding='utf-8', errors='replace').read() if name else '')
-    except OSError:
-        pass
 words = set(re.findall(r'[A-Za-z_]\w*', '\n'.join(added)))
+# Folders of documentation, examples and tooling hold scripts of the language, not its sources.
+AUXILIARY = {'doc', 'docs', 'example', 'examples', 'sample', 'samples', 'script', 'scripts', 'tool', 'tools',
+             'bin', 'benchmark', 'benchmarks', 'bench', 'ci', 'build', 'dist', 'site', 'website', 'demo', 'demos'}
+nested = {os.path.splitext(name)[1] for name in git('ls-files', '-z').split('\0')
+          if '/' in name and not TEST.search(name) and name.split('/', 1)[0].lower().lstrip('.') not in AUXILIARY}
+for name in git('ls-files', '--others', '--exclude-standard', '-z').split('\0'):
+    parts = name.split('/')
+    if not name or TEST.search(name):
+        continue
+    try:
+        text = open(name, encoding='utf-8', errors='replace').read()
+    except OSError:
+        continue
+    found = set(DEFINITION.findall(text))
+    found.update(re.findall(r'(?m)^[ \t]*([A-Za-z_]\w*)[ \t]*(?::[^=\n]*)?=(?!=)', text))
+    # shortcut: a top-level file is scratch when tracked sources of its language sit in subdirectories
+    # (a package layout); a flat or empty repository keeps its sources at the top. Auxiliary folders
+    # are known by conventional names only: a flat module next to an unusually named folder of
+    # scripts of the same language is still read as scratch.
+    if len(parts) > 1 or os.path.splitext(name)[1] not in nested:
+        words.update(found)
 for path, start, count, removed in hunks:
     try:
         lines = open(path, encoding='utf-8', errors='replace').read().splitlines() if path else []
@@ -148,7 +177,7 @@ elif absent:
     print('Delivery stopped once: declared by the request but absent from the added lines of the '
           'diff: ' + ', '.join(absent) + '. Sending the same submit command again delivers the '
           'current state as it is.')
-"""
+""".replace('@TEST_PATH@', repr(TEST_PATH_PATTERN))
 
 
 def _words(text: str) -> set[str]:
@@ -303,25 +332,25 @@ def stall_run(verdict: Verdetto) -> int:
 
 
 def declared_but_absent(state: dict[str, Any]) -> list[str]:
-    """Declared identifiers that no recorded file write contains and no output ever showed."""
+    """Declared identifiers the current delivery does not carry.
+
+    The delivery is measured on the client by the same check the submit gate runs, so writes
+    through scripts and earlier runs count. An output that shows a name (reading the original
+    source) and a reproduction script that calls it do not deliver it. Without a client the
+    recorded writes of this run are the only evidence.
+    """
     declared = declared_identifiers(_request())
     if not declared:
         return []
-    written = _words(state.get("ciclope_written_text", ""))
-    seen = _words(state.get("ciclope_outputs_text", ""))
-    absent = [name for name in declared if name not in written and name not in seen]
-    if absent:
-        # The write log belongs to one Dedalo run and misses writes made through scripts: the
-        # current delivery is the source of truth, measured on the client by the same check the
-        # submit gate runs. Writes through scripts and earlier runs must count too.
-        from kairos.core import client_tools
+    from kairos.core import client_tools
 
-        listed = client_tools.cached_diff_probe(
-            "python3 -c " + shlex.quote(DECLARED_CHECK) + " --list " + " ".join(map(shlex.quote, absent)))
-        if listed is not None and "KAIROS_ABSENT:" in listed:
-            still = set(listed.rsplit("KAIROS_ABSENT:", 1)[1].split())
-            absent = [name for name in absent if name in still]
-    return absent
+    listed = client_tools.cached_diff_probe(
+        "python3 -c " + shlex.quote(DECLARED_CHECK) + " --list " + " ".join(map(shlex.quote, declared)))
+    if listed is not None and "KAIROS_ABSENT:" in listed:
+        still = set(listed.rsplit("KAIROS_ABSENT:", 1)[1].split())
+        return [name for name in declared if name in still]
+    written = _words(state.get("ciclope_written_text", ""))
+    return [name for name in declared if name not in written]
 
 
 def writes_files(tool: str, arguments: dict[str, Any]) -> bool:
@@ -394,7 +423,7 @@ def _write_paths(arguments: dict[str, Any], command: str) -> list[str]:
     patch = str(arguments.get('patch') or arguments.get('input')
                 or (command if any('apply_patch' in part for part in parts) else ''))
     paths += re.findall(r'^\*\*\* (?:Update|Add|Delete) File: (.+)$', patch, re.M)
-    return paths
+    return [path for path in paths if not path.startswith('/dev/')]  # a device is not a file write
 
 
 def _repository_path(path: str, *, probe_root: bool = True) -> bool:

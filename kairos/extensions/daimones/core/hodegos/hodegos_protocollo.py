@@ -64,7 +64,7 @@ def rispondi_a_strumenti_vietati(agent: Any, result: Any, **kwargs: Any) -> Any:
         return replace(result, content='', model_provider_data={
             **(result.model_provider_data or {}), 'finish_reason': 'refusal',
         })
-    logger.warning('strumenti richiesti con tool_choice=none, riprendo dopo il rifiuto')
+    logger.warning('tools requested with tool_choice=none, retrying after the refusal')
     for chiamata in chiamate:
         if chiamata['id'] not in risposte:
             corsa.append(Message(role='tool', tool_call_id=chiamata['id'], content=STRUMENTO_VIETATO))

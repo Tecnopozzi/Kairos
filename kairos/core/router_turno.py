@@ -238,7 +238,7 @@ def _ciclope():
     try:
         from kairos.extensions.daimones.core.ciclope import ciclope
     except ImportError:
-        logger.warning("ciclope assente: i lavori lunghi restano col tetto cieco")
+        logger.warning("progress watcher (ciclope) missing: long jobs keep the fixed step cap")
         return None
     return ciclope.giudica
 
@@ -278,7 +278,7 @@ def fine_turno(ctx: UserContext) -> None:
                 tool_choice="none",
             )
     except Exception:
-        logger.debug("fine turno locale fallita", exc_info=True)
+        logger.debug("local end of turn failed", exc_info=True)
 
 
 def avvia_fine_turno(ctx: UserContext) -> None:
@@ -332,7 +332,7 @@ def _cerca_discorso(scope: str, di_cosa: str) -> str:
         return ""
     blocco, _troncati = chat_session.contesto_filone(scope, migliore, di_cosa)
     if blocco:
-        logger.info("cambio contesto: «%s» -> filone «%s»", di_cosa, migliore)
+        logger.info("context switch: «%s» -> thread «%s»", di_cosa, migliore)
     return blocco
 
 
@@ -488,7 +488,7 @@ def _esegui(
             try:
                 spec = registries.get_daimon_for_context(nome, ctx)
             except PermissionError as exc:
-                logger.warning("Daimon selezionato non disponibile per questo scope")
+                logger.warning("Selected daimon not available for this scope")
                 return f"SUMMARY: specialist unavailable for this turn: {exc}"
             # Una facoltà può dichiarare nel manifest una catena alternativa.
             # Il core non conosce il suo nome: applica la stessa soglia a tutte.
@@ -762,7 +762,7 @@ def _esegui(
     pulita = ripulisci(grezza)
     if not pulita.strip():
         logger.warning(
-            "risposta vuota dopo ripulitura artefatti: %s",
+            "empty answer after artifact cleanup: %s",
             (grezza or "")[:200],
         )
         pulita = _msg_turno("router.confusa")
@@ -794,7 +794,7 @@ def build_resume_agent(
         try:
             spec = registries.get_daimon_for_context(nome, ctx)
         except PermissionError:
-            logger.warning("Daimon della ripresa non disponibile per questo scope")
+            logger.warning("Resume daimon not available for this scope")
         else:
             pensiero = spec.pensiero
             task = _task(

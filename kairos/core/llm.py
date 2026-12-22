@@ -918,7 +918,7 @@ def gpu_slot(model: Any) -> Iterator[None]:
     if not preso and is_background():
         raise precedenza.SfondoRimandato()
     if not preso:
-        logger.info("server '%s' occupato: run senza slot (accodato dal server)", srv)
+        logger.info("server '%s' busy: run without slot (queued by the server)", srv)
     voce = [lock, preso]
     tenuti = _slot_tenuti.__dict__.setdefault("voci", [])
     tenuti.append(voce)
@@ -1212,7 +1212,7 @@ def _run_agno(model: Any, prompt: str, system: str,
             if parziale and not risposta_ripete(
                 parziale, reasoning=reasoning, argomenti=argomenti,
             ):
-                logger.warning("complete_role: risposta troncata, richiedo la continuazione")
+                logger.warning("complete_role: truncated answer, requesting the continuation")
                 from agno.models.message import Message
 
                 corsa = list(getattr(result, "messages", None) or [])
@@ -1334,10 +1334,10 @@ def fotografia_testa(action: str, *, testa: str) -> bool:
             json={"model": model, "azione": action,
                   "nome": f"kairos-testa-{_firma_testa(testa)[:16]}.bin"},
         )
-        logger.info("fotografia testa %s completata", action)
+        logger.info("prefix snapshot %s done", action)
         return True
     except Exception as exc:
-        logger.warning("fotografia testa %s fallita: %s", action, type(exc).__name__)
+        logger.warning("prefix snapshot %s failed: %s", action, type(exc).__name__)
         return False
 
 
@@ -1376,7 +1376,7 @@ def registra_scope_fotografia(scope: str, testa: str, *, salvata: bool = False) 
                     (scope,),
                 )
     except Exception as exc:
-        logger.warning("stato fotografia testa non registrato: %s", type(exc).__name__)
+        logger.warning("prefix snapshot state not recorded: %s", type(exc).__name__)
 
 
 def prepara_fotografia_testa(scope: str, testa: str) -> None:
@@ -1430,7 +1430,7 @@ def segnalibro_di_a(testa: str, ctx: Any) -> bool:
             )
         return True
     except Exception as exc:
-        logger.warning("segnalibro di A fallito: %s", type(exc).__name__)
+        logger.warning("shell A bookmark failed: %s", type(exc).__name__)
         return False
 
 
@@ -1449,11 +1449,11 @@ def scalda_testa() -> bool:
         ctx = UserContext("riscaldamento", access="bambino", memory_scope="riscaldamento")
         if _modello_locale_di_produzione() is None:
             # Installazione solo cloud: non c'e' niente da scaldare, non e' un guasto.
-            logger.info("riscaldamento testa saltato: nessun modello locale")
+            logger.info("prefix warm-up skipped: no local model")
             return False
         destinazione = _modello_gpu_di_produzione()
         if destinazione is None:
-            logger.warning("riscaldamento testa fallito: modello sul server GPU non disponibile")
+            logger.warning("prefix warm-up failed: model on the GPU server unavailable")
             return False
         model, base, key = destinazione
         testa = context.guscio_a()
@@ -1472,10 +1472,10 @@ def scalda_testa() -> bool:
             return False
         ultimo_scope, _ = _leggi_stato_fotografia()
         registra_scope_fotografia(ultimo_scope, testa, salvata=True)
-        logger.info("riscaldamento testa completato")
+        logger.info("prefix warm-up done")
         return True
     except Exception as exc:
-        logger.warning("riscaldamento testa fallito: %s", type(exc).__name__)
+        logger.warning("prefix warm-up failed: %s", type(exc).__name__)
         return False
 
 
@@ -1573,7 +1573,7 @@ def _complete_localrouter(model_name: str, prompt: str, system: str,
             out = _run_agno(model, prompt, system, images, **testa_kwargs)
             _LR_STATUS[srv] = True
             if srv != cands[0][0]:
-                logger.info("localrouter: '%s' servito da '%s'", model_name, srv)
+                logger.info("localrouter: '%s' served by '%s'", model_name, srv)
             return out
         except Exception as exc:
             _LR_STATUS[srv] = False
@@ -1701,9 +1701,9 @@ def proteggi_testi_cloud(
         global _avviso_scudo_pii_emesso
         with _avviso_scudo_pii_lock:
             if not _avviso_scudo_pii_emesso:
-                logger.warning("scudo PII non disponibile")
+                logger.warning("PII shield unavailable")
                 _avviso_scudo_pii_emesso = True
-        raise RuntimeError("scudo PII non disponibile: unavailable")
+        raise RuntimeError("PII shield unavailable: unavailable")
     protetto, mappa = pii_locale.anonimizza(system + _SEPARATORE_PII + prompt)
     users = _components.component('users')
 
@@ -1783,7 +1783,7 @@ def _complete_candidate(model_id: str, prompt: str, system: str,
 
 
 def _usa_troncata(role: str, troncata: tuple[str, str]) -> tuple[str, str]:
-    logger.warning("role=%s: catena esaurita, uso la risposta troncata di %s", role, troncata[1])
+    logger.warning("role=%s: chain exhausted, using the truncated answer from %s", role, troncata[1])
     _NO_MODEL_AVAILABLE.set(False)
     return troncata
 
@@ -1872,7 +1872,7 @@ def complete_role(role: str, prompt: str, system: str = "",
                     id_occhio, motore_occhio, prompt, system, images)
             except Exception as exc:
                 logger.warning(
-                    "occhio su %s non risponde: %s, uso la catena vision",
+                    "vision model %s does not answer: %s, using the vision chain",
                     id_occhio, exc,
                 )
             else:
@@ -1881,7 +1881,7 @@ def complete_role(role: str, prompt: str, system: str = "",
                         diagnostica["ultimo_testo"] = text
                     return text, motore_occhio
                 logger.warning(
-                    "occhio su %s non risponde: vuoto, uso la catena vision",
+                    "vision model %s does not answer: empty, using the vision chain",
                     id_occhio,
                 )
     cands = hodegos.catena(role)
@@ -1891,7 +1891,7 @@ def complete_role(role: str, prompt: str, system: str = "",
     if solo_locale:
         cands = [m for m in cands if _e_locale(m)]
         if not cands:
-            logger.warning("role=%s solo_locale: nessun candidato locale in catena", role)
+            logger.warning("role=%s local only: no local candidate in the chain", role)
             return "", ""
     if not cands:
         raise RuntimeError(f"Nessun candidato per ruolo '{role}'")
@@ -1936,14 +1936,14 @@ def complete_role(role: str, prompt: str, system: str = "",
                 last_exc = RuntimeError(
                     f"{state} response: finish_reason={reason}")
                 logger.warning(
-                    "role=%s candidato %s risposta %s: finish_reason=%s",
+                    "role=%s candidate %s answer %s: finish_reason=%s",
                     role, model_id, state, reason,
                 )
                 if idx < len(cands) - 1:
                     continue
                 break  # ultimo candidato primario esaurito → sotto, prova fallbackfree
             if idx > 0:
-                logger.info("role=%s: risposto col fallback #%d (%s)", role, idx, model_id)
+                logger.info("role=%s: answered by fallback #%d (%s)", role, idx, model_id)
             _NO_MODEL_AVAILABLE.set(False)
             return text, model_id
         except Exception as exc:
@@ -1953,7 +1953,7 @@ def complete_role(role: str, prompt: str, system: str = "",
             if inferenza_degenere_rilevata():
                 return "", ""
             last_exc = exc
-            logger.warning("role=%s candidato %s fallito: %s", role, model_id, type(exc).__name__)
+            logger.warning("role=%s candidate %s failed: %s", role, model_id, type(exc).__name__)
             if is_transient(exc) and idx < len(cands) - 1:
                 continue
             break  # non transient, o ultimo candidato → sotto, prova fallbackfree
@@ -1963,7 +1963,7 @@ def complete_role(role: str, prompt: str, system: str = "",
     if solo_locale and troncata is not None:
         return _usa_troncata(role, troncata)
     if solo_locale:
-        logger.warning("role=%s solo_locale: catena locale esaurita, nessuna risposta", role)
+        logger.warning("role=%s local only: local chain exhausted, no answer", role)
         return "", ""
     fallback_queue = ([] if hodegos.modello_esclusivo()
                       else _components.component("fallback_models", lambda: [])())
@@ -2000,11 +2000,11 @@ def complete_role(role: str, prompt: str, system: str = "",
                     else "invalid according to the caller"
                 )
                 logger.warning(
-                    "role=%s fallbackfree[%d] %s risposta %s: finish_reason=%s",
+                    "role=%s fallbackfree[%d] %s answer %s: finish_reason=%s",
                     role, idx, model_id, state, reason,
                 )
                 continue
-            logger.info("role=%s: risposto da fallbackfree[%d] (%s)", role, idx, model_id)
+            logger.info("role=%s: answered by fallbackfree[%d] (%s)", role, idx, model_id)
             _NO_MODEL_AVAILABLE.set(False)
             return text, model_id
         except Exception as exc:
@@ -2013,7 +2013,7 @@ def complete_role(role: str, prompt: str, system: str = "",
                 outis.BLOCCO_CLOUD.set(True)
             if inferenza_degenere_rilevata():
                 return "", ""
-            logger.warning("role=%s fallbackfree[%d] %s fallito: %s",
+            logger.warning("role=%s fallbackfree[%d] %s failed: %s",
                          role, idx, model_id, type(exc).__name__)
             if is_transient(exc) and idx < len(fallback_queue) - 1:
                 continue
@@ -2022,6 +2022,6 @@ def complete_role(role: str, prompt: str, system: str = "",
     if troncata is not None:
         return _usa_troncata(role, troncata)
     # Tutto fallito: log silenzioso, ritorna placeholder
-    logger.error("role=%s: TUTTE le catene (policy + fallbackfree) esaurite. Nessuna risposta.", role)
+    logger.error("role=%s: ALL chains (policy + fallbackfree) exhausted. No answer.", role)
     _NO_MODEL_AVAILABLE.set(True)
     return "", ""

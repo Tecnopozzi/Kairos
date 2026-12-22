@@ -432,7 +432,7 @@ class Scrittore:
             with self.ripiego.open("a", encoding="utf-8") as file:
                 file.write(_json(voce) + "\n")
         except Exception:
-            logger.exception("ripiego scatole non scrivibile")
+            logger.exception("black box fallback not writable")
 
     def _lavora(self) -> None:
         while not self._stop.is_set() or not self.coda.empty():
@@ -461,7 +461,7 @@ class Scrittore:
                     )
                 archivio.chiudi()
             except Exception:
-                logger.exception("scrittura scatole fallita; salvo nel ripiego")
+                logger.exception("black box write failed; saving to the fallback")
                 for riga, _, raw in elementi:
                     self._scrivi_ripiego(riga, raw)
             finally:

@@ -1,11 +1,28 @@
 [project]
 name = "kairos-engine"
-version = "0.1.0"
-description = "Model-independent reasoning engine with an OpenAI-compatible endpoint"
+version = "0.1.1"
+description = "OpenAI-compatible engine that sits in front of a local or cloud model and helps coding clients"
+readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{name = "Tecnopozzi"}]
+keywords = ["llm", "openai-compatible", "agents", "coding-assistant", "agno"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development",
+]
 dependencies = ["agno==2.6.19", "httpx>=0.27", "pyyaml>=6", "openai>=1.50,<3", "anthropic>=0.45,<2", "cryptography>=43", "fastapi>=0.138", "uvicorn>=0.30", "tzdata>=2026.3", "jsonschema>=4.23", "sqlalchemy[asyncio]>=2", "pydantic>=2", "packaging>=26"]
+
+[project.urls]
+Homepage = "https://github.com/Tecnopozzi/Kairos"
+Repository = "https://github.com/Tecnopozzi/Kairos"
+Issues = "https://github.com/Tecnopozzi/Kairos/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

@@ -158,7 +158,7 @@ def controlla(ctx: UserContext, domini: tuple[str, ...], bersaglio: str) -> dict
                          (TIPO, dati["turno"], dati["canale"], ctx.memory_scope, bersaglio, json.dumps(dati), time.time()))
     except Exception:
         # L'assenza del registro non concede mai l'esecuzione.
-        logger.exception("Allarme perimetro non persistito: %s", dati)
+        logger.exception("Perimeter alarm not persisted: %s", dati)
     r = {"error": f"FACT: {TIPO}: {bersaglio} not executed", "code": TIPO, **dati}
     if p.modo == "conferma" and not p.automatico and ctx.access == "admin":
         codice = secrets.token_hex(16)

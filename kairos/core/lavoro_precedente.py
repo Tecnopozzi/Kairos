@@ -123,7 +123,7 @@ class LavoroPrecedente:
         prima = {id(m) for m in messages[:indice]}
         confine = sum(id(m) in prima for m in prova)
         messages[:] = [*prova[:confine], self.avviso(), *prova[confine:]]
-        logger.warning('prosecuzione oltre contesto: conservato il lavoro recente, %d passaggi disponibili', len(self.omessi))
+        logger.warning('continuation beyond context: recent work kept, %d steps available', len(self.omessi))
         return True
 
     def recupera(self, messages: list[Message], risposta: str) -> bool:

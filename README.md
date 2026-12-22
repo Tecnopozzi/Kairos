@@ -1,80 +1,139 @@
 # Kairos engine
 
-Motore di ragionamento su Agno, con daimon, gusci di contesto e server compatibile OpenAI.
-Distribuzione `kairos-engine`, import Python `kairos`. Licenza Apache 2.0.
+Kairos engine is an OpenAI-compatible HTTP server that sits between a coding
+client and a model. The client talks to it exactly as it would talk to the
+OpenAI API; the engine forwards the work to a local or cloud model and adds
+the steps that help a smaller model finish coding tasks: planning, checking
+that tests really ran, and refusing to call a task done while it is still
+red. Tools stay on the client side: when the model wants to run a command,
+the engine returns a normal `tool_calls` answer and the client executes it.
 
-## Avvio
+- Package name: `kairos-engine`; Python import: `kairos`.
+- Built on [Agno](https://docs.agno.com).
+- Runs on Linux, macOS and Windows. Python 3.12 or later.
+- License: Apache 2.0 (see `LICENSE`).
 
-Richiede Python 3.12 o successivo. Installa questa cartella con `pip install .` oppure
-usa `uv sync --all-extras`. Imposta le variabili nell'ambiente o in un file `.env`
-nella directory indicata da `KAIROS_PROJECT_DIR`.
+## Install
+
+With [uv](https://docs.astral.sh/uv/):
 
 ```sh
-export KAIROS_USO=modello
-export KAIROS_OPENAI_API_KEY=replace-with-a-private-inbound-key
-export LOCALROUTER_API_BASE=http://127.0.0.1:8080
-export LOCALROUTER_API_KEY=replace-with-your-router-key
-uv run kairos-engine
+git clone https://github.com/Tecnopozzi/Kairos.git
+cd Kairos
+uv sync --all-extras
 ```
 
-Su PowerShell, usa `$env:KAIROS_USO="modello"` e la stessa sintassi `$env:NOME="valore"`
-per le altre variabili, poi `uv run kairos-engine`. Il server parte nativamente su
-Windows: nessun requisito bash, fork o servizio POSIX per ascoltare HTTP.
+With pip, in a virtual environment:
 
 ```sh
-curl -H "Authorization: Bearer YOUR_KEY" http://127.0.0.1:9201/v1/models
-curl -H "Authorization: Bearer YOUR_KEY" -H 'Content-Type: application/json' \
+python -m venv .venv
+. .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install .
+```
+
+Both install the `kairos-engine` command.
+
+## Configure
+
+The engine reads environment variables. You can also put them in a `.env`
+file inside the directory named by `KAIROS_PROJECT_DIR`; variables already
+exported in your shell take precedence over the file. `.env.example` lists
+the available settings.
+
+The minimum is two things: a key that your clients will send, and the model
+server the engine forwards to.
+
+| Variable | Meaning |
+|---|---|
+| `KAIROS_OPENAI_API_KEY` | Required. Any secret string you choose; clients send it as `Authorization: Bearer <key>`. |
+| `LOCALROUTER_API_BASE` | Base URL of an OpenAI-compatible model server (llama.cpp, vLLM, LM Studio, Ollama, a gateway). With or without a trailing `/v1`. |
+| `LOCALROUTER_API_KEY` | Key for that server, if it needs one. |
+| `KAIROS_OPENAI_HOST`, `KAIROS_OPENAI_PORT` | Listen address. Default `127.0.0.1:9201`. |
+| `KAIROS_PROJECT_DIR` | Where the engine keeps `.env`, `config/` and its runtime data. Default: `~/.local/share/kairos` (`%LOCALAPPDATA%\kairos` on Windows). |
+| `KAIROS_DATA_DIR` | Runtime data (SQLite DB, logs, traces). Default: `$KAIROS_PROJECT_DIR/data`. |
+
+Cloud providers are also supported: `openai`, `openrouter`, `anthropic`,
+`google`, `groq` and `ollama`, configured with their usual variables
+(`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, ...). By
+default (`KAIROS_SICUREZZA=protetto`) the engine refuses to send a request to
+a cloud model unless a PII filter is registered; set
+`KAIROS_SICUREZZA=aperto` to allow cloud calls without one.
+
+## Start
+
+```sh
+export KAIROS_OPENAI_API_KEY=choose-a-secret
+export LOCALROUTER_API_BASE=http://127.0.0.1:8080/v1
+uv run kairos-engine           # or just `kairos-engine` after pip install
+```
+
+On PowerShell use `$env:KAIROS_OPENAI_API_KEY="choose-a-secret"` and the
+same form for the other variables. The server needs no bash or POSIX
+service to listen.
+
+If the key is missing, the command stops with a one-line message telling
+you which variable to set.
+
+## First call
+
+List the models. The engine asks your model server for its catalog and
+prefixes each id with `localrouter:`:
+
+```sh
+curl -H "Authorization: Bearer choose-a-secret" http://127.0.0.1:9201/v1/models
+```
+
+Use one of the returned `id` values verbatim as `model` (for example
+`localrouter:qwen3-coder-30b`; a shortened id gives `404 model_not_found`):
+
+```sh
+curl -H "Authorization: Bearer choose-a-secret" -H 'Content-Type: application/json' \
   http://127.0.0.1:9201/v1/chat/completions \
-  -d '{"model":"localrouter:YOUR_MODEL","messages":[{"role":"user","content":"Hello"}]}'
+  -d '{"model":"localrouter:qwen3-coder-30b","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-Controlla `KAIROS_OPENAI_PORT` nel file d'esempio; puoi cambiarla prima dell'avvio.
-Il catalogo restituisce i modelli reali del router. La chiave inbound e' obbligatoria.
-`KAIROS_OPENAI_MOTORE=intero` abilita il metodo completo per le richieste con tool:
-i tool restano eseguiti dal client, che restituisce i risultati alla continuazione.
+Any OpenAI-compatible client works the same way: point its base URL to
+`http://127.0.0.1:9201/v1` and use the key above.
 
-I provider inclusi sono openai, openrouter, anthropic, google, groq, ollama e
-localrouter. Le chiavi cloud e gli endpoint si configurano via ambiente; nessun
-file privato, profilo o catalogo locale e' necessario all'import. Il default
-`KAIROS_SICUREZZA=protetto` rifiuta l'invio cloud se non e' registrato un filtro PII.
-Per usare il cloud senza questo servizio opzionale imposta esplicitamente
-`KAIROS_SICUREZZA=aperto`.
+## Model-only mode
 
-## Confini e dati
+The engine runs only as a model service (`KAIROS_USO=modello`, the default):
+a text-in, text-out endpoint with no persona, no personal memory, no chat
+channels, no scheduled jobs. Each request is handled on its own; the
+conversation is kept in memory only to continue tool calls.
 
-Il contesto OpenAI e' neutro: nessuna persona, memoria personale, Telegram, web UI,
-voce o job periodico. Le conversazioni del canale restano in RAM; DB e tracce sono
-runtime separati, sotto `KAIROS_DATA_DIR`. Senza override, i dati stanno nella
-cartella utente (`LOCALAPPDATA/kairos` su Windows, `~/.local/share/kairos` altrove).
+Requests that carry `tools` go through the full engine
+(`KAIROS_OPENAI_MOTORE=intero`, the default): the engine plans, lets the
+model call the client's tools and checks the result before answering.
+Requests without tools get a direct answer.
 
-Eukairos installa anche la distribuzione personale: namespace Python standard
-`pkgutil.extend_path`, file distinti e entry point per registrare configurazione,
-contesto, servizi e daimon personali. In modo motore la discovery usa solo i file
-appartenenti a `kairos-engine` (RECORD del wheel; cartella propria in editable),
-anche quando entrambe le distribuzioni condividono `site-packages`.
+The client's tools often use `bash`, `printf` or `mv`; those need a POSIX
+shell on the **client** machine. The engine itself does not depend on the
+client's shell.
 
-Gli strumenti del client che usano `bash`, `${TMPDIR:-/tmp}`, `printf`, `mv` e
-comandi shell richiedono un ambiente POSIX sul **client**. Questi strumenti non
-sono una promessa di compatibilita' con cmd o PowerShell. Il trasporto HTTP del
-server e' indipendente dalla shell del client.
+## Terms you may meet in logs and traces
 
-## Autoanalisi e ganci
+- **Shells** (`gusci`): the prompt is built in fixed layers that the model
+  server can cache; a shell is one such layer.
+- **Daimon**: an internal helper with one job (planning, model routing,
+  key handling, writing code, watching progress).
+- **Black box**: a per-conversation trace of every model call, written under
+  `KAIROS_TRACCE_ROOT` (default `$KAIROS_DATA_DIR/tracce`).
+- **Self-analysis** (optional, off by default): set
+  `KAIROS_AUTOANALISI_MODELLO` to a model id and, before each answer, that
+  code first condenses the black box (one line per step, cited as `[step N]`,
+  prompts reduced to hash and length, plus requirements vs. last diff and the
+  results after the last write); the model reads that digest in at most 5
+  calls and writes `autoanalisi_<start>-<turn>.md` next to it with hypotheses
+  about what went wrong (later analyses in the same conversation get `-2.md`,
+  `-3.md`). It is a debugging aid: it adds latency and never changes the
+  answer. Use a strong model.
 
-Il registry dei ganci e `kairos/extensions/hooks` fanno parte del motore.
-L'autoanalisi Gnothi e' disponibile con `KAIROS_AUTOANALISI_MODELLO`, vuota per
-impostazione predefinita. E' un'opzione di debug: usare Qwen4 locale o un modello
-cloud di fascia alta; aggiunge latenza. Prima della consegna legge la scatola
-nera paginata e salva `autoanalisi_<avvio>-<turno>.md` accanto al JSONL sotto
-`KAIROS_TRACCE_ROOT`. Formula ipotesi provvisorie con evidenze, mai nella risposta
-di D. Richiede una scatola nera disponibile; un errore viene registrato e lascia
-proseguire il turno.
-
-## Verifica
+## Development
 
 ```sh
 uv run --all-extras python tools/check_imports.py
 uv run --all-extras pytest -o addopts="" -q tests
 ```
 
-Questi sono soltanto i test della cartella motore. La release privata di Eukairos
-aggiunge i controlli dell'agente completo e dei gusci su una traccia reale.
+The CI runs the same two commands on Ubuntu and Windows.

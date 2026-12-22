@@ -298,7 +298,7 @@ def screen_external(text: str, *, source: str = "", sources: list[dict] | None =
     hit = _heuristic(text)
     if hit:
         _quarantine(source, hit, text, sources, scope)
-        logger.warning("netguard BLOCCO (euristica) fonte=%s: %s", source, hit)
+        logger.warning("netguard BLOCK (heuristic) source=%s: %s", source, hit)
         testo_sicuro, _ = ripulisci_meccanica(text)
         if _heuristic(testo_sicuro):
             testo_sicuro = ""
@@ -306,7 +306,7 @@ def screen_external(text: str, *, source: str = "", sources: list[dict] | None =
     guard = _guard_model(text)
     if guard is False:
         _quarantine(source, "modello-guardia: unsafe", text, sources, scope)
-        logger.warning("netguard BLOCCO (guardia) fonte=%s", source)
+        logger.warning("netguard BLOCK (guard) source=%s", source)
         return Verdict(False, "modello-guardia: unsafe")
     return Verdict(True, "ok" if guard else "ok (solo euristica)")
 

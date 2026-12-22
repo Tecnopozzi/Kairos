@@ -129,8 +129,8 @@ def _politica_specs(specs: list[DaimonSpec], prefisso: str = "") -> str:
             # e riempie il guscio che DECIDE di righe da un carattere — in
             # silenzio, senza errori e senza test rossi.
             logger.warning(
-                "daimon '%s': politica e' una stringa, non una tupla (manca la "
-                "virgola?); la tratto come una riga sola", spec.name)
+                "daimon '%s': policy is a string, not a tuple (missing "
+                "comma?); treating it as a single line", spec.name)
             sue = (sue,)
         for riga in sue:
             nome = f"{prefisso}{spec.model_name or spec.name}"
@@ -155,8 +155,8 @@ def _politica_specs(specs: list[DaimonSpec], prefisso: str = "") -> str:
                 # intero. I daimon dell'utente li scrive il dedalo — un modello
                 # piccolo — e nascono a runtime, senza passare dai test.
                 logger.warning(
-                    "daimon '%s': riga di politica con segnaposto non valido, "
-                    "ignorata: %.80s", spec.name, riga)
+                    "daimon '%s': policy line with an invalid placeholder, "
+                    "ignored: %.80s", spec.name, riga)
     return "\n".join(f"- {riga}" for riga in righe)
 
 

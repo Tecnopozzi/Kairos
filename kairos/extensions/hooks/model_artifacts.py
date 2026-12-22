@@ -280,7 +280,7 @@ def _marcatore_orfano(outbound: OutboundMessage, ctx: UserContext) -> OutboundMe
         nome = m.group("nome")
         if nome.lower() in ("archivia", "spesa"):
             return m.group(0)
-        logger.warning("tool scritto come testo dal modello: %s", nome)
+        logger.warning("tool written as text by the model: %s", nome)
         return ""
 
     senza_marker = _MARCATORE_CON_ARGOMENTI.sub(_togli_marcatore, testo)
@@ -302,7 +302,7 @@ def _marcatore_orfano(outbound: OutboundMessage, ctx: UserContext) -> OutboundMe
         noti |= {n.lower() for n in _nomi_l1(ctx)}
         if nome not in noti:
             return m.group(0)
-        logger.warning("tool scritto come testo dal modello: %s", nome)
+        logger.warning("tool written as text by the model: %s", nome)
         return ""
 
     senza_call = _CALL_TESTUALE.sub(_togli_call, senza_marker).strip()
@@ -375,7 +375,7 @@ def _senza_righe_di_protocollo(outbound: OutboundMessage, ctx: UserContext) -> O
     pulito = _RIGHE_DI_PROTOCOLLO.sub("", pulito).strip()
     if pulito == testo.strip():
         return outbound
-    logger.warning("riga di protocollo intercettata in uscita: %r", testo[:120])
+    logger.warning("protocol line caught in the output: %r", testo[:120])
     outbound.text = pulito or (_LAVORO_NON_FATTO if ("[nessuno strumento" in testo or "[no tool" in testo) else _NON_HO_CAPITO)
     return outbound
 
