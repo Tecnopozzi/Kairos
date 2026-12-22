@@ -88,6 +88,7 @@ _RE_AUTH_HDR = re.compile(
 )
 _RE_GSK = re.compile(r"\bgsk_[A-Za-z0-9_\-]{10,}")
 _RE_AIza = re.compile(r"\bAIza[A-Za-z0-9_\-]{10,}")
+_RE_AWS = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 
 # Host fissi dei provider (oltre alle base URL in config / LocalRouter).
 _HOST_PROVIDER_FISSI = frozenset({
@@ -179,6 +180,7 @@ def oscura(testo: str) -> str:
     out = _RE_SK.sub(_MARCA, out)
     out = _RE_GSK.sub(_MARCA, out)
     out = _RE_AIza.sub(_MARCA, out)
+    out = _RE_AWS.sub(_MARCA, out)
     out = _RE_BEARER.sub(f"Bearer {_MARCA}", out)
     out = _RE_AUTH_HDR.sub(lambda m: f"{m.group(1)}: {_MARCA}", out)
     return out

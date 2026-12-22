@@ -367,11 +367,15 @@ def create_app() -> FastAPI:
         return sum(record.size for record in records.values())
 
     def trim_conversations() -> None:
+        sizes = {key: retained_bytes(c.messages, c.history) for key, c in conversations.items()}
+        total = sum(sizes.values())
         for key, conversation in list(conversations.items()):
-            if len(conversations) <= config.OPENAI_CONVERSATION_CACHE_SIZE:
+            if (len(conversations) <= config.OPENAI_CONVERSATION_CACHE_SIZE
+                    and total <= config.OPENAI_CACHE_MAX_BYTES):
                 break
             if not conversation.users and not conversation.paused and not conversation.lock.locked():
                 conversations.pop(key)
+                total -= sizes[key]
 
 
     def authorize(request: Request) -> JSONResponse | None:
@@ -407,8 +411,18 @@ def create_app() -> FastAPI:
         denied = authorize(request)
         if denied is not None:
             return denied
+        limit = config.OPENAI_MAX_BODY_BYTES
+        declared = request.headers.get('content-length', '')
+        if declared.isdigit() and int(declared) > limit:
+            return _error('Request body too large', 'request_too_large', 413)
+        raw = bytearray()
+        # Chunked bodies carry no Content-Length: count what actually arrives.
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > limit:
+                return _error('Request body too large', 'request_too_large', 413)
         try:
-            body = await request.json()
+            body = json.loads(raw)
         except (ValueError, UnicodeDecodeError):
             return _error('Invalid JSON', 'invalid_request', 400)
         try:

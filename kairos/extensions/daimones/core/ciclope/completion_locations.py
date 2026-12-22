@@ -6,6 +6,7 @@ not the repository being repaired. No code or removed-line contents are emitted.
 from __future__ import annotations
 
 import ast
+import base64
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import re
 import shlex
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,36 @@ from typing import Any
 OUTPUT_LIMIT = 6000
 # Only the latest judge reasons travel with each review; all of them grew with every review.
 REASONS_LIMIT = 3000
+# The interpreter word for client-side sh probes. On Windows (Git Bash) `python3` is often the
+# Microsoft Store alias, which exits 9009 without running anything, while `python` is the real
+# one: the probe runs whichever answers. Limit: a client with neither still gets no measurement.
+CLIENT_PYTHON = '"$(python3 -c pass >/dev/null 2>&1 && echo python3 || echo python)"'
+# A native Windows program starting Git Bash (`sh.exe -c <command>`) cuts the command at 8191
+# characters (measured on the 5060, 22/12/2026): a longer probe reaches sh truncated and fails with
+# «unexpected EOF». Engine files reach the client compressed, in pieces below this ceiling.
+CLIENT_COMMAND_LIMIT = 7000
+_DECODE = ('import base64, os, sys, zlib\n'
+           'data = zlib.decompress(base64.b64decode(open(sys.argv[1]).read()))\n'
+           'part = sys.argv[2] + "." + str(os.getpid())\n'
+           'open(part, "wb").write(data)\n'
+           'os.replace(part, sys.argv[2])\n'
+           'os.remove(sys.argv[1])\n')
+
+
+def client_write(path: str, text: str, unique: str = '') -> list[str]:
+    """Shell commands that write ``text`` to the client file ``path``, each below the ceiling.
+
+    The text travels as zlib+base64 (no quotes or backslashes for any shell layer to rewrite) and
+    the file appears atomically. ``unique`` (e.g. ``.$$``) separates concurrent single-line writers.
+    """
+    data = base64.b64encode(zlib.compress(text.encode('utf-8'), 9)).decode('ascii')
+    staged = path + unique + '.b64'
+    decode = CLIENT_PYTHON + ' -c ' + shlex.quote(_DECODE) + ' ' + staged + ' ' + path
+    room = CLIENT_COMMAND_LIMIT - len(decode) - len(staged) - 32
+    chunks = [data[start:start + room] for start in range(0, len(data), room)] or ['']
+    lines = [f"printf '%s' {chunk} {'>>' if index else '>'} {staged}" for index, chunk in enumerate(chunks)]
+    lines[-1] += ' && ' + decode
+    return lines
 
 
 def _git(*arguments: str) -> str:
@@ -261,17 +293,23 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
     stored = json.dumps(request)
     digest = hashlib.sha256((source + '\0' + stored).encode('utf-8')).hexdigest()[:16]
     base = '"${TMPDIR:-/tmp}"/kairos-locations-' + digest
-    run = ('python3 ' + base + '.py ' + shlex.quote(json.dumps({'reasons': reasons, 'commands': executed}))
-           + ' ' + base + '.json')
-    install = ("printf '%s' " + shlex.quote(source) + ' > ' + base + '.py && '
-               "printf '%s' " + shlex.quote(stored) + ' > ' + base + '.json && ')
+    payload = json.dumps({'reasons': reasons, 'commands': executed})
+    run = CLIENT_PYTHON + ' ' + base + '.py ' + shlex.quote(payload) + ' ' + base + '.json'
+    writes = []
+    if len(run) > CLIENT_COMMAND_LIMIT:
+        writes, run = (client_write(base + '.payload', payload),
+                       CLIENT_PYTHON + ' ' + base + '.py @' + base + '.payload ' + base + '.json')
+    install = client_write(base + '.py', source) + client_write(base + '.json', stored) + writes + [run]
     name, parameter = candidates[0]
-    for command in ([run, install + run] if bridge.completion_state.get('location_probe') == digest
-                    else [install + run]):
-        if len(command.encode('utf-8')) > 120_000:
+    attempts = ([writes + [run], install] if bridge.completion_state.get('location_probe') == digest
+                else [install])
+    for steps in attempts:
+        steps = _packed(steps)
+        if len(steps) > 64:
             return {'location_facts': [], 'location_measurement': 'unavailable: inline probe exceeds command limit'}
-        # Measurement is not a worker action and must not revoke its reproduction evidence.
-        result = bridge.call(name, {parameter: command}, heartbeat=True)
+        for command in steps:
+            # Measurement is not a worker action and must not revoke its reproduction evidence.
+            result = bridge.call(name, {parameter: command}, heartbeat=True)
         try:
             measured = json.loads(result.split('completion-location-facts: ', 1)[1].splitlines()[0])
         except (ValueError, IndexError):
@@ -285,8 +323,20 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
     return {'location_facts': [], 'location_measurement': 'unavailable: client probe did not return facts'}
 
 
+def _packed(lines: list[str]) -> list[str]:
+    """Join consecutive commands with `&&` while each client command stays below the ceiling."""
+    packed: list[str] = []
+    for line in lines:
+        if packed and len(packed[-1]) + 4 + len(line) <= CLIENT_COMMAND_LIMIT:
+            packed[-1] += ' && ' + line
+        else:
+            packed.append(line)
+    return packed
+
+
 if __name__ == '__main__':
-    data = json.loads(sys.argv[1])
+    data = json.loads(Path(sys.argv[1][1:]).read_text(encoding='utf-8') if sys.argv[1].startswith('@')
+                      else sys.argv[1])
     data['request'] = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
     facts = scan(**data)
     kept = []

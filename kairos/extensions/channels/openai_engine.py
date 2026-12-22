@@ -24,6 +24,7 @@ from kairos.core.daimon import ToolPause
 from kairos.core.schemas import InboundMessage, UserContext
 from kairos.extensions.hooks import briciole
 from kairos.extensions.daimones.core.ciclope.ciclope_guard import DECLARED_CHECK as _DECLARED_CHECK
+from kairos.extensions.daimones.core.ciclope.completion_locations import CLIENT_PYTHON, client_write
 from kairos.extensions.daimones.core.hodegos import hodegos_catene
 from kairos.extensions.observability import inferenze, traccia_gusci
 
@@ -116,9 +117,10 @@ def _client_script(execution: EngineExecution, name: str, script: str) -> tuple[
     if digest in execution.installed_scripts:
         return '', path
     execution.installed_scripts.add(digest)
-    # Atomic: a concurrent pipeline segment never reads a half-written script.
-    return ("printf '%s' " + shlex.quote(script) + ' > ' + path + '.$$ && mv -f ' + path + '.$$ '
-            + path + '\n'), path
+    # Atomic: a concurrent pipeline segment never reads a half-written script. Compressed, so the
+    # install plus the worker's command stays below a Windows Git Bash command ceiling (8191 chars):
+    # a worker command longer than about 4 KB still reaches such a client truncated.
+    return ' && '.join(client_write(path, script, '.$$')) + '\n', path
 
 
 def forget_missing_scripts(execution: EngineExecution, result: str) -> None:
@@ -317,7 +319,7 @@ def _test_source_notice(execution: EngineExecution, name: str, arguments: str) -
                 argv = shlex.split(raw)
                 execution.source_tests_seen = True
                 install, path = _client_script(execution, 'kairos-tests', _TEST_SOURCE_STATE)
-                probe = (install + 'python3 ' + path + ' --record '
+                probe = (install + CLIENT_PYTHON + ' ' + path + ' --record '
                          + shlex.quote(execution.restore_task) + ' ' + str(execution.client_steps)
                          + ' ' + shlex.quote(command) + ' ' + shlex.quote(json.dumps(argv)))
                 # Braces keep shell state, pipeline behavior, and the runner's exit status.
@@ -666,11 +668,11 @@ def _repeated_restore_notice(execution: EngineExecution, name: str, arguments: s
         # A lost script must not swallow the worker's git command: it runs unrecorded, and the
         # error line makes the engine install the script again on the next command.
         '_k_restore_record() { if [ -f "$_k_restore_script" ]; then '
-        'python3 "$_k_restore_script" --record "$@"; else '
+        + CLIENT_PYTHON + ' "$_k_restore_script" --record "$@"; else '
         'echo "can\'t open file $_k_restore_script" >&2; shift 2; "$@"; fi; }\n'
-        '_k_restore_seen="$(python3 "$_k_restore_script" --seen ' + task + ')"\n'
+        '_k_restore_seen="$(' + CLIENT_PYTHON + ' "$_k_restore_script" --seen ' + task + ')"\n'
         + command + '\n'
-        '_k_restore_rc=$?; python3 "$_k_restore_script" --notes ' + task
+        '_k_restore_rc=$?; ' + CLIENT_PYTHON + ' "$_k_restore_script" --notes ' + task
         + ' "$_k_restore_seen"; (exit $_k_restore_rc)'
     )
     return json.dumps(values, ensure_ascii=False)
@@ -700,7 +702,7 @@ def _empty_diff_check(execution: EngineExecution, name: str, arguments: str) -> 
     lines = []
     for script_name, script, arguments_text in probes:
         install, path = _client_script(execution, script_name, script)
-        lines.append(install + 'python3 ' + path + ' ' + arguments_text)
+        lines.append(install + CLIENT_PYTHON + ' ' + path + ' ' + arguments_text)
     # Outside a git repository no line is printed, and delivery proceeds.
     return {**values, contract[1]: 'git rev-parse --git-dir >/dev/null 2>&1 && '
                          'echo "delivery-diff: $(git diff HEAD --name-only | wc -l) changed paths"\n'
@@ -910,7 +912,7 @@ def _step_budget_notice(execution: EngineExecution, name: str, arguments: str) -
           'printf \'%s\\n\' \'Current diff (first 24000 bytes):\'; '
           '{ git diff --no-ext-diff; ' + NEW_FILES_DIFF + '; } | head -c 24000; printf \'\\n\'; '
           'else printf \'%s\\n\' ' + shlex.quote(_EMPTY_BUDGET_DIFF) + '; '
-          'python3 -c ' + shlex.quote(_SAVED_PATCH_NOTICE) + '; fi; '
+          + CLIENT_PYTHON + ' -c ' + shlex.quote(_SAVED_PATCH_NOTICE) + '; fi; '
           'else printf \'%s\\n\' \'Git changed files unavailable.\'; fi'
     )
     execution.held_budget = (name, arguments)

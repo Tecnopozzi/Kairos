@@ -9,6 +9,7 @@ from typing import Any
 
 from kairos.core import client_tools, guardia_uscita
 from kairos.core.ciclo import CAMBIA_STRADA, Verdetto
+from kairos.extensions.daimones.core.ciclope.completion_locations import CLIENT_PYTHON
 
 _SOURCE = re.compile(r'(?<![\w/.-])[\w./-]+\.(?:pyi?|[cm]?jsx?|tsx?|rs|go|java|kt|rb|php|cs|c|h|cpp|hpp|cc|swift|scala|sh|vue|svelte)\b')
 _EDIT = re.compile(r'\b(?:edit|write|refactor|modify|change|implement|fix|update|patch|replace)\b', re.I)
@@ -62,7 +63,7 @@ def source_diff(paths: list[str]) -> dict[str, str | None] | None:
     if bridge is None or not paths:
         return None
     # The command and its stat are measured together on the client filesystem.
-    output = client_tools.cached_diff_probe('python3 -c ' + shlex.quote(_DIFF_PROBE)
+    output = client_tools.cached_diff_probe(CLIENT_PYTHON + ' -c ' + shlex.quote(_DIFF_PROBE)
                          + ' ' + shlex.quote(json.dumps(paths)))
     match = re.search(r'(?m)^source-recovery-diff: (.+)$', str(output))
     if not match:

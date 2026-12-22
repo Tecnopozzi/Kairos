@@ -10,12 +10,16 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from client_shell import PYTHON, SH, client_env, python_word
 from kairos.core.client_tools import BRIDGE, ClientBridge
 from kairos.core.verifica_completamento import (
     DELIVERY_DIFF_PROBE,
@@ -112,6 +116,8 @@ def _plain_folder(tmp_path: Path, files: dict[str, str]) -> Path:
 
 def _path_without_git(tmp_path: Path) -> str:
     """Copy the binaries the client still needs; leave git out of PATH."""
+    if os.name == 'nt':
+        return _windows_path_without_git()
     bindir = tmp_path / 'bin-no-git'
     bindir.mkdir()
     for name in _NEEDED_BINARIES:
@@ -129,12 +135,23 @@ def _path_without_git(tmp_path: Path) -> str:
     return str(bindir)
 
 
+def _windows_path_without_git() -> str:
+    """Git for Windows' usr/bin holds sh and coreutils but not git; MSYS binaries need their DLLs."""
+    folders = [os.path.dirname(SH or ''), os.path.dirname(sys.executable)]
+    path = os.pathsep.join(folder for folder in folders if folder)
+    if not SH or shutil.which('git', path=path):
+        pytest.skip('no POSIX sh directory without git on this Windows host')
+    return path
+
+
 @contextmanager
 def _client(folder: Path, request: str, *, env: dict[str, str] | None = None
             ) -> Iterator[tuple[ClientBridge, list[str]]]:
     """Bind a client whose shell runs in ``folder`` and record every command."""
     from kairos.core import guardia_uscita
 
+    if SH is None:
+        pytest.skip('the client probes are POSIX sh')
     bridge = ClientBridge(tools=_SHELL)
     calls: list[str] = []
     stop = object()
@@ -147,8 +164,8 @@ def _client(folder: Path, request: str, *, env: dict[str, str] | None = None
             command = json.loads(item[2])['command']
             calls.append(command)
             ran = subprocess.run(
-                command, shell=True, cwd=folder, capture_output=True, text=True,
-                timeout=30, env=env)
+                [SH, '-c', command], cwd=folder, capture_output=True, text=True,
+                timeout=30, env=client_env(env))
             output = (ran.stdout or '') + (ran.stderr or '')
             if ran.returncode:
                 output += f'\n(exit {ran.returncode})\n'
@@ -459,7 +476,7 @@ def _assert_explicit_no_git_fact(text: str, *, missing_binary: bool) -> None:
 def _exercise_no_git(folder: Path, request: str, env: dict[str, str] | None,
                      *, missing_binary: bool) -> None:
     with _client(folder, request, env=env) as (bridge, calls):
-        python = 'python3' if shutil.which('python3', path=(env or os.environ).get('PATH')) else 'python'
+        python = python_word((env or os.environ).get('PATH'))
         _worker(bridge, f"{python} -c \"open('{_SRC}','w').write('{_WRITE_MARK}\\n')\"")
         _worker(bridge, f'echo {_AFTER_WRITE}')
         history = _sync_history(bridge)
@@ -515,7 +532,7 @@ def test_recorded_facts_include_nontrivial_removed_line_elsewhere(tmp_path: Path
     })
     (repo / _SRC).write_text('VALUE = 1\ndef keep():\n    return 0\n', encoding='utf-8')
     with _client(repo, _REQUEST) as (bridge, _calls):
-        _worker(bridge, f"python3 -c \"open('{_SRC}','w').write('VALUE = 1\\ndef keep():\\n    return 0\\n')\"")
+        _worker(bridge, f"{PYTHON} -c \"open('{_SRC}','w').write('VALUE = 1\\ndef keep():\\n    return 0\\n')\"")
         history = _sync_history(bridge)
         state: dict[str, Any] = {'storia_chiamate': []}
         _review(state, _REQUEST)
@@ -589,7 +606,7 @@ def test_recorded_facts_list_each_requirement_with_delivered_token_lines(
     with _client(repo, _REQUEST) as (bridge, _calls):
         _worker(
             bridge,
-            "python3 -c \"open('src/widget.py','w').write("
+            f"{PYTHON} -c \"open('src/widget.py','w').write("
             "'def build_body(timeout=30):\\n    return timeout\\n\\n"
             "def parse_widget(text):\\n    if not text:\\n        raise ValueError\\n    return text\\n')\"")
         history = _sync_history(bridge)

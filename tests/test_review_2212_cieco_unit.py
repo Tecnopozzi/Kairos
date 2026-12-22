@@ -15,6 +15,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from client_shell import SH, client_env
 from kairos.core.client_tools import BRIDGE, ClientBridge
 from kairos.core.verifica_completamento import (
     CommandOutput,
@@ -80,6 +83,8 @@ def _client(cwd: Path, request: str = _DEFAULT_REQUEST) -> Iterator[tuple[Client
     """Bind a client whose shell runs in ``cwd``; every command it receives is recorded."""
     from kairos.core import guardia_uscita
 
+    if SH is None:
+        pytest.skip('the client probes are POSIX sh')
     bridge = ClientBridge(tools=_SHELL)
     calls: list[str] = []
     stop = object()
@@ -91,7 +96,8 @@ def _client(cwd: Path, request: str = _DEFAULT_REQUEST) -> Iterator[tuple[Client
                 break
             command = json.loads(item[2])['command']
             calls.append(command)
-            ran = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True, timeout=60)
+            ran = subprocess.run([SH, '-c', command], cwd=cwd, capture_output=True, text=True, timeout=60,
+                                 env=client_env())
             output = (ran.stdout or '') + (ran.stderr or '')
             if ran.returncode:
                 output += f'\n(exit {ran.returncode})\n'

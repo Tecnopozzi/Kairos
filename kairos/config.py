@@ -307,7 +307,9 @@ SCATOLE_RIPIEGO = _percorso(
     "KAIROS_SCATOLE_RIPIEGO", str(TRACCE_ROOT / "scatole_da_importare.jsonl"),
 )
 TRACCIA_GUSCI_GIORNI = int(os.environ.get("KAIROS_TRACCIA_GUSCI_GIORNI", "7"))
-# Registro di produzione sempre acceso, separato dalle scatole della fabbrica.
+# Production log of model calls, separate from the factory's black boxes. Off by default:
+# it stores prompt text (secrets masked) for REGISTRO_ORE hours.
+REGISTRO = os.environ.get("KAIROS_REGISTRO", "0").strip() == "1"
 REGISTRO_ROOT = _percorso("KAIROS_REGISTRO_ROOT", str(DATA_DIR / "registro"))
 REGISTRO_ORE = float(os.environ.get("KAIROS_REGISTRO_ORE", "24"))
 # Quanto contesto di un filone entra nel Guscio B, misurato in TOKEN e non in
@@ -790,6 +792,8 @@ OPENAI_HOST = os.environ.get("KAIROS_OPENAI_HOST", "127.0.0.1")
 OPENAI_API_KEY_INBOUND = os.environ.get("KAIROS_OPENAI_API_KEY", "").strip()
 OPENAI_QUEUE_CAP = int(os.environ.get("KAIROS_OPENAI_QUEUE_CAP", "32"))
 OPENAI_CONVERSATION_CACHE_SIZE = int(os.environ.get("KAIROS_OPENAI_CONVERSATION_CACHE_SIZE", "256"))
+OPENAI_MAX_BODY_BYTES = int(os.environ.get("KAIROS_OPENAI_MAX_BODY_BYTES", str(8 * 1024 * 1024)))
+OPENAI_CACHE_MAX_BYTES = int(os.environ.get("KAIROS_OPENAI_CACHE_MAX_BYTES", str(64 * 1024 * 1024)))
 # The client's request cap, supplied by its launcher; zero means unknown.
 OPENAI_CLIENT_STEP_LIMIT = int(os.environ.get("KAIROS_OPENAI_CLIENT_STEP_LIMIT", "0"))
 # Engine answers to a worker's client call (refusals, invalid arguments) in a row without a client

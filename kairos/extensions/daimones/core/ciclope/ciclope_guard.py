@@ -10,7 +10,7 @@ import shlex
 from pathlib import PurePosixPath
 from typing import Any, Callable
 
-from kairos.extensions.daimones.core.ciclope.completion_locations import TEST_PATH_PATTERN
+from kairos.extensions.daimones.core.ciclope.completion_locations import CLIENT_PYTHON, TEST_PATH_PATTERN
 from kairos.core.ciclo import AVANZA, GIRA_A_VUOTO, NON_CE_LA_FACCIAMO, CAMBIA_STRADA, SEMBRA_FATTO, Verdetto
 from . import source_recovery
 
@@ -345,7 +345,7 @@ def declared_but_absent(state: dict[str, Any]) -> list[str]:
     from kairos.core import client_tools
 
     listed = client_tools.cached_diff_probe(
-        "python3 -c " + shlex.quote(DECLARED_CHECK) + " --list " + " ".join(map(shlex.quote, declared)))
+        CLIENT_PYTHON + " -c " + shlex.quote(DECLARED_CHECK) + " --list " + " ".join(map(shlex.quote, declared)))
     if listed is not None and "KAIROS_ABSENT:" in listed:
         still = set(listed.rsplit("KAIROS_ABSENT:", 1)[1].split())
         return [name for name in declared if name in still]

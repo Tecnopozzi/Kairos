@@ -63,12 +63,13 @@ def maschera(valore: Any) -> Any:
             contenuto = None
         if isinstance(contenuto, (dict, list)):
             return json.dumps(maschera(contenuto), ensure_ascii=False)
+        from kairos.extensions.daimones.core.cliduco import cliduco
         testo = _ASSEGNAZIONE.sub(lambda m: next(g for g in m.groups() if g is not None) + _MASCHERA, valore)
         # The scheme pattern restarts at every letter: quadratic on long words (100 KB of output = minutes).
         # Without "://" and "@" it cannot match, so the scan is skipped with the same result.
         if "://" in testo and "@" in testo:
             testo = _CREDENZIALI_URL.sub(lambda m: m[1] + _MASCHERA + "@", testo)
-        return _CHIAVE_URL.sub(lambda m: m[1] + _MASCHERA, testo)
+        return cliduco.oscura(_CHIAVE_URL.sub(lambda m: m[1] + _MASCHERA, testo))
     if valore is None or isinstance(valore, (int, float, bool)):
         return valore
     metodo = getattr(valore, "model_dump", None)
@@ -160,7 +161,8 @@ def leggi(scope: str, identificativo: str) -> dict[str, Any] | None:
 
 def _scrivi(scope: str, riga: dict[str, Any], ts: float) -> None:
     path = percorso_scope(scope)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
     archivio = scatole_db.Archivio(path)
     # Limite Windows: chmod non imposta ACL private; REGISTRO_ROOT deve essere
     # in una cartella privata del profilo, anche per SQLite journal e ripieghi.
@@ -205,9 +207,11 @@ def _pulisci() -> None:
     for path in Path(config.REGISTRO_ROOT).glob("*/registro.sqlite"):
         archivio = scatole_db.Archivio(path)
         conn = archivio.conn
+        vuoto = False
         try:
             conn.executescript(_SCHEMA)
             if not conn.execute("SELECT 1 FROM registro WHERE ts<? LIMIT 1", (_soglia(),)).fetchone():
+                vuoto = not conn.execute("SELECT 1 FROM registro LIMIT 1").fetchone()
                 continue
             conn.execute("PRAGMA secure_delete=ON")
             conn.execute("BEGIN IMMEDIATE")
@@ -243,10 +247,26 @@ def _pulisci() -> None:
             conn.executemany("INSERT INTO pezzi_vivi VALUES (?)", ((i,) for i in pezzi))
             conn.execute("DELETE FROM pezzo WHERE id NOT IN (SELECT id FROM pezzi_vivi)")
             conn.commit()
-            conn.execute("VACUUM")
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            vuoto = not conn.execute("SELECT 1 FROM registro LIMIT 1").fetchone()
+            if not vuoto:
+                conn.execute("VACUUM")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             archivio.chiudi()
+            if vuoto:
+                _cancella_scope(path)
+
+
+def _cancella_scope(path: Path) -> None:
+    """A scope with no rows left leaves no file, journal or folder behind."""
+    try:
+        for nome in (path.name, path.name + "-wal", path.name + "-shm", path.name + "-journal"):
+            (path.parent / nome).unlink(missing_ok=True)
+        path.parent.rmdir()
+    except OSError:
+        # Windows refuses to unlink a file a reader holds open; a non-empty folder still has
+        # fallbacks in ripiego/. Both are retried at the next minute's cleanup.
+        pass
 
 
 class _Scrittore:
@@ -296,6 +316,8 @@ def avvia() -> None:
 
 def registra(evento: dict[str, Any]) -> None:
     """Congela e maschera una voce del turno corrente; mai bloccare il turno."""
+    if not config.REGISTRO:
+        return
     from kairos.extensions.observability import traccia_gusci, inferenze
     identita = traccia_gusci.identita_turno()
     if identita is None:

@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from client_shell import SH, client_env
 from kairos.core.client_tools import BRIDGE, ClientBridge
 from kairos.core.verifica_completamento import (
     CommandOutput,
@@ -133,6 +134,8 @@ def _client(repo: Path) -> Iterator[tuple[ClientBridge, list[str]]]:
     """Bind a client whose shell runs in ``repo`` and record every command."""
     from kairos.core import guardia_uscita
 
+    if SH is None:
+        pytest.skip('the client probes are POSIX sh')
     bridge = ClientBridge(tools=_SHELL)
     calls: list[str] = []
     stop = object()
@@ -145,7 +148,8 @@ def _client(repo: Path) -> Iterator[tuple[ClientBridge, list[str]]]:
             command = json.loads(item[2])['command']
             calls.append(command)
             ran = subprocess.run(
-                command, shell=True, cwd=repo, capture_output=True, text=True, timeout=30)
+                [SH, '-c', command], cwd=repo, capture_output=True, text=True, timeout=30,
+                env=client_env())
             output = (ran.stdout or '') + (ran.stderr or '')
             if ran.returncode:
                 output += f'\n(exit {ran.returncode})\n'
