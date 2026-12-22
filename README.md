@@ -129,6 +129,10 @@ client's shell.
   `-3.md`). It is a debugging aid: it adds latency and never changes the
   answer. Use a strong model.
 
+## Experiments
+
+- [Opus 5.5 on Terminal-Bench 2.1 `video-processing`](appendix/opus-5.5-video-processing/README.md): the same model, bare and inside Kairos, measured run by run.
+
 ## Development
 
 ```sh

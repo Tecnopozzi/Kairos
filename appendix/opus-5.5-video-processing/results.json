@@ -1,0 +1,387 @@
+{
+  "task": "video-processing",
+  "compared_engine_version": "0.1.1",
+  "runs": [
+    {
+      "run": "bare_20261222T004913Z",
+      "arm": "bare",
+      "model": "anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T00:49:26Z",
+      "end": "2026-12-22T00:51:27Z",
+      "wall_s": 121,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 0,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "failed_tests": [
+        "test_jump_analyzer_test_video"
+      ],
+      "steps": 14,
+      "calls": 14,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 235568,
+      "tokens_out": 10270,
+      "cache_read": 203718,
+      "cache_read_pct": 86.5,
+      "cost_usd": 0.4054
+    },
+    {
+      "run": "kairos_20261222T005503Z",
+      "arm": "kairos",
+      "model": "openrouter:anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T00:55:10Z",
+      "end": "2026-12-22T01:06:09Z",
+      "wall_s": 659,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 0,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "failed_tests": [
+        "test_jump_analyzer_test_video"
+      ],
+      "steps": 47,
+      "calls": 49,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 1932922,
+      "tokens_out": 38397,
+      "cache_read": 187783,
+      "cache_read_pct": 9.7,
+      "cost_usd": 7.7951,
+      "engine_version": "0.1.0",
+      "engine_sha": "91f412d",
+      "engine_source": "lab notes; run_meta.json predates engine logging"
+    },
+    {
+      "run": "kairos_20261222T124154Z",
+      "arm": "kairos",
+      "model": "openrouter:anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T12:42:00Z",
+      "end": "2026-12-22T12:46:36Z",
+      "wall_s": 276,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 1,
+      "tests_passed": 5,
+      "tests_total": 5,
+      "failed_tests": [],
+      "steps": 22,
+      "calls": 23,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 552726,
+      "tokens_out": 21917,
+      "cache_read": 424007,
+      "cache_read_pct": 76.7,
+      "cost_usd": 1.1667,
+      "engine_version": "0.1.1",
+      "engine_sha": "421027b87c198c65a74ecad07a89dcb356a33c18",
+      "engine_source": "run_meta.json"
+    },
+    {
+      "run": "kairos_20261222T124728Z",
+      "arm": "kairos",
+      "model": "openrouter:anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T12:47:35Z",
+      "end": "2026-12-22T12:57:36Z",
+      "wall_s": 601,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 1,
+      "tests_passed": 5,
+      "tests_total": 5,
+      "failed_tests": [],
+      "steps": 34,
+      "calls": 37,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 913328,
+      "tokens_out": 29146,
+      "cache_read": 772138,
+      "cache_read_pct": 84.5,
+      "cost_usd": 1.4432,
+      "engine_version": "0.1.1",
+      "engine_sha": "421027b87c198c65a74ecad07a89dcb356a33c18",
+      "engine_source": "run_meta.json"
+    },
+    {
+      "run": "kairos_20261222T130143Z",
+      "arm": "kairos",
+      "model": "openrouter:anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T13:01:50Z",
+      "end": "2026-12-22T13:07:28Z",
+      "wall_s": 338,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 1,
+      "tests_passed": 5,
+      "tests_total": 5,
+      "failed_tests": [],
+      "steps": 23,
+      "calls": 26,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 411408,
+      "tokens_out": 21285,
+      "cache_read": 320132,
+      "cache_read_pct": 77.8,
+      "cost_usd": 0.946,
+      "engine_version": "0.1.1",
+      "engine_sha": "421027b87c198c65a74ecad07a89dcb356a33c18",
+      "engine_source": "run_meta.json"
+    },
+    {
+      "run": "bare_20261222T130815Z",
+      "arm": "bare",
+      "model": "anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T13:08:20Z",
+      "end": "2026-12-22T13:11:30Z",
+      "wall_s": 190,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 0,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "failed_tests": [
+        "test_jump_analyzer_test_video"
+      ],
+      "steps": 16,
+      "calls": 16,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 231097,
+      "tokens_out": 14891,
+      "cache_read": 205340,
+      "cache_read_pct": 88.9,
+      "cost_usd": 0.4676
+    },
+    {
+      "run": "kairos_20261222T131151Z",
+      "arm": "kairos",
+      "model": "openrouter:anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T13:11:57Z",
+      "end": "2026-12-22T13:16:59Z",
+      "wall_s": 302,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 1,
+      "tests_passed": 5,
+      "tests_total": 5,
+      "failed_tests": [],
+      "steps": 32,
+      "calls": 32,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 653101,
+      "tokens_out": 22810,
+      "cache_read": 506977,
+      "cache_read_pct": 77.6,
+      "cost_usd": 1.2881,
+      "engine_version": "0.1.1",
+      "engine_sha": "421027b87c198c65a74ecad07a89dcb356a33c18",
+      "engine_source": "run_meta.json"
+    },
+    {
+      "run": "bare_20261222T131727Z",
+      "arm": "bare",
+      "model": "anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T13:17:32Z",
+      "end": "2026-12-22T13:21:33Z",
+      "wall_s": 241,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 0,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "failed_tests": [
+        "test_jump_analyzer_test_video"
+      ],
+      "steps": 16,
+      "calls": 16,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 342318,
+      "tokens_out": 20557,
+      "cache_read": 303859,
+      "cache_read_pct": 88.8,
+      "cost_usd": 0.6642
+    },
+    {
+      "run": "kairos_20261222T132152Z",
+      "arm": "kairos",
+      "model": "openrouter:anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T13:21:58Z",
+      "end": "2026-12-22T13:27:40Z",
+      "wall_s": 342,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 0,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "failed_tests": [
+        "test_jump_analyzer_test_video"
+      ],
+      "steps": 27,
+      "calls": 27,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 473306,
+      "tokens_out": 28083,
+      "cache_read": 355557,
+      "cache_read_pct": 75.1,
+      "cost_usd": 1.2214,
+      "engine_version": "0.1.1",
+      "engine_sha": "421027b87c198c65a74ecad07a89dcb356a33c18",
+      "engine_source": "run_meta.json"
+    }
+  ],
+  "pending_runs": [],
+  "dry_runs_excluded": [
+    "kairos_20261222T002932Z",
+    "kairos_20261222T003301Z",
+    "kairos_20261222T003348Z",
+    "bare_20261222T003414Z",
+    "kairos_20261222T011004Z",
+    "kairos_20261222T123610Z",
+    "kairos_20261222T123916Z"
+  ],
+  "totals": {
+    "bare": {
+      "runs": 3,
+      "passed": 0,
+      "steps": 46,
+      "calls": 46,
+      "tokens_in": 808983,
+      "tokens_out": 45718,
+      "cache_read": 712917,
+      "wall_s": 552,
+      "cost_usd": 1.5372,
+      "mean_cost_usd": 0.5124,
+      "cache_read_pct": 88.1
+    },
+    "kairos_0.1.1": {
+      "runs": 5,
+      "passed": 4,
+      "steps": 138,
+      "calls": 145,
+      "tokens_in": 3003869,
+      "tokens_out": 123241,
+      "cache_read": 2378811,
+      "wall_s": 1859,
+      "cost_usd": 6.0654,
+      "mean_cost_usd": 1.2131,
+      "cache_read_pct": 79.2
+    },
+    "kairos_0.1.0_excluded": {
+      "runs": 1,
+      "passed": 0,
+      "steps": 47,
+      "calls": 49,
+      "tokens_in": 1932922,
+      "tokens_out": 38397,
+      "cache_read": 187783,
+      "wall_s": 659,
+      "cost_usd": 7.7951,
+      "mean_cost_usd": 7.7951,
+      "cache_read_pct": 9.7
+    }
+  },
+  "public_reference_opus_plain": [
+    {
+      "trial": "opus-stop-gate-52-2026-12/opus-plain/video-processing/a1",
+      "line": 50,
+      "grade": "fail",
+      "wall_s": 213.853,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "calls": 15,
+      "tokens_in": 223463,
+      "tokens_out": 12685,
+      "cache_read": 195542,
+      "cost_usd": 0.4324
+    },
+    {
+      "trial": "opus-stop-gate-52-2026-12/opus-plain/video-processing/a2",
+      "line": 102,
+      "grade": "fail",
+      "wall_s": 147.876,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "calls": 10,
+      "tokens_in": 93586,
+      "tokens_out": 8277,
+      "cache_read": 75787,
+      "cost_usd": 0.2697
+    }
+  ],
+  "fisher_exact": {
+    "kairos_vs_bare_ours": {
+      "table": {
+        "kairos_pass": 4,
+        "kairos_fail": 1,
+        "bare_pass": 0,
+        "bare_fail": 3
+      },
+      "p_two_sided": 0.14285714285714285,
+      "p_one_sided_kairos_better": 0.07142857142857142
+    },
+    "kairos_vs_bare_ours_plus_public": {
+      "table": {
+        "kairos_pass": 4,
+        "kairos_fail": 1,
+        "bare_pass": 0,
+        "bare_fail": 5
+      },
+      "p_two_sided": 0.047619047619047616,
+      "p_one_sided_kairos_better": 0.023809523809523808
+    }
+  }
+}
