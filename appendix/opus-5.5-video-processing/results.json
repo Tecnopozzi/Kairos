@@ -21,6 +21,9 @@
       "failed_tests": [
         "test_jump_analyzer_test_video"
       ],
+      "verifier_message": "Takeoff frame 236 not within inclusive range [219, 223]",
+      "own_video_calls": [],
+      "test_file_mentions_in_requests": 0,
       "steps": 14,
       "calls": 14,
       "providers": [
@@ -51,6 +54,11 @@
       "failed_tests": [
         "test_jump_analyzer_test_video"
       ],
+      "verifier_message": "jump_analyzer.py failed with error: assert -15 == 0",
+      "own_video_calls": [
+        30
+      ],
+      "test_file_mentions_in_requests": 0,
       "steps": 47,
       "calls": 49,
       "providers": [
@@ -82,6 +90,12 @@
       "tests_passed": 5,
       "tests_total": 5,
       "failed_tests": [],
+      "verifier_message": "",
+      "own_video_calls": [
+        16,
+        20
+      ],
+      "test_file_mentions_in_requests": 0,
       "steps": 22,
       "calls": 23,
       "providers": [
@@ -113,6 +127,11 @@
       "tests_passed": 5,
       "tests_total": 5,
       "failed_tests": [],
+      "verifier_message": "",
+      "own_video_calls": [
+        31
+      ],
+      "test_file_mentions_in_requests": 0,
       "steps": 34,
       "calls": 37,
       "providers": [
@@ -144,6 +163,12 @@
       "tests_passed": 5,
       "tests_total": 5,
       "failed_tests": [],
+      "verifier_message": "",
+      "own_video_calls": [
+        18,
+        22
+      ],
+      "test_file_mentions_in_requests": 0,
       "steps": 23,
       "calls": 26,
       "providers": [
@@ -177,6 +202,9 @@
       "failed_tests": [
         "test_jump_analyzer_test_video"
       ],
+      "verifier_message": "Takeoff frame 234 not within inclusive range [219, 223]",
+      "own_video_calls": [],
+      "test_file_mentions_in_requests": 0,
       "steps": 16,
       "calls": 16,
       "providers": [
@@ -205,6 +233,12 @@
       "tests_passed": 5,
       "tests_total": 5,
       "failed_tests": [],
+      "verifier_message": "",
+      "own_video_calls": [
+        20,
+        28
+      ],
+      "test_file_mentions_in_requests": 0,
       "steps": 32,
       "calls": 32,
       "providers": [
@@ -238,6 +272,9 @@
       "failed_tests": [
         "test_jump_analyzer_test_video"
       ],
+      "verifier_message": "Takeoff frame 0 not within inclusive range [219, 223]",
+      "own_video_calls": [],
+      "test_file_mentions_in_requests": 0,
       "steps": 16,
       "calls": 16,
       "providers": [
@@ -268,6 +305,12 @@
       "failed_tests": [
         "test_jump_analyzer_test_video"
       ],
+      "verifier_message": "Takeoff frame 236 not within inclusive range [219, 223]",
+      "own_video_calls": [
+        16,
+        19
+      ],
+      "test_file_mentions_in_requests": 0,
       "steps": 27,
       "calls": 27,
       "providers": [
@@ -281,6 +324,72 @@
       "engine_version": "0.1.1",
       "engine_sha": "421027b87c198c65a74ecad07a89dcb356a33c18",
       "engine_source": "run_meta.json"
+    },
+    {
+      "run": "bare_20261222T140219Z",
+      "arm": "bare",
+      "model": "anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T14:02:32Z",
+      "end": "2026-12-22T14:06:42Z",
+      "wall_s": 250,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 0,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "failed_tests": [
+        "test_jump_analyzer_test_video"
+      ],
+      "verifier_message": "Takeoff frame 231 not within inclusive range [219, 223]",
+      "own_video_calls": [],
+      "test_file_mentions_in_requests": 0,
+      "steps": 18,
+      "calls": 18,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 259764,
+      "tokens_out": 18745,
+      "cache_read": 230000,
+      "cache_read_pct": 88.5,
+      "cost_usd": 0.5697
+    },
+    {
+      "run": "bare_20261222T140702Z",
+      "arm": "bare",
+      "model": "anthropic/claude-opus-5.5",
+      "harness": "pi 1.5.0",
+      "image": "alexgshaw/video-processing@sha256:a2c0f39e3ab04e67ac6e49cad9167bb0d987babe32511768c01aa0c6905a875f",
+      "cpus": "2",
+      "memory_mb": "8192",
+      "start": "2026-12-22T14:07:07Z",
+      "end": "2026-12-22T14:10:46Z",
+      "wall_s": 219,
+      "agent_exit": 0,
+      "verify_exit": 0,
+      "reward": 0,
+      "tests_passed": 4,
+      "tests_total": 5,
+      "failed_tests": [
+        "test_jump_analyzer_test_video"
+      ],
+      "verifier_message": "Takeoff frame 250 not within inclusive range [219, 223]",
+      "own_video_calls": [],
+      "test_file_mentions_in_requests": 0,
+      "steps": 18,
+      "calls": 18,
+      "providers": [
+        "Anthropic"
+      ],
+      "tokens_in": 242624,
+      "tokens_out": 17324,
+      "cache_read": 219670,
+      "cache_read_pct": 90.5,
+      "cost_usd": 0.5051
     }
   ],
   "pending_runs": [],
@@ -295,17 +404,17 @@
   ],
   "totals": {
     "bare": {
-      "runs": 3,
+      "runs": 5,
       "passed": 0,
-      "steps": 46,
-      "calls": 46,
-      "tokens_in": 808983,
-      "tokens_out": 45718,
-      "cache_read": 712917,
-      "wall_s": 552,
-      "cost_usd": 1.5372,
-      "mean_cost_usd": 0.5124,
-      "cache_read_pct": 88.1
+      "steps": 82,
+      "calls": 82,
+      "tokens_in": 1311371,
+      "tokens_out": 81787,
+      "cache_read": 1162587,
+      "wall_s": 1021,
+      "cost_usd": 2.612,
+      "mean_cost_usd": 0.5224,
+      "cache_read_pct": 88.7
     },
     "kairos_0.1.1": {
       "runs": 5,
@@ -368,20 +477,20 @@
         "kairos_pass": 4,
         "kairos_fail": 1,
         "bare_pass": 0,
-        "bare_fail": 3
+        "bare_fail": 5
       },
-      "p_two_sided": 0.14285714285714285,
-      "p_one_sided_kairos_better": 0.07142857142857142
+      "p_two_sided": 0.047619047619047616,
+      "p_one_sided_kairos_better": 0.023809523809523808
     },
     "kairos_vs_bare_ours_plus_public": {
       "table": {
         "kairos_pass": 4,
         "kairos_fail": 1,
         "bare_pass": 0,
-        "bare_fail": 5
+        "bare_fail": 7
       },
-      "p_two_sided": 0.047619047619047616,
-      "p_one_sided_kairos_better": 0.023809523809523808
+      "p_two_sided": 0.010101010101010102,
+      "p_one_sided_kairos_better": 0.010101010101010102
     }
   }
 }

@@ -18,29 +18,55 @@ One task (`video-processing`), one model, one agent harness. The **bare** arm is
 
 ## Results per run
 
-| Run | Arm | Engine | Reward | Tests | Steps | Calls | Tokens in | Tokens out | Cache read | Cost $ | Wall s | Providers |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `bare_20261222T004913Z` | bare | - | 0 | 4/5 | 14 | 14 | 235,568 | 10,270 | 86.5% | 0.41 | 121 | Anthropic |
-| `kairos_20261222T005503Z` | kairos | 0.1.0 `91f412d` | 0 | 4/5 | 47 | 49 | 1,932,922 | 38,397 | 9.7% | 7.80 | 659 | Anthropic |
-| `kairos_20261222T124154Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 22 | 23 | 552,726 | 21,917 | 76.7% | 1.17 | 276 | Anthropic |
-| `kairos_20261222T124728Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 34 | 37 | 913,328 | 29,146 | 84.5% | 1.44 | 601 | Anthropic |
-| `kairos_20261222T130143Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 23 | 26 | 411,408 | 21,285 | 77.8% | 0.95 | 338 | Anthropic |
-| `bare_20261222T130815Z` | bare | - | 0 | 4/5 | 16 | 16 | 231,097 | 14,891 | 88.9% | 0.47 | 190 | Anthropic |
-| `kairos_20261222T131151Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 32 | 32 | 653,101 | 22,810 | 77.6% | 1.29 | 302 | Anthropic |
-| `bare_20261222T131727Z` | bare | - | 0 | 4/5 | 16 | 16 | 342,318 | 20,557 | 88.8% | 0.66 | 241 | Anthropic |
-| `kairos_20261222T132152Z` | kairos | 0.1.1 `421027b` | 0 | 4/5 | 27 | 27 | 473,306 | 28,083 | 75.1% | 1.22 | 342 | Anthropic |
+| Run | Arm | Engine | Reward | Tests | Steps | Calls | Tokens in | Tokens out | Cache read | Cost $ | Wall s | Providers | Story |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `bare_20261222T004913Z` | bare | - | 0 | 4/5 | 14 | 14 | 235,568 | 10,270 | 86.5% | 0.41 | 121 | Anthropic | [story](runs/bare_20261222T004913Z.md) |
+| `kairos_20261222T005503Z` | kairos | 0.1.0 `91f412d` | 0 | 4/5 | 47 | 49 | 1,932,922 | 38,397 | 9.7% | 7.80 | 659 | Anthropic | [story](runs/kairos_20261222T005503Z.md) |
+| `kairos_20261222T124154Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 22 | 23 | 552,726 | 21,917 | 76.7% | 1.17 | 276 | Anthropic | [story](runs/kairos_20261222T124154Z.md) |
+| `kairos_20261222T124728Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 34 | 37 | 913,328 | 29,146 | 84.5% | 1.44 | 601 | Anthropic | [story](runs/kairos_20261222T124728Z.md) |
+| `kairos_20261222T130143Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 23 | 26 | 411,408 | 21,285 | 77.8% | 0.95 | 338 | Anthropic | [story](runs/kairos_20261222T130143Z.md) |
+| `bare_20261222T130815Z` | bare | - | 0 | 4/5 | 16 | 16 | 231,097 | 14,891 | 88.9% | 0.47 | 190 | Anthropic | [story](runs/bare_20261222T130815Z.md) |
+| `kairos_20261222T131151Z` | kairos | 0.1.1 `421027b` | 1 | 5/5 | 32 | 32 | 653,101 | 22,810 | 77.6% | 1.29 | 302 | Anthropic | [story](runs/kairos_20261222T131151Z.md) |
+| `bare_20261222T131727Z` | bare | - | 0 | 4/5 | 16 | 16 | 342,318 | 20,557 | 88.8% | 0.66 | 241 | Anthropic | [story](runs/bare_20261222T131727Z.md) |
+| `kairos_20261222T132152Z` | kairos | 0.1.1 `421027b` | 0 | 4/5 | 27 | 27 | 473,306 | 28,083 | 75.1% | 1.22 | 342 | Anthropic | [story](runs/kairos_20261222T132152Z.md) |
+| `bare_20261222T140219Z` | bare | - | 0 | 4/5 | 18 | 18 | 259,764 | 18,745 | 88.5% | 0.57 | 250 | Anthropic | [story](runs/bare_20261222T140219Z.md) |
+| `bare_20261222T140702Z` | bare | - | 0 | 4/5 | 18 | 18 | 242,624 | 17,324 | 90.5% | 0.51 | 219 | Anthropic | [story](runs/bare_20261222T140702Z.md) |
 
 Steps = assistant turns in the harness log (`agent/pi.txt`). Calls = chat-completion requests that reached the model through the proxy (for Kairos this includes its internal calls). Tokens in include cached tokens; cache read = cached / tokens in. Cost = OpenRouter's reported cost per call, summed. Wall s = agent start to end.
 
-Failed verifier tests: `bare_20261222T004913Z`: test_jump_analyzer_test_video; `kairos_20261222T005503Z`: test_jump_analyzer_test_video; `bare_20261222T130815Z`: test_jump_analyzer_test_video; `bare_20261222T131727Z`: test_jump_analyzer_test_video; `kairos_20261222T132152Z`: test_jump_analyzer_test_video.
+Failed verifier tests: `bare_20261222T004913Z`: test_jump_analyzer_test_video; `kairos_20261222T005503Z`: test_jump_analyzer_test_video; `bare_20261222T130815Z`: test_jump_analyzer_test_video; `bare_20261222T131727Z`: test_jump_analyzer_test_video; `kairos_20261222T132152Z`: test_jump_analyzer_test_video; `bare_20261222T140219Z`: test_jump_analyzer_test_video; `bare_20261222T140702Z`: test_jump_analyzer_test_video.
 
 ## Totals per arm
 
 | Arm | Runs | Passed | Steps | Calls | Tokens in | Tokens out | Cache read | Cost $ | Mean cost $ | Wall s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| bare | 3 | 0 | 46 | 46 | 808,983 | 45,718 | 88.1% | 1.54 | 0.51 | 552 |
+| bare | 5 | 0 | 82 | 82 | 1,311,371 | 81,787 | 88.7% | 2.61 | 0.52 | 1021 |
 | kairos_0.1.1 | 5 | 4 | 138 | 145 | 3,003,869 | 123,241 | 79.2% | 6.07 | 1.21 | 1859 |
 | kairos_0.1.0_excluded | 1 | 0 | 47 | 49 | 1,932,922 | 38,397 | 9.7% | 7.80 | 7.80 | 659 |
+
+## What went wrong without Kairos, and what Kairos changed
+
+The analysis, with quotes from the black boxes (each with run id and call number), is hand-written in [ANALYSIS.md](ANALYSIS.md); the step-by-step story of each run is linked from the Story column above. The table below is generated from the run folders.
+
+| Run | Arm | Reward | Verifier on the hidden test video | Calls where the model wrote a video of its own to test on | Test-file names sent to the model |
+|---|---|---|---|---|---|
+| `bare_20261222T004913Z` | bare | 0 | Takeoff frame 236 not within inclusive range [219, 223] | none | 0 |
+| `kairos_20261222T005503Z` | Kairos 0.1.0 | 0 | jump_analyzer.py failed with error: assert -15 == 0 | 30 | 0 |
+| `kairos_20261222T124154Z` | Kairos 0.1.1 | 1 | passed | 16, 20 | 0 |
+| `kairos_20261222T124728Z` | Kairos 0.1.1 | 1 | passed | 31 | 0 |
+| `kairos_20261222T130143Z` | Kairos 0.1.1 | 1 | passed | 18, 22 | 0 |
+| `bare_20261222T130815Z` | bare | 0 | Takeoff frame 234 not within inclusive range [219, 223] | none | 0 |
+| `kairos_20261222T131151Z` | Kairos 0.1.1 | 1 | passed | 20, 28 | 0 |
+| `bare_20261222T131727Z` | bare | 0 | Takeoff frame 0 not within inclusive range [219, 223] | none | 0 |
+| `kairos_20261222T132152Z` | Kairos 0.1.1 | 0 | Takeoff frame 236 not within inclusive range [219, 223] | 16, 19 | 0 |
+| `bare_20261222T140219Z` | bare | 0 | Takeoff frame 231 not within inclusive range [219, 223] | none | 0 |
+| `bare_20261222T140702Z` | bare | 0 | Takeoff frame 250 not within inclusive range [219, 223] | none | 0 |
+
+Calls = line numbers in the run's `proxy/calls.jsonl`. A video of its own = a tool call that writes a video with `cv2.VideoWriter` (shifted, reversed, mirrored or perturbed copies of the example). Test-file names = occurrences of `test_video`, `/tests/`, `test_outputs` in every request that reached the model.
+
+- Built a video of its own to test on: bare 0/5, Kairos 0.1.1 5/5.
+- Cost: Kairos 0.1.1 1.21 $ per run against 0.52 $ bare, 2.3x.
+- One task, few runs: the stories show what happened in these runs; they do not isolate which engine mechanism caused the difference.
 
 ## Public reference (opus-plain)
 
@@ -55,8 +81,8 @@ Same model and harness, run by the benchmark authors against the Anthropic API d
 
 Computed in `scripts/build_public_report.py` (exact hypergeometric, no approximation). One-sided = probability of Kairos passing at least as often as observed if the arms were equal.
 
-- Kairos 0.1.1 4/5 vs bare 0/3 (our bare runs only): p two-sided = 0.1429, p one-sided = 0.0714.
-- Kairos 0.1.1 4/5 vs bare 0/5 (our bare runs + public opus-plain trials): p two-sided = 0.0476, p one-sided = 0.0238.
+- Kairos 0.1.1 4/5 vs bare 0/5 (our bare runs only): p two-sided = 0.0476, p one-sided = 0.0238.
+- Kairos 0.1.1 4/5 vs bare 0/7 (our bare runs + public opus-plain trials): p two-sided = 0.0101, p one-sided = 0.0101.
 
 ## Limits
 
