@@ -251,9 +251,12 @@ def _clean_verdict(verdict: Verdetto, state: dict[str, Any]) -> Verdetto:
                    attempt=unobserved_code_removed(verdict.attempt, state))
 
 
+# Un punto seguito da un carattere non-spazio (estensione, versione) non chiude la frase;
+# il punto di fine frase, seguito da spazio o fine testo, si'.
+_MISSING_PHRASE = r"[a-z](?:[^.;:—\n]|\.(?=\S))*"
 _MISSING_ACTION = re.compile(
-    r"(?i)\b(?:has|have|did|does|do)\s+not\s+(?:yet\s+)?([a-z][^.;:—\n]*)"
-    r"|\bnot\s+yet\s+([a-z][^.;:—\n]*)|\bwithout\s+([a-z][^.;:—\n]*)")
+    rf"(?i)\b(?:has|have|did|does|do)\s+not\s+(?:yet\s+)?({_MISSING_PHRASE})"
+    rf"|\bnot\s+yet\s+({_MISSING_PHRASE})|\bwithout\s+({_MISSING_PHRASE})")
 
 
 def _same_reason(first: str, second: str) -> bool:
@@ -780,6 +783,27 @@ def _measure_locations(state: dict[str, Any], proposal: dict[str, Any] | None) -
             proposal.setdefault("referenced_results", []).append(measured)
 
 
+def _edit_follows_test(command: str) -> bool:
+    """True only when a file write follows a test runner in the same command.
+
+    If the order cannot be read from the command text, the same step counts as tested.
+    """
+    from kairos.core.verifica_completamento import (
+        _modifies_files, _pytest_run, _shell_segments, runner_di)
+
+    parts = _shell_segments(command)
+    if not parts:
+        return False
+    last_test = last_edit = -1
+    for index, argv in enumerate(parts):
+        text = shlex.join(argv)
+        if runner_di(text) or _pytest_run(text):
+            last_test = index
+        if _modifies_files(text):
+            last_edit = index
+    return last_test >= 0 and last_edit > last_test
+
+
 def _final_steps_order(state: dict[str, Any]) -> str:
     """Near the client's step cap, edits not covered by a later test run come before delivery."""
     from kairos import config
@@ -791,11 +815,16 @@ def _final_steps_order(state: dict[str, Any]) -> str:
             or state.get('final_steps_ordered') or not state.get('ciclope_last_edit')):
         return ''
     history = state['storia_chiamate']
+    last_edit = state['ciclope_last_edit']
     last_test = max((n for n, record in enumerate(history, 1)
                      if runner_di(recorded_command(record)) or _pytest_run(recorded_command(record))), default=0)
-    if last_test > state['ciclope_last_edit']:
+    # Stesso passo: modifica e test nello stesso comando contano come verificati, salvo
+    # che il testo mostri la modifica DOPO il test (pytest ... && sed -i ...).
+    if last_test > last_edit or (
+            last_test == last_edit and last_edit <= len(history)
+            and not _edit_follows_test(recorded_command(history[last_edit - 1]))):
         return ''
     state['final_steps_ordered'] = True
     return (f"\n[engine fact] {bridge.remaining_steps} client steps remain; files were edited at step "
-            f"{state['ciclope_last_edit']}, after the last test run (step {last_test or 'none'}). "
+            f"{last_edit}, after the last test run (step {last_test or 'none'}). "
             "Next: run the tests of the changed module, then submit. No further edits.")

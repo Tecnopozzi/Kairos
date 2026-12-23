@@ -1,0 +1,24 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "kairos": {
+      "baseUrl": "http://127.0.0.1:9201/v1",
+      "api": "openai-completions",
+      "apiKey": "$KAIROS_OPENAI_API_KEY",
+      "compat": {
+        "supportsStore": false,
+        "supportsDeveloperRole": false,
+        "supportsReasoningEffort": false,
+        "maxTokensField": "max_tokens"
+      },
+      "models": [
+        {
+          "id": "localrouter:my-model",
+          "name": "Kairos engine (my-model)",
+          "contextWindow": 65536,
+          "maxTokens": 16000
+        }
+      ]
+    }
+  }
+}

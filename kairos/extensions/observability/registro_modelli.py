@@ -153,10 +153,10 @@ def osserva_modello(model: Any) -> Any:
         originale = getattr(model, nome, None)
         if not callable(originale):
             continue
-        def prepara(metodo):
+        def prepara(metodo, firma):
             def inizia(args, kwargs):
                 try:
-                    richiesta = _richiesta(model, metodo, args, kwargs)
+                    richiesta = _richiesta(model, firma, args, kwargs)
                 except Exception:
                     logger.exception("Agno request not serialisable")
                     richiesta = {"model": getattr(model, "id", ""), "errore_registro": "richiesta non serializzabile"}
@@ -190,7 +190,8 @@ def osserva_modello(model: Any) -> Any:
                 finally:
                     _corrente.reset(token)
             return sincrona
-        setattr(model, nome, prepara(originale))
+        # A generic (*args, **kwargs) wrapper (llm length recovery) would hide the argument names.
+        setattr(model, nome, prepara(originale, getattr(model, f"_kairos_original_{nome}", originale)))
     model._kairos_registro = True
     return model
 

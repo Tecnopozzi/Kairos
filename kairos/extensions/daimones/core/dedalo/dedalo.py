@@ -4675,8 +4675,8 @@ register_daimon(DaimonSpec(
     tramite_diretto_patterns=(r"\bautorizza\s+worker\s+\d+\b",),
     tools=(),
     services=(),
+    # khand is reached through the component registry (optional product component), not imported.
     dependencies=(
-        "kairos.extensions.tools.khand",
         # Scrivere codice col modello: mestiere condiviso col demiurgo.
         "kairos.extensions.tools.scrivi_codice",
     ),

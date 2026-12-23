@@ -15,7 +15,8 @@ from kairos.core import verifica_completamento as vc
 from kairos.extensions.daimones.core.ciclope import ciclope_guard as cg
 from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
 
-SH = shutil.which('sh')
+from client_shell import SH, client_env
+
 needs_git = pytest.mark.skipif(shutil.which('git') is None, reason='needs git')
 needs_sh = pytest.mark.skipif(SH is None, reason='the probes are POSIX sh')
 
@@ -169,7 +170,7 @@ def test_environment_entries_are_not_requirements():
 # --- no repository: the recent-files probe -------------------------------------------------
 
 def _sh(cwd: Path, command: str) -> str:
-    done = subprocess.run([SH, '-c', command], cwd=cwd, capture_output=True, text=True)
+    done = subprocess.run([SH, '-c', command], cwd=cwd, capture_output=True, text=True, env=client_env())
     return done.stdout + done.stderr
 
 
@@ -195,7 +196,9 @@ def test_recent_files_probe_skips_tool_dirs_caches_virtualenvs_and_dotfiles(tmp_
 
 
 @needs_sh
-@pytest.mark.skipif(shutil.which('strace') is None, reason='needs strace to see the directories opened')
+# Git for Windows ships an MSYS strace.exe with other options and output: only Linux strace is meant.
+@pytest.mark.skipif(not sys.platform.startswith('linux') or shutil.which('strace') is None,
+                    reason='needs Linux strace to see the directories opened')
 def test_recent_files_probe_does_not_descend_into_skipped_dirs(tmp_path):
     _tree(tmp_path)
     log = tmp_path.parent / f'{tmp_path.name}.strace'

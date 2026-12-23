@@ -15,7 +15,8 @@ from kairos.extensions.daimones.core.ciclope import ciclope_guard as cg
 from kairos.extensions.daimones.core.dedalo import righe_nuove
 from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
 
-SH = shutil.which('sh')
+from client_shell import SH, client_env
+
 A, C, I = 'tests/unit/test_u.py::test_a', 'tests/unit/test_u.py::test_c', 'tests/integ/test_i.py::test_i'
 
 
@@ -110,7 +111,7 @@ def test_recent_files_skip_hidden_and_dependency_folders(tmp_path):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text('secret\n' if name != 'out.txt' else 'result\n')
     output = subprocess.run([SH, '-c', judge.written_files_probe([], recent=True)], cwd=tmp_path,
-                            capture_output=True, text=True).stdout
+                            capture_output=True, text=True, env=client_env()).stdout
     assert '=== ./out.txt\nresult' in output
     assert 'secret' not in output
     assert 'by any process' in output

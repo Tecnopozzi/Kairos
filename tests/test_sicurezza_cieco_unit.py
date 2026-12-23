@@ -3,7 +3,7 @@
 Expected behaviour, independent of the current implementation:
 - oversized HTTP bodies are refused with 413 before JSON parse;
 - the conversation cache is bounded in bytes and evicts oldest first;
-- the production log is off unless KAIROS_REGISTRO=1;
+- the production log is on by default and off with KAIROS_REGISTRO=0 (decision 23/12);
 - known secrets are not stored in clear in the SQLite log;
 - a request that logged nothing leaves no empty SQLite file.
 """
@@ -243,21 +243,22 @@ def test_conversation_cache_evicts_oldest_first(monkeypatch: pytest.MonkeyPatch)
     assert "c09" in ids
 
 
-def test_registro_off_by_default_writes_no_sqlite(
+def test_registro_off_writes_no_sqlite(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
-    """With KAIROS_REGISTRO unset, a turn writes no SQLite file."""
-    registro = _prepare_registro(monkeypatch, tmp_path, None)
+    """With KAIROS_REGISTRO=0, a turn writes no SQLite file."""
+    registro = _prepare_registro(monkeypatch, tmp_path, "0")
     registro.avvia()
     _log_turn(registro, "hello without the production log")
     assert _sqlite_files(tmp_path) == []
 
 
+@pytest.mark.parametrize("flag", [None, "1"])
 def test_registro_on_writes_sqlite(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, flag: str | None,
 ) -> None:
-    """With KAIROS_REGISTRO=1 a turn writes the production SQLite log as today."""
-    registro = _prepare_registro(monkeypatch, tmp_path, "1")
+    """With KAIROS_REGISTRO unset (the default) or =1 a turn writes the production SQLite log."""
+    registro = _prepare_registro(monkeypatch, tmp_path, flag)
     registro.avvia()
     _log_turn(registro, "hello with the production log")
     files = _sqlite_files(tmp_path)

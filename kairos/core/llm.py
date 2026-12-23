@@ -64,6 +64,10 @@ _INFERENZA_DEGENERE: ContextVar[bool] = ContextVar(
 )
 
 
+class ProviderError(RuntimeError):
+    """The provider reported an error: the text comes from outside the engine."""
+
+
 class InferenzaDegenere(RuntimeError):
     """Risposta inutilizzabile: stato d'inferenza corrotto (impianto, I2)."""
 
@@ -618,7 +622,7 @@ def _invoke_client_with_length_recovery(self: Any, *args: Any, **kwargs: Any) ->
     unusable = (getattr(reply, "provider_data", None) or {}).get("finish_reason") in {"length", "max_tokens"}
     calls = []
     if not unusable:
-        from jsonschema import Draft202012Validator, ValidationError
+        from jsonschema import ValidationError
         from kairos.extensions.hooks.model_artifacts import textual_tool_calls
 
         try:
@@ -627,7 +631,7 @@ def _invoke_client_with_length_recovery(self: Any, *args: Any, **kwargs: Any) ->
                 function = call["function"]
                 definition = next(t["function"] for t in kwargs["tools"]
                                   if t["function"]["name"] == function["name"])
-                Draft202012Validator(definition["parameters"]).validate(json.loads(function["arguments"]))
+                client_tools.ClientValidator(definition["parameters"]).validate(json.loads(function["arguments"]))
             unusable = (len(calls) > 1 or any(not call.get("id") for call in calls)
                         or (not calls and not str(reply.content or "").strip()))
         except (RuntimeError, ValueError, KeyError, StopIteration, TypeError):
@@ -1225,7 +1229,7 @@ def _run_agno(model: Any, prompt: str, system: str,
                     corsa = [*corsa, Message(role="assistant", content=parziale)]
                 seguito = prosegui_agno(agent, corsa, images=agno_images)
                 if "error" in str(getattr(seguito, "status", "")).lower():
-                    raise RuntimeError(seguito.content or "run status error")
+                    raise ProviderError(seguito.content or "run status error")
                 testo_seguito = getattr(seguito, "content", None) or ""
                 if (
                     parziale
@@ -1247,7 +1251,7 @@ def _run_agno(model: Any, prompt: str, system: str,
     inferenze.accumula_run(result, "complete_role")
     # Agno non solleva sugli errori provider: li segnala in status.
     if "error" in str(getattr(result, "status", "")).lower():
-        raise RuntimeError(result.content or "run status error")
+        raise ProviderError(result.content or "run status error")
     finish_reason = _finish_reason(result)
     ripete = risposta_ha_ripetizione(result)
     testo = _CompletionText(
@@ -1290,9 +1294,13 @@ def _post_localrouter_kv(
 ) -> dict[str, Any]:
     import httpx
 
+    headers = dict(config.client_headers_locale())
+    key = (key or "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     risposta = httpx.post(
         base + path,
-        headers={"Authorization": f"Bearer {key}", **config.client_headers_locale()},
+        headers=headers,
         json=json,
         timeout=120.0,
     )

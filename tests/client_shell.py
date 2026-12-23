@@ -30,12 +30,20 @@ def _git_bash() -> str | None:
     return None
 
 
+def _unwrapped(path: str) -> str:
+    """Git for Windows' bin/sh.exe is a launcher that puts its own git back on PATH; usr/bin/sh.exe is the
+    shell itself and runs the command with the PATH it is given (a client without git stays without)."""
+    shell = Path(path)
+    inner = shell.parent.parent / 'usr' / 'bin' / shell.name
+    return str(inner) if shell.parent.name.lower() == 'bin' and inner.is_file() else path
+
+
 def posix_sh() -> str | None:
     """A real POSIX sh, or None when the host has none."""
     found = _usable(shutil.which('sh')) or _usable(shutil.which('bash'))
-    if found or os.name != 'nt':
+    if os.name != 'nt':
         return found
-    return _git_bash()
+    return _unwrapped(found) if found else _git_bash()
 
 
 def python_word(path: str | None = None) -> str:

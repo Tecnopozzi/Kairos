@@ -299,6 +299,138 @@ def results_after_last_write(history: list[dict[str, Any]]) -> str:
     return f'Results recorded {where}: ' + ('; '.join(rows) or 'none')
 
 
+# The only knowledge is the shape of a network address with a host: user@host:path or scheme://host/...
+_ADDRESS = re.compile(r'[\w.-]+@(?:\[[^\]\s]+\]|[\w-][\w.-]*):\S*'
+                      r'|[A-Za-z][\w+.-]*://(?:[^/@\s]*@)?(?:\[[^\]\s]+\]|[\w-][\w.-]*)(?::\d+)?(?:[/?#]\S*)?')
+_SCP_LIKE = re.compile(r'[\w.-]+@(?:\[[^\]\s]+\]|[\w-][\w.-]*):\S*')
+_COMMAND_FACTS = 3
+_COMMAND_CHARS = 160
+# Code blocks tagged with another language hold no command for a shell.
+_SHELL_TAGS = frozenset({'', 'sh', 'bash', 'zsh', 'ksh', 'fish', 'shell', 'console', 'shell-session',
+                         'sh-session', 'terminal'})
+# Program-like words that only start source lines (Python and the like), never a shell command.
+_NOT_PROGRAMS = frozenset({'return', 'yield', 'raise', 'assert', 'import', 'from', 'def', 'class', 'lambda',
+                           'await', 'print', 'del', 'global', 'nonlocal', 'pass'})
+_PROGRAM = re.compile(r'(?=.*[a-z])[\w.~/][\w.~/+-]*')
+# Without a run as written the judge only knows that a step was skipped, not which one: the
+# client's exclusion then swallows every gap. The run shows the step where the command stops.
+_WHERE_IT_STOPS = ('No recorded result shows where these commands stop here. Running each one as written, with '
+                   'only its host replaced by this machine if that name does not resolve here, shows the step '
+                   'where it stops; a stop inside a part the client said they will handle is theirs, any earlier '
+                   'stop belongs to this delivery.')
+
+
+def _without_host(address: str) -> str:
+    """The address with its host blanked: the client's name for the machine may not resolve here."""
+    address = address.rstrip('\'"`),;')
+    shape = (re.fullmatch(r'([A-Za-z][\w+.-]*://(?:[^/@\s]*@)?)(\[[^\]]*\]|[^/:\s]+)(.*)', address)
+             or re.fullmatch(r'((?:[\w.-]+@)?)(\[[^\]]*\]|[\w.-]+)(:.*)', address))
+    return shape[1] + '\0' + shape[3] if shape else address
+
+
+# The client says it ran the command itself: it is a report, not a step left to this delivery.
+_ALREADY_RUN = re.compile(r"(?i)\balready\b|\b(?:i|we)\s+(?:(?:have|'ve)\s+(?:run|executed|tried)|ran|executed|tried)\b"
+                          r"|\b(?:was|were|has been|have been)\s+(?:run|executed)\b")
+
+
+def _said_run(request: str, start: int, end: int) -> bool:
+    """The paragraph before a command, or the rest of its line, says the client already ran it."""
+    head = request[:start].rstrip()
+    line_end = request.find('\n', end)
+    return bool(_ALREADY_RUN.search(head[head.rfind('\n\n') + 1:][-300:] + ' '
+                                    + request[end:line_end if line_end >= 0 else len(request)]))
+
+
+def _code_lines(request: str) -> list[tuple[str, bool, bool]]:
+    """Markdown code lines of the request: (line, in a block rather than inline, said already run)."""
+    fence = r'(?ms)^[ \t]*(```|~~~)([^\n]*)\n(.*?)^[ \t]*\1[^\n]*$'
+    lines = [(line, True, _said_run(request, found.start(), found.end())) for found in re.finditer(fence, request)
+             if (found[2].strip().split() or [''])[0].lower() in _SHELL_TAGS for line in found[3].splitlines()]
+    # Blanked with spaces, not removed: the offsets of the rest stay those of the request.
+    prose = re.sub(fence, lambda found: re.sub(r'[^\n]', ' ', found[0]), request)
+    # Blocks indented by four spaces or a tab, then inline spans.
+    for block in re.finditer(r'(?m)^(?:(?: {4}|\t).*(?:\n|$))+', prose):
+        said = _said_run(request, block.start(), block.end())
+        lines += [(line.strip(), True, said) for line in block[0].splitlines() if line.strip()]
+    return lines + [(span[1], False, _said_run(request, span.start(), span.end()))
+                    for span in re.finditer(r'`([^`\n]+)`', prose)]
+
+
+def address_host(address: str) -> str:
+    """The host part of a network address, lowercase and without IPv6 brackets."""
+    shape = (re.fullmatch(r'[A-Za-z][\w+.-]*://(?:[^/@\s]*@)?(\[[^\]]*\]|[^/:?#\s]+).*', address)
+             or re.fullmatch(r'[\w.-]+@(\[[^\]]*\]|[\w.-]+):.*', address))
+    return shape[1].strip('[]').lower() if shape else ''
+
+
+def _program(argv: list[str]) -> list[str]:
+    """The simple command when it reads as a program run by a shell, else []."""
+    while argv and re.fullmatch(r'[A-Za-z_]\w*=.*', argv[0]):
+        argv = argv[1:]
+    if not argv or '=' in argv or argv[0] in _NOT_PROGRAMS or not _PROGRAM.fullmatch(argv[0]):
+        return []
+    return argv
+
+
+def request_commands(request: str, history: list[dict[str, Any]]) -> list[tuple[str, str, list[str]]]:
+    """Commands the request shows with a network address that no recorded command used as written.
+
+    Each is (fact for the judge, the command as the request writes it, its addresses). Only
+    lines a shell would run count: code lines whose first word is a program, not source code,
+    configuration, log lines, `file:line` places or times; an address alone counts in a code
+    block, and inline in prose only as user@host:path (a link in prose is documentation). A
+    command the request says the client already ran is a report, not a step of this delivery.
+    """
+    from kairos.core.verifica_completamento import _shell_segments, recorded_command
+
+    commands = [recorded_command(record) for record in history]
+    # Every line on its own too: a script fed on standard input still runs its commands.
+    executed = [argv for command in commands for text in (command, *command.splitlines()[1:])
+                for argv in _shell_segments(text) or [] if argv]
+    used = {_without_host(found) for command in commands for found in _ADDRESS.findall(command)}
+    found_rows: list[tuple[str, str, list[str]]] = []
+    for line, in_block, said_run in _code_lines(request):
+        line = re.sub(r'^\s*[$>]\s+', '', line)
+        if said_run or line.lstrip().startswith('#'):
+            continue
+        for argv in _shell_segments(line) or []:
+            alone = (len(argv) == 1 and (_ADDRESS if in_block else _SCP_LIKE).fullmatch(argv[0]))
+            argv = argv if alone else _program(argv)
+            addresses = argv if alone else [arg for arg in argv[1:] if _ADDRESS.fullmatch(arg)]
+            # Used anywhere in the same form (a script, a remote setting), even on another host name.
+            if not addresses or all(any(address in command for command in commands)
+                                    or _without_host(address) in used for address in addresses):
+                continue
+            written = shlex.join(argv)
+            if alone:
+                # An address shown without a program: the closest command shares most of its parts.
+                parts = set(re.split(r'[^\w-]+', argv[0])) - {''}
+                def shared(run: list[str]) -> int:
+                    return len(parts & set(re.split(r'[^\w-]+', ' '.join(run))))
+                near = max(reversed(executed), key=shared, default=None)
+                near = near if near and shared(near) else None
+                row = (f'The request\'s command `{argv[0][:_COMMAND_CHARS]}` (an address shown alone) was never used '
+                       'as written, not even with only its host changed; '
+                       + (f'the closest executed command was `{shlex.join(near)[:_COMMAND_CHARS]}`.'
+                          if near else 'no executed command shares its parts.'))
+            else:
+                same = [run for run in executed if run[0] == argv[0]]
+                closest = max(reversed(same), key=lambda run: len(set(run) & set(argv)), default=None)
+                shown = written[:_COMMAND_CHARS]
+                row = (f'The request\'s command `{shown}` was never run as written, not even with only its host '
+                       f'changed; the closest executed form was `{shlex.join(closest)[:_COMMAND_CHARS]}`.'
+                       if closest else f'The request\'s command `{shown}` was never run in any form.')
+            if all(row != seen[0] for seen in found_rows):
+                found_rows.append((row, written, addresses))
+    return found_rows
+
+
+def request_command_facts(request: str, history: list[dict[str, Any]]) -> str:
+    """The facts of ``request_commands`` for the judge, with the way to learn where they stop."""
+    rows = [row for row, _, _ in request_commands(request, history)]
+    return '\n'.join(rows[:_COMMAND_FACTS] + [_WHERE_IT_STOPS] * bool(rows))
+
+
 def judge_evidence(request: str, diff: str, no_repository: str, history: list[dict[str, Any]],
                    reproduction_reported: bool) -> tuple[str, str]:
     """The source evidence and the extra measured facts for the short judge.
@@ -312,22 +444,28 @@ def judge_evidence(request: str, diff: str, no_repository: str, history: list[di
     from kairos.core.verifica_completamento import _recorded_arguments
     from kairos.extensions.daimones.core.ciclope.completion_locations import review_locations
 
+    bridge = client_tools.active()
+    state = bridge.completion_state if bridge is not None else {}
+    # Said once per task: a fact repeated at every verdict sends the worker back again and again.
+    commands = '' if state.get('request_command_facts_said') else request_command_facts(request, history)
+    if commands:
+        state['request_command_facts_said'] = True
     if no_repository:
         # Any tool may write files (a converter, a build step): the recent files are always listed.
         # Measured once per state of the client: the worker's next step clears the cache (client_tools).
         probe = written_files_probe(written_paths(history), recent=True)
-        state = bridge.completion_state if (bridge := client_tools.active()) is not None else {}
         if state.get('written_files', (None,))[0] != probe:
             state['written_files'] = (probe, _client_probe(probe))
         content = state['written_files'][1]
         return (no_repository + '\n\nCurrent content of the files the tools wrote:\n'
                 + (content or ('not measured: no POSIX command tool on the client' if content is None
-                               else 'none found'))), results_after_last_write(history)
+                               else 'none found'))), '\n'.join(filter(None, (results_after_last_write(history), commands)))
     # The repository scan the Ciclope review reads; reused while the tree is unchanged.
     located = review_locations({'verdetti_ciclope': [], 'storia_chiamate': [
         {'strumento': record.get('strumento', ''), 'argomenti': repr(_recorded_arguments(record))}
         for record in history]})
-    return diff, measured_facts(request, diff, history, located['location_facts'], reproduction_reported)
+    return diff, '\n'.join(filter(None, (
+        measured_facts(request, diff, history, located['location_facts'], reproduction_reported), commands)))
 
 
 def save_log(work: str, history: list[dict[str, Any]]) -> Path:

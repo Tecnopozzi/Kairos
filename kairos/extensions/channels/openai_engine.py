@@ -24,7 +24,8 @@ from kairos.core.daimon import ToolPause
 from kairos.core.schemas import InboundMessage, UserContext
 from kairos.extensions.hooks import briciole
 from kairos.extensions.daimones.core.ciclope.ciclope_guard import DECLARED_CHECK as _DECLARED_CHECK
-from kairos.extensions.daimones.core.ciclope.completion_locations import CLIENT_PYTHON, client_write
+from kairos.extensions.daimones.core.ciclope.completion_locations import (
+    CLIENT_PYTHON, client_command_limit, client_write)
 from kairos.extensions.daimones.core.hodegos import hodegos_catene
 from kairos.extensions.observability import inferenze, traccia_gusci
 
@@ -44,7 +45,7 @@ class EngineExecution:
     __slots__ = ("phase", "bridge", "thread", "usage", "reported", "story", "held_submit", "submit_checked",
                  "pending_command", "test_runs", "client_steps", "budget_state", "held_budget", "budget_result",
                  "restore_task", "source_tests_seen", "declared", "held_engine", "installed_scripts",
-                 "last_call", "read_streak", "quiet_streak")
+                 "held_checks", "held_check_output", "last_call", "read_streak", "quiet_streak")
 
     def __init__(self, bridge: client_tools.ClientBridge) -> None:
         self.phase = "work"
@@ -66,6 +67,9 @@ class EngineExecution:
         self.source_tests_seen = False
         self.declared: list[str] = []
         self.installed_scripts: set[str] = set()
+        # Commands of the submit check still to send, and the output of those already run.
+        self.held_checks: list[str] = []
+        self.held_check_output = ""
         # The call the client is executing now: (tool, arguments, issued by the engine).
         self.last_call: tuple[str, str, bool] | None = None
         # (client step, paths read) for each worker step of the current read-only streak.
@@ -592,7 +596,9 @@ if sys.argv[1] == '--record':
                     if subprocess.run(['git', '-C', root, 'diff', 'HEAD', '--quiet', '--', path],
                                       capture_output=True).returncode != 0:
                         continue
-                    absolute = str(pathlib.Path(root) / path)
+                    # Forward slashes: the worker pastes the name into a POSIX sh, where Windows
+                    # backslashes are escapes (C:\repo\pkg reads as C:repopkg).
+                    absolute = (pathlib.Path(root) / path).as_posix()
                     first, count = db.execute(
                         'INSERT INTO paths VALUES (?, ?, 1) ON CONFLICT(path) DO UPDATE '
                         'SET count=count+1 RETURNING first_step, count', (absolute, step)).fetchone()
@@ -699,14 +705,22 @@ def _empty_diff_check(execution: EngineExecution, name: str, arguments: str) -> 
         probes.append(('kairos-final-tests', _FINAL_TEST_CHECK, shlex.quote(json.dumps(execution.test_runs))))
     if execution.declared:
         probes.append(('kairos-declared', _DECLARED_CHECK, ' '.join(map(shlex.quote, execution.declared))))
-    lines = []
+    # Outside a git repository no line is printed, and delivery proceeds.
+    commands = ['git rev-parse --git-dir >/dev/null 2>&1 && '
+                'echo "delivery-diff: $(git diff HEAD --name-only | wc -l) changed paths"']
     for script_name, script, arguments_text in probes:
         install, path = _client_script(execution, script_name, script)
-        lines.append(install + CLIENT_PYTHON + ' ' + path + ' ' + arguments_text)
-    # Outside a git repository no line is printed, and delivery proceeds.
-    return {**values, contract[1]: 'git rev-parse --git-dir >/dev/null 2>&1 && '
-                         'echo "delivery-diff: $(git diff HEAD --name-only | wc -l) changed paths"\n'
-                         + '\n'.join(lines)}
+        line = install + CLIENT_PYTHON + ' ' + path + ' ' + arguments_text
+        # The installs of three fresh scripts add up to about 11 KB, past the Windows Git Bash
+        # ceiling: there the check goes out as several client calls, each below it. Each call is
+        # one more client step, so a client with no ceiling (not Windows) gets a single command.
+        limit = client_command_limit(execution.bridge)
+        if not limit or len(commands[-1]) + 1 + len(line) <= limit:
+            commands[-1] += '\n' + line
+        else:
+            commands.append(line)
+    execution.held_checks, execution.held_check_output = commands[1:], ""
+    return {**values, contract[1]: commands[0]}
 
 
 def _worker_guards(execution: EngineExecution, name: str, arguments: str, engine: bool) -> str:
@@ -1009,7 +1023,7 @@ def _terminal_contract(request: str, tools: list[dict[str, Any]], *,
 def _terminal_call(calls: list[dict[str, Any]], contract: tuple[str, str, str],
                    tools: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Accetta solo argomenti validi col comando conclusivo in prima posizione."""
-    from jsonschema import Draft202012Validator
+    from kairos.core.client_tools import ClientValidator
 
     name, parameter, command = contract
     schema = next(t["function"]["parameters"] for t in tools if t["function"]["name"] == name)
@@ -1021,7 +1035,7 @@ def _terminal_call(calls: list[dict[str, Any]], contract: tuple[str, str, str],
             arguments = json.loads(function.get("arguments") or "{}")
         except (ValueError, TypeError):
             continue
-        if not Draft202012Validator(schema).is_valid(arguments):
+        if not ClientValidator(schema).is_valid(arguments):
             continue
         value = arguments.get(parameter)
         if isinstance(value, str) and (value == command or value.startswith(command + " ")):
@@ -1078,12 +1092,12 @@ def _close(body: dict[str, Any], bridge: client_tools.ClientBridge, request: str
                     "<invalid_closure>\n" + json.dumps({"content": reply.content, "tool_calls": calls})
                     + "\n</invalid_closure>\n" + task)))
     if contract:
-        from jsonschema import validate
+        from kairos.core.client_tools import ClientValidator
 
         name, parameter, command = contract
         arguments = {parameter: command}
         schema = next(t["function"]["parameters"] for t in bridge.tools if t["function"]["name"] == name)
-        validate(arguments, schema)
+        ClientValidator(schema).validate(arguments)
         result = bridge.call(name, arguments)
         return result if str(result).startswith("Delivery stopped once:") else None
 
@@ -1220,6 +1234,9 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         request = request_text(turn.body["messages"])
         execution.declared = declared_identifiers(request.rsplit("</client_instructions>", 1)[-1])
         execution.client_steps = sum(m['role'] == 'assistant' for m in turn.body['messages'])
+        # Earlier client output in the transcript tells a resumed conversation's platform.
+        bridge.windows_client = any(client_tools.windows_output(str(m.get('content') or ''))
+                                    for m in turn.body['messages'] if m['role'] != 'assistant')
         bridge.remaining_steps = (max(0, config.OPENAI_CLIENT_STEP_LIMIT - execution.client_steps - 1)
                                   if config.OPENAI_CLIENT_STEP_LIMIT > 0 else None)
         execution.budget_state = terminal_cache if terminal_cache is not None else {}
@@ -1261,9 +1278,16 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
                 execution.budget_state['budget_empty_reviewed'] = True
         turn.resume_result = str(turn.resume_result or "") + '\n\n' + execution.budget_result
         execution.budget_result = None
+    if execution.held_submit is not None and execution.held_checks:
+        execution.held_check_output += str(turn.resume_result or "") + "\n"
+        name, arguments = execution.held_submit
+        check = {**json.loads(arguments), execution.bridge.terminal_contract[1]: execution.held_checks.pop(0)}
+        execution.last_call = (name, json.dumps(check), True)
+        return _pause(name, json.dumps(check)), _usage(execution)
     if execution.held_submit is not None:
         held, execution.held_submit = execution.held_submit, None
-        result = str(turn.resume_result or "")
+        result = execution.held_check_output + str(turn.resume_result or "")
+        execution.held_check_output = ""
         notes = re.findall(r"(?m)^Delivery stopped once: (.*)", result)
         record = execution.bridge.completion_state.get("completion_reproduction", {})
         if record.get("completion_has_edit") and re.search(r"delivery-diff:\s*0 changed paths", result):
@@ -1309,4 +1333,4 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
     exc = event[1]
     if isinstance(exc, annullo.TurnoAnnullato) or turn.cancelled.is_set():
         raise annullo.TurnoAnnullato() from exc
-    raise failure(str(exc) or type(exc).__name__, turn.story) from exc
+    raise failure(exc, turn.story) from exc

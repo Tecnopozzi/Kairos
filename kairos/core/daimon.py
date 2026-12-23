@@ -1730,7 +1730,7 @@ def run_daimon_agent(
             if client_tools.protected() and llm.risposta_ha_ripetizione(risposta) and _troncata(risposta):
                 return _chiudi_per_ripetizione(risposta)
             if "error" in str(getattr(risposta, "status", "")).lower():
-                raise RuntimeError(risposta.content or "run status error")
+                raise llm.ProviderError(risposta.content or "run status error")
             if not _troncata(risposta):
                 return risposta
             tetto_fase = gusci.MAX_TOKENS_FASE.get()
@@ -1767,7 +1767,7 @@ def run_daimon_agent(
             corsa = list(risposta.messages or [])
             seguito = llm.prosegui_agno(agent, corsa, **(kwargs or {}))
             if "error" in str(getattr(seguito, "status", "")).lower():
-                raise RuntimeError(seguito.content or "run status error")
+                raise llm.ProviderError(seguito.content or "run status error")
             testo_seguito = getattr(seguito, "content", None) or ""
             if _troncata(seguito) and not testo_seguito.strip():
                 return prima_continuazione
@@ -1986,7 +1986,7 @@ class ResumableToolLoop:
         from agno.models.message import Message
         from kairos.core import llm
         from kairos.extensions.observability import inferenze, traccia_gusci
-        from jsonschema import Draft202012Validator, ValidationError
+        from jsonschema import ValidationError
         from kairos.extensions.hooks.model_artifacts import textual_tool_calls
 
         started = time.monotonic()
@@ -2091,7 +2091,7 @@ class ResumableToolLoop:
                     raise RuntimeError('Model reused a tool call ID')
                 try:
                     args = json.loads(arguments)
-                    Draft202012Validator(definition['parameters']).validate(args)
+                    client_tools.ClientValidator(definition['parameters']).validate(args)
                 except (json.JSONDecodeError, ValidationError) as error:
                     # A model's invalid proposal is feedback, never an executed client action.
                     self.messages.append({'role': 'assistant', 'content': reply.content, 'tool_calls': calls})

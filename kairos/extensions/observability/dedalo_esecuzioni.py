@@ -609,15 +609,20 @@ def ricorda_verdetto(esito: str, motivo: str = "") -> None:
                         heads.add((str(Path(project).resolve()), event["testa"]))
 
 
-def verdetto_non_fatto() -> str | None:
-    """Il motivo dell'ultimo giudizio se e' NON FATTO (anche vuoto), None se non c'e' o e' FATTO."""
+def verdetto_corrente() -> tuple[str, str]:
+    """The last recorded verdict; every `ricorda_verdetto` stores a new tuple, so identity tells them apart."""
     from kairos.core import guardia_uscita
 
     from kairos.core import client_tools
 
     bridge = client_tools.active()
     state = bridge.completion_state if bridge is not None else guardia_uscita.stato_estensioni()
-    esito, motivo = state.get('verdetto_lavoro', guardia_uscita.stato_estensioni().get('verdetto_lavoro', ('', '')))
+    return state.get('verdetto_lavoro', guardia_uscita.stato_estensioni().get('verdetto_lavoro', ('', '')))
+
+
+def verdetto_non_fatto() -> str | None:
+    """Il motivo dell'ultimo giudizio se e' NON FATTO (anche vuoto), None se non c'e' o e' FATTO."""
+    esito, motivo = verdetto_corrente()
     return motivo if esito == "NON FATTO" else None
 
 

@@ -1,0 +1,18 @@
+# Aider in front of the Kairos engine. Copy this file into the git repo you
+# work on (or to ~/.aider.conf.yml) and replace my-model with an id from
+# the engine's /v1/models.
+#
+# The key is read from the environment, so it never sits in this file:
+#   export OPENAI_API_KEY="$KAIROS_OPENAI_API_KEY"
+
+# "openai/" tells Aider (LiteLLM) to use the OpenAI protocol; the rest is the
+# engine's model id, verbatim.
+model: openai/localrouter:my-model
+openai-api-base: http://127.0.0.1:9201/v1
+
+# The engine is not in Aider's model catalog: skip the "unknown model" warning.
+show-model-warnings: false
+
+# The engine may think for minutes before answering (it sends keep-alive
+# bytes meanwhile). Seconds.
+timeout: 3600

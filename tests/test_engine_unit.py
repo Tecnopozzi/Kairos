@@ -75,7 +75,8 @@ def test_native_server_starts_without_shell(tmp_path):
                 response = httpx.get(f'http://127.0.0.1:{port}/v1/models', timeout=.5)
                 assert response.status_code == 401
                 break
-            except httpx.ConnectError:
+            # Windows answers a connect to a port not yet listening with a timeout, not a refusal.
+            except (httpx.ConnectError, httpx.ConnectTimeout):
                 time.sleep(.1)
         else:
             raise AssertionError('Server did not start')

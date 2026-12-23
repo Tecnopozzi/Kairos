@@ -492,13 +492,15 @@ def _running_line(command: str) -> str:
     return last if last and '<<' not in last else command
 
 
-def weakened_evidence(history: list[dict[str, Any]]) -> str:
+def weakened_evidence(history: list[dict[str, Any]], *, narrowed_only: bool = False) -> str:
     """The widest red run of each test file after the edits stands until a run as wide is green.
 
     A later green run with a node, -k, --ignore or deselect filter, or with fewer collected cases,
     does not clear it; the same run red on the stashed base shows the failure is pre-existing.
     A run whose failures were all red on the original code counts as green; failures never run on
     the original code are asked for one baseline run, not for a fix.
+    ``narrowed_only`` reports only red runs followed by such a narrower green run: a red run left
+    as the latest status of its scope is not weakened scope.
     """
     from kairos.core.proof_runs import on_original_code
 
@@ -533,6 +535,8 @@ def weakened_evidence(history: list[dict[str, Any]]) -> str:
                                    'command': command, 'run': None}
             elif key in widest and total >= widest[key]['total']:
                 del widest[key]
+            elif key in widest:
+                widest[key]['narrowed'] = True
             continue
         _, paths, filters = run
         if red and not base:
@@ -549,11 +553,15 @@ def weakened_evidence(history: list[dict[str, Any]]) -> str:
             same = (paths, filters) == entry['run'][1:]
             covers = (not filters and _covers(paths, target)) or same
             if not covers or (paths == entry['run'][1] and total < entry['total']):
+                if not red and not base and _covers(tuple(p.split('::', 1)[0] for p in paths), target):
+                    entry['narrowed'] = True
                 continue
             if red == base and (red or counts and counts[1]):
                 del widest[target]
     facts = []
     for target, entry in widest.items():
+        if narrowed_only and not entry.get('narrowed'):
+            continue
         nodes = entry.get('nodes', [])
         unmeasured = [n for n in nodes if n not in measured
                       and not any(_covers(paths, n.split('::', 1)[0]) for paths in covered)]
@@ -1670,13 +1678,20 @@ def _no_source_changed(record: dict[str, Any], history: list[dict[str, Any]]) ->
     return all(any(w == p or w.endswith('/' + p) for w in words) for p in paths)
 
 
-def richiamo_riproduzione(job: dict[str, Any]) -> str:
-    """Report a measured reproduction gap once per distinct set of evidence."""
+def richiamo_riproduzione(job: dict[str, Any], once: bool = True) -> str:
+    """Report a measured reproduction gap once per distinct set of evidence.
+
+    ``once=False`` states a measured gap (red on the original code, not green after the last edit)
+    while it holds, without spending the once; the warning without any baseline stays once.
+    """
     from kairos.core.proof_runs import reproduction_pair, reproduction_gap_once
 
     pair = reproduction_pair(job.get('completion_history', []))
     if pair['red_on_original'] and pair['last_source_edit']:
-        return reproduction_gap_once(job, pair, lacuna_riproduzione(job))
+        gap = lacuna_riproduzione(job)
+        return reproduction_gap_once(job, pair, gap) if once else gap
+    if not once:
+        return ''
     history = job.get('completion_history', [])[job.get('red_evidence_floor', 0):]
     failure, record = _last_red_run(history)
     if failure and _baseline_probe(job, history, record):

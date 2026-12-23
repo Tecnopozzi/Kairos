@@ -5,6 +5,8 @@ Prefix model_id: "openrouter:<model>", es. "openrouter:google/gemini-2.5-flash".
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 from agno.models.message import Message
@@ -18,6 +20,38 @@ from kairos.core.registries import ProviderSpec, register_provider
 # da soli: per loro il messaggio resta una stringa, come prima.
 _CACHE_SU_RICHIESTA = ("anthropic/", "google/")
 
+logger = logging.getLogger("kairos.providers.openrouter")
+
+# 402 with this reason = credit reserved by in-flight requests, freed when they settle:
+# transient. Any other 402 (credit really missing) stays fatal.
+_IN_FLIGHT_REASON = "in_flight_budget_exhausted"
+_IN_FLIGHT_RETRIES = 3
+_IN_FLIGHT_WAIT_DEFAULT_S = 30.0
+_IN_FLIGHT_WAIT_CAP_S = 180.0
+
+
+def _in_flight_wait(exc: BaseException) -> float | None:
+    """Seconds to wait before retrying an in-flight budget 402; None for any other error."""
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        body = getattr(current, "body", None)
+        if getattr(current, "status_code", None) == 402 and isinstance(body, dict):
+            error = body.get("error", body)
+            metadata = (error.get("metadata") if isinstance(error, dict) else None) or {}
+            if metadata.get("reason") != _IN_FLIGHT_REASON:
+                return None
+            headers = getattr(getattr(current, "response", None), "headers", None) or {}
+            value = headers.get("retry-after") or (metadata.get("headers") or {}).get("Retry-After")
+            try:
+                wait = float(value)
+            except (TypeError, ValueError):
+                wait = _IN_FLIGHT_WAIT_DEFAULT_S
+            return min(max(wait, 0.0), _IN_FLIGHT_WAIT_CAP_S)
+        current = current.__cause__ or current.__context__
+    return None
+
 
 class OpenRouterGusci(OpenRouter):
     """OpenRouter che chiede la cache sui gusci ai modelli che la vogliono chiesta.
@@ -25,6 +59,19 @@ class OpenRouterGusci(OpenRouter):
     Il `cache_control` va nei blocchi del messaggio di system, come nel banco
     del 16/09: −73% su Sonnet, −49% su Gemini.
     """
+
+    def invoke(self, *args, **kwargs):
+        """Waits out OpenRouter's in-flight budget 402 (Retry-After, capped), at most three times."""
+        for attempt in range(_IN_FLIGHT_RETRIES + 1):
+            try:
+                return super().invoke(*args, **kwargs)
+            except Exception as exc:
+                wait = _in_flight_wait(exc)
+                if wait is None or attempt == _IN_FLIGHT_RETRIES:
+                    raise
+                logger.warning("OpenRouter in-flight budget exhausted (402), retry %d/%d in %.0fs",
+                               attempt + 1, _IN_FLIGHT_RETRIES, wait)
+                time.sleep(wait)
 
     def _format_message(self, message: Message, compress_tool_results: bool = False) -> dict[str, Any]:
         formato = super()._format_message(message, compress_tool_results)

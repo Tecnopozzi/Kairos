@@ -30,6 +30,8 @@ CLIENT_PYTHON = '"$(python3 -c pass >/dev/null 2>&1 && echo python3 || echo pyth
 # characters (measured on the 5060, 22/12/2026): a longer probe reaches sh truncated and fails with
 # «unexpected EOF». Engine files reach the client compressed, in pieces below this ceiling.
 CLIENT_COMMAND_LIMIT = 7000
+# Without a ceiling a command is still one argument of `sh -c`: Linux caps one at 128 KiB.
+_ARGUMENT_LIMIT = 120_000
 _DECODE = ('import base64, os, sys, zlib\n'
            'data = zlib.decompress(base64.b64decode(open(sys.argv[1]).read()))\n'
            'part = sys.argv[2] + "." + str(os.getpid())\n'
@@ -38,7 +40,16 @@ _DECODE = ('import base64, os, sys, zlib\n'
            'os.remove(sys.argv[1])\n')
 
 
-def client_write(path: str, text: str, unique: str = '') -> list[str]:
+def client_command_limit(bridge: Any) -> int:
+    """The client's command ceiling: the declared one, else 7000 for a Windows client, else 0 (none)."""
+    from kairos import config
+
+    if config.OPENAI_CLIENT_COMMAND_LIMIT >= 0:
+        return config.OPENAI_CLIENT_COMMAND_LIMIT
+    return CLIENT_COMMAND_LIMIT if bridge is not None and bridge.windows_client else 0
+
+
+def client_write(path: str, text: str, unique: str = '', limit: int = CLIENT_COMMAND_LIMIT) -> list[str]:
     """Shell commands that write ``text`` to the client file ``path``, each below the ceiling.
 
     The text travels as zlib+base64 (no quotes or backslashes for any shell layer to rewrite) and
@@ -47,7 +58,7 @@ def client_write(path: str, text: str, unique: str = '') -> list[str]:
     data = base64.b64encode(zlib.compress(text.encode('utf-8'), 9)).decode('ascii')
     staged = path + unique + '.b64'
     decode = CLIENT_PYTHON + ' -c ' + shlex.quote(_DECODE) + ' ' + staged + ' ' + path
-    room = CLIENT_COMMAND_LIMIT - len(decode) - len(staged) - 32
+    room = limit - len(decode) - len(staged) - 32
     chunks = [data[start:start + room] for start in range(0, len(data), room)] or ['']
     lines = [f"printf '%s' {chunk} {'>>' if index else '>'} {staged}" for index, chunk in enumerate(chunks)]
     lines[-1] += ' && ' + decode
@@ -295,16 +306,18 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
     base = '"${TMPDIR:-/tmp}"/kairos-locations-' + digest
     payload = json.dumps({'reasons': reasons, 'commands': executed})
     run = CLIENT_PYTHON + ' ' + base + '.py ' + shlex.quote(payload) + ' ' + base + '.json'
+    limit = client_command_limit(bridge) or _ARGUMENT_LIMIT
     writes = []
-    if len(run) > CLIENT_COMMAND_LIMIT:
-        writes, run = (client_write(base + '.payload', payload),
+    if len(run) > limit:
+        writes, run = (client_write(base + '.payload', payload, limit=limit),
                        CLIENT_PYTHON + ' ' + base + '.py @' + base + '.payload ' + base + '.json')
-    install = client_write(base + '.py', source) + client_write(base + '.json', stored) + writes + [run]
+    install = (client_write(base + '.py', source, limit=limit) + client_write(base + '.json', stored, limit=limit)
+               + writes + [run])
     name, parameter = candidates[0]
     attempts = ([writes + [run], install] if bridge.completion_state.get('location_probe') == digest
                 else [install])
     for steps in attempts:
-        steps = _packed(steps)
+        steps = _packed(steps, limit)
         if len(steps) > 64:
             return {'location_facts': [], 'location_measurement': 'unavailable: inline probe exceeds command limit'}
         for command in steps:
@@ -323,11 +336,11 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
     return {'location_facts': [], 'location_measurement': 'unavailable: client probe did not return facts'}
 
 
-def _packed(lines: list[str]) -> list[str]:
+def _packed(lines: list[str], limit: int) -> list[str]:
     """Join consecutive commands with `&&` while each client command stays below the ceiling."""
     packed: list[str] = []
     for line in lines:
-        if packed and len(packed[-1]) + 4 + len(line) <= CLIENT_COMMAND_LIMIT:
+        if packed and len(packed[-1]) + 4 + len(line) <= limit:
             packed[-1] += ' && ' + line
         else:
             packed.append(line)

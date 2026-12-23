@@ -53,7 +53,7 @@ server the engine forwards to.
 | `KAIROS_DATA_DIR` | Runtime data (SQLite DB, logs, traces). Default: `$KAIROS_PROJECT_DIR/data`. |
 | `KAIROS_OPENAI_MAX_BODY_BYTES` | Largest request body accepted; larger ones get HTTP 413. Default 8 MiB. |
 | `KAIROS_OPENAI_CACHE_MAX_BYTES` | Memory cap of the conversation cache; the oldest idle conversations are dropped first. Default 64 MiB. |
-| `KAIROS_REGISTRO` | `1` turns on the production log of model calls under `$KAIROS_DATA_DIR/registro`: prompts and answers, with known keys and secret-looking values masked, kept `KAIROS_REGISTRO_ORE` hours (default 24). Off by default. |
+| `KAIROS_REGISTRO` | Production log of model calls under `$KAIROS_DATA_DIR/registro`: prompts and answers, with known keys and secret-looking values masked, kept `KAIROS_REGISTRO_ORE` hours (default 24). On by default; `0` turns it off. |
 
 Cloud providers are also supported: `openai`, `openrouter`, `anthropic`,
 `google`, `groq` and `ollama`, configured with their usual variables
@@ -131,6 +131,11 @@ client's shell.
   about what went wrong (later analyses in the same conversation get `-2.md`,
   `-3.md`). It is a debugging aid: it adds latency and never changes the
   answer. Use a strong model.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): the shell engine and the internal roles, with the code behind each rule.
+- [Using as an endpoint](docs/USING_AS_ENDPOINT.md): start, configure and call the OpenAI-compatible endpoint, with its limits.
 
 ## Experiments
 

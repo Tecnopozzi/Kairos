@@ -14,7 +14,8 @@ from kairos.core import client_tools
 from kairos.core import verifica_completamento as vc
 from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
 
-SH = shutil.which('sh')
+from client_shell import SH, client_env
+
 pytestmark = pytest.mark.skipif(SH is None, reason='the probes are POSIX sh')
 _TOOL = {'type': 'function', 'function': {'name': 'bash', 'parameters': {
     'type': 'object', 'properties': {'command': {'type': 'string'}}, 'required': ['command']}}}
@@ -22,7 +23,7 @@ _TOOL = {'type': 'function', 'function': {'name': 'bash', 'parameters': {
 
 def _sh(cwd: Path, command: str, path: str | None = None) -> str:
     env = {'PATH': path} if path is not None else None
-    done = subprocess.run([SH, '-c', command], cwd=cwd, capture_output=True, text=True, env=env)
+    done = subprocess.run([SH, '-c', command], cwd=cwd, capture_output=True, text=True, env=client_env(env))
     return done.stdout + done.stderr + (f'\n\nCommand exited with code {done.returncode}' if done.returncode else '')
 
 
@@ -109,7 +110,7 @@ def test_judge_sees_written_files_and_results_after_the_last_write(tmp_path):
     assert judge.written_paths(history) == [str(tmp_path / 'analyze.py'), f'{tmp_path}/check.py']
     after = judge.results_after_last_write(history)
     assert after.startswith('Results recorded from the last file write (result 6) on: [6]')
-    assert '"cd ' + str(tmp_path) + ' && python3 analyze.py" (exit_code=None): "v3"' in after
+    assert json.dumps(f'cd {tmp_path} && python3 analyze.py') + ' (exit_code=None): "v3"' in after
     assert '[5]' not in after
 
 
@@ -118,8 +119,8 @@ def test_written_files_probe_prints_current_content(tmp_path):
     (tmp_path / 'blob.bin').write_bytes(b'\x00\x01\x02')
     paths = [str(tmp_path / 'analyze.py'), str(tmp_path / 'gone.py'), str(tmp_path / 'blob.bin')]
     output = _sh(tmp_path, judge.written_files_probe(paths))
-    assert f'=== {tmp_path}/analyze.py\nprint("v2")' in output
-    assert f'=== {tmp_path}/gone.py (not found from the client working directory)' in output
+    assert f'=== {paths[0]}\nprint("v2")' in output
+    assert f'=== {paths[1]} (not found from the client working directory)' in output
     assert re.search(r'=== \S*blob\.bin \(binary, *3 bytes\)', output)  # BSD wc pads the count
 
 
@@ -171,9 +172,12 @@ def test_written_files_probe_expands_the_home_directory(tmp_path):
     home = tmp_path / 'home'
     home.mkdir()
     (home / 'notes.txt').write_text('hi\n')
+    env = client_env({'HOME': str(home), 'PATH': '/usr/bin:/bin'})
     output = subprocess.run([SH, '-c', judge.written_files_probe(['~/notes.txt'])], cwd=tmp_path,
-                            capture_output=True, text=True, env={'HOME': str(home), 'PATH': '/usr/bin:/bin'}).stdout
-    assert '=== ~/notes.txt\nhi' in output or f'=== {home}/notes.txt\nhi' in output
+                            capture_output=True, text=True, env=env).stdout
+    # Git Bash rewrites a Windows HOME as /c/...: the probe prints the home the shell sees.
+    seen = subprocess.run([SH, '-c', 'printf %s "$HOME"'], capture_output=True, text=True, env=env).stdout
+    assert '=== ~/notes.txt\nhi' in output or f'=== {seen}/notes.txt\nhi' in output
 
 
 def test_judge_without_repository_lists_files_written_by_any_tool(tmp_path, monkeypatch):

@@ -23,6 +23,8 @@ import pytest
 
 from kairos.core.client_tools import BRIDGE, ClientBridge
 
+from client_shell import SH, client_env
+
 _LIMITE = 8191
 _SHELL = [{
     'type': 'function',
@@ -45,8 +47,16 @@ _REQUEST_CONNECT = (
 _REQUEST_HELPER = 'The bug is in helper.py.'
 
 pytestmark = pytest.mark.skipif(
-    shutil.which('sh') is None or shutil.which('git') is None,
+    SH is None or shutil.which('git') is None,
     reason='le sonde sono POSIX sh e servono git')
+
+
+@pytest.fixture(autouse=True)
+def _no_declared_ceiling(monkeypatch):
+    """No launcher declares the ceiling: the engine must learn the platform from the client."""
+    from kairos import config
+
+    monkeypatch.setattr(config, 'OPENAI_CLIENT_COMMAND_LIMIT', -1)
 
 
 def _git(repo: Path, *arguments: str) -> None:
@@ -78,9 +88,12 @@ def _stub_python3(bindir: Path) -> None:
 
 
 def _windows_env(tmp_path: Path, *, python3_rotto: bool) -> dict[str, str]:
-    """PATH del client: `python` reale; `python3` stub oppure quello di sistema."""
+    """PATH del client: `python` reale; `python3` stub oppure quello di sistema; `uname` di Git Bash."""
     bindir = tmp_path / 'win-bin'
     bindir.mkdir()
+    uname = bindir / 'uname'
+    uname.write_text('#!/bin/sh\necho MINGW64_NT-10.0-26100\n', encoding='utf-8')
+    uname.chmod(uname.stat().st_mode | stat.S_IEXEC)
     python = bindir / 'python'
     python.symlink_to(sys.executable)
     if python3_rotto:
@@ -121,7 +134,7 @@ def _client(repo: Path, request: str, env: dict[str, str], *, taglia: bool
             calls.append(command)
             eseguito = command[:_LIMITE] if taglia and len(command) > _LIMITE else command
             ran = subprocess.run(
-                ['sh', '-c', eseguito], cwd=repo, env=env, capture_output=True,
+                [SH, '-c', eseguito], cwd=repo, env=client_env(env), capture_output=True,
                 text=True, timeout=60)
             output = (ran.stdout or '') + (ran.stderr or '')
             if ran.returncode:
@@ -133,12 +146,21 @@ def _client(repo: Path, request: str, env: dict[str, str], *, taglia: bool
     token = BRIDGE.set(bridge)
     correnti = guardia_uscita._correnti.set(guardia_uscita._Fatti(materiale_utente=request))
     try:
+        # A worker's first look at the machine; the engine learns the platform from its output.
+        bridge.call('bash', {'command': 'uname -s'}, heartbeat=True)
+        calls.clear()
         yield bridge, calls
     finally:
         guardia_uscita._correnti.reset(correnti)
         BRIDGE.reset(token)
         bridge.outbox.put(stop)
         thread.join(timeout=5)
+
+
+def _esegui_controllo(bridge: ClientBridge, execution: Any, check: dict[str, Any]) -> str:
+    """Manda al client ogni comando del controllo del submit, come fa advance, e unisce le uscite."""
+    comandi = [check['command'], *execution.held_checks]
+    return '\n'.join(bridge.call('bash', {'command': c}, heartbeat=True) for c in comandi)
 
 
 def _stato_vuoto() -> dict[str, Any]:
@@ -225,17 +247,18 @@ def test_empty_diff_check_con_python3_rotto_ferma_il_nome_mancante(tmp_path):
 
     repo = _repo(tmp_path / 'repo')
     env = _windows_env(tmp_path, python3_rotto=True)
-    with _client(repo, _REQUEST_CONNECT, env, taglia=False) as (bridge, _calls):
+    with _client(repo, _REQUEST_CONNECT, env, taglia=True) as (bridge, calls):
         bridge.terminal_contract = ('bash', 'command', 'submit')
         bridge.completion_state['completion_reproduction'] = {'completion_has_edit': True}
         execution = EngineExecution(bridge)
         execution.declared = ['connect']
         check = _empty_diff_check(execution, 'bash', json.dumps({'command': 'submit'}))
         assert check is not None
-        esito = bridge.call('bash', {'command': check['command']}, heartbeat=True)
+        esito = _esegui_controllo(bridge, execution, check)
         assert 'delivery-diff:' in esito
         assert 'declared by the request but absent' in esito
         assert 'connect' in esito
+        _nessun_comando_oltre_il_tetto(calls)
 
 
 def test_test_source_notice_con_python3_rotto_registra_le_sorgenti(tmp_path):
@@ -258,7 +281,7 @@ def test_test_source_notice_con_python3_rotto_registra_le_sorgenti(tmp_path):
         bridge.terminal_contract = ('bash', 'command', 'submit')
         check = _empty_diff_check(execution, 'bash', json.dumps({'command': 'submit'}))
         assert check is not None
-        esito = bridge.call('bash', {'command': check['command']}, heartbeat=True)
+        esito = _esegui_controllo(bridge, execution, check)
         assert 'source files changed after the broadest test command' in esito
         assert 'pkg/client.py' in esito
 
@@ -347,7 +370,7 @@ def test_script_engine_oltre_il_tetto_arrivano_intatti_e_misurano(tmp_path):
         bridge.completion_state['completion_reproduction'] = {'completion_has_edit': True}
         check = _empty_diff_check(execution, 'bash', json.dumps({'command': 'submit'}))
         assert check is not None
-        esito = bridge.call('bash', {'command': check['command']}, heartbeat=True)
+        esito = _esegui_controllo(bridge, execution, check)
         _nessun_comando_oltre_il_tetto(calls)
         _file_intatto(Path(env['TMPDIR']), 'kairos-declared', DECLARED_CHECK)
         assert 'source files changed after the broadest test command' in esito

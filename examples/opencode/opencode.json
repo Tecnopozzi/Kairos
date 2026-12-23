@@ -1,0 +1,22 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "kairos/localrouter:my-model",
+  "provider": {
+    "kairos": {
+      "name": "Kairos engine",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "http://127.0.0.1:9201/v1",
+        "apiKey": "{env:KAIROS_OPENAI_API_KEY}",
+        "timeout": false
+      },
+      "models": {
+        "localrouter:my-model": {
+          "name": "Kairos engine (my-model)",
+          "tool_call": true,
+          "limit": { "context": 65536, "output": 16000 }
+        }
+      }
+    }
+  }
+}

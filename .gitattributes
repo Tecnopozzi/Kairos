@@ -1,0 +1,2 @@
+# Shell scripts run with sh/bash on Windows too: with CRLF they fail.
+*.sh text eol=lf

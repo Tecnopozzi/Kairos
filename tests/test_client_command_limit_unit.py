@@ -53,7 +53,15 @@ def test_engine_script_install_fits_and_installs(tmp_path, monkeypatch, name):
     assert done.stdout == script
 
 
-def test_location_probe_returns_facts_through_cut_commands(tmp_path):
+@pytest.fixture
+def no_declared_ceiling(monkeypatch):
+    monkeypatch.setattr(openai_engine.config, 'OPENAI_CLIENT_COMMAND_LIMIT', -1)
+
+
+@pytest.mark.parametrize('uname', ['MINGW64_NT-10.0-26100', 'Linux'])
+def test_location_probe_returns_facts_through_cut_commands(tmp_path, no_declared_ceiling, uname):
+    """Git Bash cuts at 8191 and gets pieces; a Linux client gets the probe uncut, as one command."""
+    windows = uname.startswith('MINGW')
     (tmp_path / 'src').mkdir()
     shared = '    return helper_line_used_in_two_places()\n'
     (tmp_path / 'src' / 'a.py').write_text('def keep():\n' + shared)
@@ -68,18 +76,26 @@ def test_location_probe_returns_facts_through_cut_commands(tmp_path):
     def serve() -> None:
         while (event := bridge.outbox.get()) is not None:
             command = json.loads(event[2])['command']
+            if command == 'uname -s':
+                bridge.inbox.put(uname + '\n')
+                continue
             sent.append(command)
-            done = _sh(command, tmp_path)
+            done = (_sh(command, tmp_path) if windows else subprocess.run(
+                [SH, '-c', command], cwd=tmp_path, capture_output=True, text=True, env=client_env()))
             bridge.inbox.put(done.stdout + done.stderr)
 
     threading.Thread(target=serve, daemon=True).start()
     token = client_tools.BRIDGE.set(bridge)
     guardia_uscita.inizia('Change keep.')
     try:
+        bridge.call('bash', {'command': 'uname -s'}, heartbeat=True)
         result = cl.review_locations({'storia_chiamate': []})
     finally:
         client_tools.BRIDGE.reset(token)
         bridge.outbox.put(None)
-    assert all(len(command) <= cl.CLIENT_COMMAND_LIMIT for command in sent), [len(c) for c in sent]
+    if windows:
+        assert all(len(command) <= cl.CLIENT_COMMAND_LIMIT for command in sent), [len(c) for c in sent]
+    else:
+        assert any(len(command) > _WINDOWS_CUT for command in sent), [len(c) for c in sent]
     assert {'kind': 'removed_line_elsewhere', 'removed_from': 'src/a.py', 'removed_line': 2,
             'path': 'src/b.py', 'line': 2} in result['location_facts'], result

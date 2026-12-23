@@ -729,10 +729,14 @@ def _modelli_noti(servizio: str, prefissi: tuple[str, ...]) -> list[ModelloCatal
 
 
 def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo]:
+    headers = dict(config.client_headers_locale())
+    key = (key or "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     try:
         r = httpx.get(
             base.rstrip("/") + "/v1/models",
-            headers={"Authorization": f"Bearer {key}", **config.client_headers_locale()},
+            headers=headers,
             timeout=8.0,
         )
         r.raise_for_status()

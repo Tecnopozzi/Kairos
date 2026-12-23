@@ -34,6 +34,47 @@ def _percorso(nome: str, default: str) -> Path:
 
 BASE_DIR = Path(__file__).resolve().parent          # kairos/
 PROJECT_DIR = Path(os.environ.get("KAIROS_PROJECT_DIR") or (Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share") / "kairos")) #                         # Kairos/
+
+# ─────────────────────────────────────────────────────────────────
+# Bootstrap .env (precedenza: .env locale di Kairos > .env del workspace)
+# ─────────────────────────────────────────────────────────────────
+
+
+def _valore_env(raw: str) -> str:
+    """Legge un valore dotenv, ignorando i commenti inline non quotati."""
+    value = raw.strip()
+    if value[:1] in {"'", '"'}:
+        quote = value[0]
+        fine = value.find(quote, 1)
+        if fine >= 0:
+            return value[1:fine]
+    value = re.split(r"(?:^|\s+)#", value, maxsplit=1)[0].rstrip()  # anche «CHIAVE=  # solo commento»
+    return value.strip("'").strip('"')
+
+
+def _load_env_file(path: Path, overwrite: bool = False) -> None:
+    """Carica variabili da un file .env nel processo."""
+    if not path.exists() or not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = _valore_env(value)
+        if key and (overwrite or key not in os.environ):
+            os.environ[key] = value
+
+
+def _bootstrap_env() -> None:
+    """Load the .env file of KAIROS_PROJECT_DIR; variables already exported win."""
+    _load_env_file(PROJECT_DIR / ".env")
+
+
+# Before any other setting: the project .env also moves KAIROS_DATA_DIR and KAIROS_DB_PATH.
+_bootstrap_env()
+
 DATA_DIR = _percorso("KAIROS_DATA_DIR", str(PROJECT_DIR / "data"))
 CONFIG_DIR = PROJECT_DIR / "config"
 
@@ -172,44 +213,6 @@ DEDALO_COMPILATORI_IN_CONTAINER = os.environ.get(
     "KAIROS_DEDALO_COMPILATORI_IN_CONTAINER", ""
 ).strip().lower() in {"1", "true", "yes", "on"}
 
-# ─────────────────────────────────────────────────────────────────
-# Bootstrap .env (precedenza: .env locale di Kairos > .env del workspace)
-# ─────────────────────────────────────────────────────────────────
-
-
-def _valore_env(raw: str) -> str:
-    """Legge un valore dotenv, ignorando i commenti inline non quotati."""
-    value = raw.strip()
-    if value[:1] in {"'", '"'}:
-        quote = value[0]
-        fine = value.find(quote, 1)
-        if fine >= 0:
-            return value[1:fine]
-    value = re.split(r"(?:^|\s+)#", value, maxsplit=1)[0].rstrip()  # anche «CHIAVE=  # solo commento»
-    return value.strip("'").strip('"')
-
-
-def _load_env_file(path: Path, overwrite: bool = False) -> None:
-    """Carica variabili da un file .env nel processo."""
-    if not path.exists() or not path.is_file():
-        return
-    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = _valore_env(value)
-        if key and (overwrite or key not in os.environ):
-            os.environ[key] = value
-
-
-def _bootstrap_env() -> None:
-    """Load the .env file of KAIROS_PROJECT_DIR; variables already exported win."""
-    _load_env_file(PROJECT_DIR / ".env")
-
-
-_bootstrap_env()
 # Pausa prima di riprendere i job dopo un turno; secondi, anche fra processi.
 AION_PAUSA_UTENTE_S = max(0.0, float(os.environ.get("KAIROS_AION_PAUSA_UTENTE_S", "10")))
 # Unica radice di lavoro per Dedalo e Demiurgo. Non crea/sposta file storici.
@@ -307,9 +310,10 @@ SCATOLE_RIPIEGO = _percorso(
     "KAIROS_SCATOLE_RIPIEGO", str(TRACCE_ROOT / "scatole_da_importare.jsonl"),
 )
 TRACCIA_GUSCI_GIORNI = int(os.environ.get("KAIROS_TRACCIA_GUSCI_GIORNI", "7"))
-# Production log of model calls, separate from the factory's black boxes. Off by default:
-# it stores prompt text (secrets masked) for REGISTRO_ORE hours.
-REGISTRO = os.environ.get("KAIROS_REGISTRO", "0").strip() == "1"
+# Production log of model calls, separate from the factory's black boxes. On by default
+# (decision 23/12/2026), KAIROS_REGISTRO=0 turns it off: it stores prompt text (secrets
+# masked) for REGISTRO_ORE hours.
+REGISTRO = os.environ.get("KAIROS_REGISTRO", "1").strip() != "0"
 REGISTRO_ROOT = _percorso("KAIROS_REGISTRO_ROOT", str(DATA_DIR / "registro"))
 REGISTRO_ORE = float(os.environ.get("KAIROS_REGISTRO_ORE", "24"))
 # Quanto contesto di un filone entra nel Guscio B, misurato in TOKEN e non in
@@ -378,6 +382,9 @@ MARGINE_CONTESTO_TOKEN = CONTESTO_TOKEN // 16
 KAIROS_MAX_STRUMENTI_DAIMON = _soglia("MAX_STRUMENTI_DAIMON")
 # Tempo concesso al turno dal chiamante; 0 conserva i limiti storici dei cicli.
 TEMPO_TURNO_S = max(0.0, float(os.environ.get("KAIROS_TEMPO_TURNO_S", "0")))
+# Safety net for the free policy only: with neither a client step budget nor a deadline, a judge
+# that keeps answering NOT DONE (or nothing readable) would restart the worker forever.
+DEDALO_RESTART_CAP = max(1, int(os.environ.get("KAIROS_DEDALO_RESTART_CAP", "10")))
 # 10/12 (C18): fresh Dedalo works like the bare agent, until its context is full. 20 calls (30 with
 # the extension) restarted a Dedalo still making progress (race replays r000052-58: 37 call-cap stops
 # in 7 tasks). What is left only stops a loop that fills nothing (e.g. distinct calls with empty output).
@@ -796,6 +803,9 @@ OPENAI_MAX_BODY_BYTES = int(os.environ.get("KAIROS_OPENAI_MAX_BODY_BYTES", str(8
 OPENAI_CACHE_MAX_BYTES = int(os.environ.get("KAIROS_OPENAI_CACHE_MAX_BYTES", str(64 * 1024 * 1024)))
 # The client's request cap, supplied by its launcher; zero means unknown.
 OPENAI_CLIENT_STEP_LIMIT = int(os.environ.get("KAIROS_OPENAI_CLIENT_STEP_LIMIT", "0"))
+# The client's command-length ceiling, as an explicit override (0: no ceiling). Unset (-1): the
+# engine applies 7000 once the client's own output shows Windows (Git Bash cuts at 8191 chars).
+OPENAI_CLIENT_COMMAND_LIMIT = int(os.environ.get("KAIROS_OPENAI_CLIENT_COMMAND_LIMIT", "-1"))
 # Engine answers to a worker's client call (refusals, invalid arguments) in a row without a client
 # round trip; the next one stops the worker's run. un caso di calcolo (13/12): 149 refused submits, one step.
 CLIENT_INTERNAL_ANSWERS_MAX = int(os.environ.get("KAIROS_CLIENT_INTERNAL_ANSWERS_MAX", "3"))

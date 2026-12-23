@@ -17,10 +17,71 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError, validators
 
 from kairos import config
 from kairos.core import annullo
+
+
+def _additional_properties(validator: Any, value: Any, instance: Any, schema: dict[str, Any]) -> Any:
+    # Properties a skipped patternProperties would cover are not "additional": accept them.
+    if "patternProperties" not in schema:
+        yield from Draft202012Validator.VALIDATORS["additionalProperties"](validator, value, instance, schema)
+
+
+_ESCAPE_OR_CLASS = re.compile(r"\\.|\[(?:\\.|[^\]])*\]")
+_KEY_MAX = 128
+
+
+def _bounded_regex(pattern: str) -> bool:
+    """Whether a client regex is cheap to run on a property name.
+
+    Backtracking blows up only through a repeated group (nested quantifiers, repeated alternation)
+    or a backreference. Without them it is polynomial in the name length, with the number of
+    quantifiers as exponent: few quantifiers on a name of at most _KEY_MAX characters stay cheap.
+    """
+    if re.search(r"\\[1-9]|\(\?P=", pattern):
+        return False
+    flat = _ESCAPE_OR_CLASS.sub("a", pattern)
+    if re.search(r"\)\s*[*+{]", flat) or len(re.findall(r"(?<!\()[*+?]|\{\d*,", flat)) > 3:
+        return False
+    try:
+        re.compile(pattern)
+    except re.error:
+        return False
+    return True
+
+
+def _pattern_properties(validator: Any, patterns: dict[str, Any], instance: Any, schema: dict[str, Any]) -> Any:
+    if not validator.is_type(instance, "object"):
+        return
+    extra = schema.get("additionalProperties", True)
+    known = schema.get("properties") or {}
+    bounded = all(_bounded_regex(p) for p in patterns)
+    for key, value in instance.items():
+        if bounded and len(key) <= _KEY_MAX:
+            matched = [p for p in patterns if re.search(p, key)]
+            for p in matched:
+                yield from validator.descend(value, patterns[p], path=key, schema_path=p)
+            if matched or key in known or extra is True:
+                continue
+            if isinstance(extra, dict):
+                yield from validator.descend(value, extra, path=key)
+                continue
+        elif key in known or extra is True:
+            continue
+        # shortcut: the name cannot be matched safely (or additionalProperties is false): a key outside
+        # `properties` must fit some schema that could take it. Upgrade with a time-limited matcher.
+        candidates = [*patterns.values(), *([] if extra is False else [extra])]
+        if not any(validator.evolve(schema=s).is_valid(value) for s in candidates):
+            yield ValidationError(f"{value!r} for {key!r} is not valid under any patternProperties schema")
+
+
+# Client regexes never run in the engine: Python's re has no time limit (ReDoS). The schema still
+# reaches the model and the client untouched, and the client enforces its own patterns.
+ClientValidator = validators.extend(Draft202012Validator, {
+    "pattern": lambda *_: (), "patternProperties": _pattern_properties,
+    "additionalProperties": _additional_properties})
 
 _TYPES = {"string": str, "integer": int, "number": float, "boolean": bool, "array": list, "object": dict}
 _WAIT_SECONDS = 0.2
@@ -33,6 +94,18 @@ def posix_shell_tool(definition: dict[str, Any] | None) -> bool:
     neither PowerShell nor cmd.exe still receives POSIX probes; upgrade if one appears.
     """
     return definition is not None and not re.search(r"powershell|cmd\.exe", json.dumps(definition), re.IGNORECASE)
+
+
+# Output only a Windows client prints: Git Bash/MSYS `uname`, pytest's platform line, a drive path
+# (doubled backslashes too, as a JSON-escaped transcript carries them), cmd's unknown command.
+_WINDOWS_OUTPUT = re.compile(
+    r"MINGW(?:32|64)_NT|MSYS_NT|CYGWIN_NT|\bplatform win32\b|\b[A-Za-z]:\\{1,2}[\w .-]+\\"
+    r"|is not recognized as an internal or external command")
+
+
+def windows_output(text: str) -> bool:
+    """Whether a client's output shows it runs on Windows."""
+    return bool(_WINDOWS_OUTPUT.search(text))
 
 
 class BridgeClosed(Exception):
@@ -54,6 +127,7 @@ class ClientBridge:
     remaining_steps: int | None = field(default=None, init=False)
     last_arguments: dict[str, dict[str, Any]] = field(default_factory=dict, init=False)
     internal_answers: int = field(default=0, init=False)
+    windows_client: bool = field(default=False, init=False)  # set once its output shows Windows
     outbox: queue.Queue = field(default_factory=queue.Queue)
     inbox: queue.Queue = field(default_factory=queue.Queue)
 
@@ -73,7 +147,7 @@ class ClientBridge:
         if len(candidates) == 1:
             definition, parameter = candidates[0]
             arguments = {parameter: 'echo'}
-            if Draft202012Validator(definition.get('parameters') or {}).is_valid(arguments):
+            if ClientValidator(definition.get('parameters') or {}).is_valid(arguments):
                 self.call(definition['name'], arguments, heartbeat=True)
 
     def call(self, name: str, arguments: dict[str, Any], *, heartbeat: bool = False, observation: bool = False,
@@ -91,7 +165,7 @@ class ClientBridge:
         if definition is None:
             return self._internal(probe, f"ERROR: invalid arguments for {name}: unknown client tool")
         schema = definition.get('parameters') or {'type': 'object', 'properties': {}}
-        errors = list(Draft202012Validator(schema).iter_errors(arguments))
+        errors = list(ClientValidator(schema).iter_errors(arguments))
         if errors:
             return self._internal(probe, f"ERROR: invalid arguments for {name}: {errors[0].message}")
         # A string schema alone accepts empty commands, which terminal clients cannot execute.
@@ -169,6 +243,7 @@ class ClientBridge:
                 if isinstance(result, BaseException):
                     raise result
                 self.internal_answers = 0
+                self.windows_client = self.windows_client or windows_output(str(result))
                 if measuring:
                     result, fingerprint = _read_diff_stat(str(result))
                     self.completion_state['diff_probe_fingerprint'] = fingerprint
@@ -336,7 +411,7 @@ def _function(bridge: ClientBridge, definition: dict[str, Any], executable: bool
     schema = definition.get("parameters") or {"type": "object", "properties": {}}
     properties = schema.get("properties") or {}
     required = set(schema.get("required") or ())
-    validator = Draft202012Validator(schema)
+    validator = ClientValidator(schema)
     name = definition["name"]
 
     def client_tool(**kwargs: Any) -> str:

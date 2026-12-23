@@ -7,6 +7,7 @@ from contextvars import Context
 import hashlib
 import hmac
 import json
+import logging
 import threading
 import time
 import uuid
@@ -28,6 +29,7 @@ from kairos.core.schemas import UserContext
 from kairos.extensions.daimones.core.hodegos import hodegos_catene
 from kairos.extensions.observability import inferenze, traccia_gusci
 
+logger = logging.getLogger("kairos.openai_api")
 KEEPALIVE_SECONDS = 10.0
 _POLL_SECONDS = 0.05
 PAUSE_TTL_SECONDS = 15 * 60
@@ -53,6 +55,12 @@ def _error(message: str, code: str, status: int, *, story: list | None = None) -
     if story is not None:
         body["kairos"] = {"story": story, "partial": not bool(story)}
     return JSONResponse(body, status_code=status)
+
+
+def _engine_error(exc: EngineFailure) -> JSONResponse:
+    # Trace events can carry raw backend errors and internal names: the client gets only their shape.
+    story = [{k: e[k] for k in ('tipo', 'fase', 'finish_reason') if k in e} for e in exc.story]
+    return _error(str(exc), 'engine_failure', 500, story=story)
 
 
 def _history(messages: list[dict[str, Any]]) -> str:
@@ -96,9 +104,32 @@ class Turn:
         annullo.ferma(self.scope)
 
 
+def _from_upstream(exc: BaseException) -> bool:
+    import anthropic
+    import httpx
+    import openai
+    from agno.exceptions import ModelProviderError
+    from kairos.core.router_engine import TurnoInterrotto
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, (llm.ProviderError, ModelProviderError, httpx.HTTPError, openai.APIError, anthropic.APIError)):
+            return True
+        # TurnoInterrotto carries the executor's exception; a re-raise keeps the original in the chain.
+        exc = exc.causa if isinstance(exc, TurnoInterrotto) else (exc.__cause__ or exc.__context__)
+    return False
+
+
 class EngineFailure(Exception):
-    def __init__(self, message: str, story: list[dict[str, Any]]) -> None:
-        super().__init__(message)
+    def __init__(self, error: str | BaseException, story: list[dict[str, Any]]) -> None:
+        if isinstance(error, BaseException):
+            if _from_upstream(error):
+                # Backend text can carry hosts, paths and keys: it stays in the log.
+                logger.error('Upstream model error: %s', error)
+                error = 'Upstream model error'
+            else:
+                error = str(error) or type(error).__name__
+        super().__init__(error)
         self.story = story
 
 
@@ -170,7 +201,7 @@ def _run_turn(turn: Turn, conversation: Conversation) -> tuple[Any, dict[str, An
     except Exception as exc:
         if turn.cancelled.is_set() or isinstance(exc, annullo.TurnoAnnullato):
             raise annullo.TurnoAnnullato() from exc
-        raise EngineFailure(str(exc) or type(exc).__name__, story) from exc
+        raise EngineFailure(exc, story) from exc
     finally:
         gusci.CTX_TURNO.reset(context_token)
         hodegos_catene.REQUEST_MODEL.reset(selected)
@@ -242,7 +273,7 @@ def _run_tool_turn(turn: Turn, conversation: Conversation) -> tuple[Any, dict]:
     except Exception as exc:
         if isinstance(exc, annullo.TurnoAnnullato) or turn.cancelled.is_set():
             raise annullo.TurnoAnnullato() from exc
-        raise EngineFailure(str(exc) or type(exc).__name__, turn.story) from exc
+        raise EngineFailure(exc, turn.story) from exc
     finally:
         traccia_gusci.fine_turno()
         gusci.MAX_TOKENS_FASE.reset(limit_token)
@@ -421,15 +452,19 @@ def create_app() -> FastAPI:
             raw += chunk
             if len(raw) > limit:
                 return _error('Request body too large', 'request_too_large', 413)
+        # Deep nesting exhausts the parser's or the validators' recursion: a client error, not a 500.
         try:
             body = json.loads(raw)
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             return _error('Invalid JSON', 'invalid_request', 400)
         try:
             canonical(body)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return _error('Invalid JSON values', 'invalid_request', 400)
-        invalid = _validate(body)
+        try:
+            invalid = _validate(body)
+        except RecursionError:
+            return _error('Request nested too deeply', 'invalid_request', 400)
         if invalid:
             return _error(invalid, 'unsupported_request', 400)
         model = body['model']
@@ -637,7 +672,7 @@ def create_app() -> FastAPI:
                 except ProtocolFailure as exc:
                     return _error(str(exc), exc.code, exc.status)
                 except EngineFailure as exc:
-                    return _error(str(exc), 'engine_failure', 500, story=exc.story)
+                    return _engine_error(exc)
 
             try:
                 deadline = time.monotonic() + KEEPALIVE_SECONDS
@@ -705,7 +740,7 @@ def create_app() -> FastAPI:
             except ProtocolFailure as exc:
                 yield 'data: ' + _error(str(exc), exc.code, exc.status).body.decode() + '\n\n'
             except EngineFailure as exc:
-                yield 'data: ' + _error(str(exc), 'engine_failure', 500, story=exc.story).body.decode() + '\n\n'
+                yield 'data: ' + _engine_error(exc).body.decode() + '\n\n'
             except annullo.TurnoAnnullato:
                 return
             finally:

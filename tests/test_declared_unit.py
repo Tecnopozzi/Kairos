@@ -11,6 +11,8 @@ import pytest
 from kairos.core import client_tools, guardia_uscita
 from kairos.extensions.daimones.core.ciclope import ciclope_guard as cg
 
+from client_shell import SH, client_env
+
 _SCRIPT_REQUEST = '''Here is a minimal reproducer (save it as `demo.py`):
 
 ```python
@@ -73,13 +75,13 @@ def test_new_source_file_or_edited_definition_delivers_a_name(tmp_path):
 
 
 @needs_git
-@pytest.mark.skipif(shutil.which('sh') is None, reason='the probe command line is POSIX sh')
+@pytest.mark.skipif(SH is None, reason='the probe command line is POSIX sh')
 def test_reading_the_original_source_does_not_count_as_delivered(tmp_path, monkeypatch):
     repo = _repo(tmp_path)
     (repo / 'repro.py').write_text('from pkg.client import connect\nconnect("h", 1, timeout=2)\n')
     request = '## Interface\n\nType: Function\nName: connect\nInput: host, port, timeout=None\n'
     monkeypatch.setattr(client_tools, 'cached_diff_probe', lambda command: subprocess.run(
-        ['sh', '-c', command], cwd=repo, capture_output=True, text=True).stdout)
+        [SH, '-c', command], cwd=repo, capture_output=True, text=True, env=client_env()).stdout)
     token = guardia_uscita._correnti.set(guardia_uscita._Fatti(materiale_utente=request))
     try:
         state = {'ciclope_outputs_text': 'def connect(host, port):\n    return (host, port)\n',

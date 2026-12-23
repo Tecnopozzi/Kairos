@@ -1,0 +1,21 @@
+# Continue in front of the Kairos engine.
+# Copy to ~/.continue/config.yaml (Windows: %USERPROFILE%\.continue\config.yaml)
+# and replace my-model with an id from the engine's /v1/models.
+# Put the key in ~/.continue/.env as: KAIROS_OPENAI_API_KEY=your-engine-key
+name: Kairos engine
+version: 0.0.1
+schema: v1
+models:
+  - name: Kairos engine (my-model)
+    provider: openai
+    model: localrouter:my-model
+    apiBase: http://127.0.0.1:9201/v1
+    apiKey: ${{ secrets.KAIROS_OPENAI_API_KEY }}
+    roles:
+      - chat
+      - edit
+      - apply
+    # Agent mode needs tool calls; the engine supports them, Continue cannot
+    # detect that from an unknown model id.
+    capabilities:
+      - tool_use

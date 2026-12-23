@@ -1,6 +1,6 @@
 [project]
 name = "kairos-engine"
-version = "0.1.1"
+version = "0.1.2"
 description = "OpenAI-compatible engine that sits in front of a local or cloud model and helps coding clients"
 readme = "README.md"
 requires-python = ">=3.12"

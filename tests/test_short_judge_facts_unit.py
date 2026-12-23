@@ -15,7 +15,9 @@ from kairos.core import verifica_completamento as vc
 from kairos.extensions.daimones.core.ciclope import completion_locations as cl
 from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
 
-needs_git = pytest.mark.skipif(shutil.which('git') is None or shutil.which('sh') is None,
+from client_shell import SH, client_env
+
+needs_git = pytest.mark.skipif(shutil.which('git') is None or SH is None,
                                reason='the scan and the probes need git and POSIX sh')
 
 _SHARED = ('import os\n'
@@ -106,8 +108,8 @@ class _Client:
             command = json.loads(event[2])['command']
             self.calls.append(command)
             env = {**os.environ, 'PATH': self.path} if self.path is not None else None
-            done = subprocess.run([shutil.which('sh'), '-c', command], cwd=self.cwd, capture_output=True,
-                                  text=True, env=env)
+            done = subprocess.run([SH, '-c', command], cwd=self.cwd, capture_output=True,
+                                  text=True, env=client_env(env))
             self.bridge.inbox.put(done.stdout + done.stderr)
 
 
@@ -148,8 +150,9 @@ def test_judge_evidence_without_git_shows_written_files_and_their_results(tmp_pa
     script.write_text('print("frames 53 62")\n')
     sh_dir = tmp_path / 'bin'
     sh_dir.mkdir()
+    search = (client_env() or os.environ)['PATH']  # Git for Windows keeps them beside its sh
     for tool in ('head', 'grep', 'wc', 'cat'):
-        shutil.copy(shutil.which(tool), sh_dir)  # a copy, not a symlink: no privilege needed on Windows
+        shutil.copy(shutil.which(tool, path=search), sh_dir)  # a copy, not a symlink: no privilege needed on Windows
     client = bridge(tmp_path, path=str(sh_dir))
     diff, fact = vc.delivery_diff()
     assert diff == '' and 'git is not installed' in fact

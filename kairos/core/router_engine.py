@@ -9,6 +9,7 @@ import dataclasses
 import contextvars
 import json
 import re
+import shlex
 import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
@@ -2458,9 +2459,10 @@ _BLOCCO_DEDALO = re.compile(
 
 def _c_per_d(prompt_c: str, *, separatore: str) -> str:
     """Materiale C visto da D: risultati senza ristampa del codice su file."""
-    del separatore  # firma stabile per i call site; lo split spezzava le fence
     if not prompt_c:
         return ""
+    # The judge's order to the worker never reaches D: cut it up to the next daimon's shell.
+    prompt_c = re.sub(_COMPITO_GIUDICE + r"(?s:.*?)(?=" + re.escape(separatore) + r"\[|\Z)", "", prompt_c)
     if "```" not in prompt_c and "[dedalo]" not in prompt_c:
         return prompt_c
 
@@ -2633,7 +2635,7 @@ def _lingua_richiesta(richiesta: str) -> str:
     if richiesta.startswith("<client_instructions>") and "</client_instructions>" in richiesta:
         richiesta = richiesta.split("</client_instructions>", 1)[1]
     esplicite = re.findall(
-        r"\b(?:answer|respond|reply|write|record_answer|scrivi)\s+(?:\w+\s+){0,4}?(?:in\s+)(english|italian|inglese|italiano)\b",
+        r"\b(?:answer|respond|reply|write|record_answer|scrivi(?:mi)?|scrivete|scriva|rispondi(?:mi)?|rispondete|risponda)\s+(?:\w+\s+){0,4}?(?:in\s+)(english|italian|inglese|italiano)\b",
         _NON_PROSA.sub(" ", richiesta), re.IGNORECASE,
     )
     if esplicite:
@@ -2675,6 +2677,19 @@ def _traduci_risposta(risposta: str, lingua: str) -> str:
     if testo and _lingua_chiara(testo) in ("", lingua):
         return testo
     return risposta
+
+
+# Past the corrective-cycle cap the stored verdict keeps the judge's task for the next worker round.
+_COMPITO_NEL_VERDETTO = "Next step for the worker: "
+
+
+# The judge's order to the worker: the raw verdict field, or the line the stored verdict carries.
+_COMPITO_GIUDICE = r"(?m)^(?:DEDALO_TASK:|" + re.escape(_COMPITO_NEL_VERDETTO) + ")"
+
+
+def _senza_compito(reason: str) -> str:
+    """The verdict without the judge's order to the worker: that order never reaches D or the user."""
+    return re.split(_COMPITO_GIUDICE, reason)[0].strip()
 
 
 def _ricorda_verdetto(esito: str, motivo: str) -> None:
@@ -2772,11 +2787,157 @@ def _reproduction_gap(turn: dict, history: list[dict]) -> str:
             + repr(failing) + '; not rerun with the same source: ' + repr(missing) + '.'))
 
 
-def _completion_gap(request: str, reply: str, *, judge_decides: bool = False) -> str:
+_REQUEST_COMMAND_UNRUN = (
+    'the request shows commands meant to be run, and the record shows they were never run '
+    'as written:\n{rows}\nRun each of these commands now exactly as written against this machine; if its '
+    'host name does not resolve here, put localhost (this machine) in its place and change nothing else. '
+    'Show its output, then fix what it reveals and run it again. A stop inside a part the client said they '
+    'will handle is theirs; any earlier stop belongs to this delivery. The client runs these commands after '
+    'you finish: whatever you start so that they work (a service, a daemon, a listener) stays running when '
+    'you deliver; only access you created just for your own run (test keys, test accounts) is removed.')
+_REQUEST_COMMAND_ORDER = 'DONE rejected: ' + _REQUEST_COMMAND_UNRUN
+# The same order appended to a NOT DONE correction, so the command is tried while budget remains.
+_REQUEST_COMMAND_WITH_NOT_DONE = 'Also, ' + _REQUEST_COMMAND_UNRUN
+
+
+_REQUEST_COMMAND_FINAL_RUN = (
+    'DONE rejected once: the client runs these commands from the request after you deliver:\n{rows}\n'
+    'Run each now against this machine exactly as you will leave it: start nothing just for this run and '
+    'remove nothing after it (if a host name does not resolve here, put localhost in its place and change '
+    'nothing else). Whatever they need (a service, a daemon, a listener) must already be installed and running '
+    'as part of the delivery. Show the output; if a step fails, fix the delivered system and run it again. '
+    'A stop inside a part the client said they will handle is theirs.')
+
+
+_REQUEST_COMMAND_STANDS = (
+    'DONE rejected: the record since the order shows no run, as written, of these commands from the request, '
+    'and no budget is left for another round:\n{rows}')
+
+
+# Where a host name points from the client: this machine, nowhere (unresolved) or another machine.
+_HOSTS_PROBE = (
+    '_k_l=" 127.0.0.1 ::1 $(hostname -I 2>/dev/null) '
+    "$(ip -o addr 2>/dev/null | awk '{sub(/\\/.*/, \"\", $4); print $4}' | tr '\\n' ' ') \"; "
+    '_k_n=" localhost $(hostname 2>/dev/null) $(hostname -f 2>/dev/null) "; '
+    '_k_p() { case "$_k_n" in *" $1 "*) echo "[kairos] host $1 local"; return;; esac; '
+    'command -v getent >/dev/null 2>&1 || return; '
+    "_k_r=$(getent ahosts \"$1\" 2>/dev/null | awk '{print $1}' | sort -u); "
+    'if [ -z "$_k_r" ]; then echo "[kairos] host $1 unresolved"; return; fi; _k_x=local; '
+    'for _k_a in $_k_r; do case "$_k_a" in 127.*|::1) ;; *) case "$_k_l" in *" $_k_a "*) ;; '
+    '*) _k_x=remote;; esac;; esac; done; echo "[kairos] host $1 $_k_x"; }; ')
+
+
+def _host_places(hosts: set[str], state: dict) -> dict[str, str]:
+    """local, unresolved or remote for each host as the client resolves it; missing = unmeasured."""
+    places = state.setdefault('request_command_hosts', {})
+    places.update({host: 'local' for host in hosts if host in {'localhost', '::1'} or host.startswith('127.')})
+    if ask := sorted(hosts - places.keys()):
+        output = _client_probe(_HOSTS_PROBE + ''.join(f'_k_p {shlex.quote(host)}; ' for host in ask)) or ''
+        places.update((host, place) for host, place in
+                      re.findall(r'(?m)^\[kairos\] host (\S+) (local|unresolved|remote)\s*$', output) if host in ask)
+    return places
+
+
+# Options that make curl or wget send data or a method other than a plain read.
+_SENDS_DATA = re.compile(r'--(?:data\S*|form\S*|upload-file|request|json|post-data|post-file|method|body-data|body-file)'
+                         r'(?:=.*)?|-[A-Za-z]*[dFTX]\S*')
+
+
+def _reads_only(written: str) -> bool:
+    """The command only reads from its address: an address shown alone, git clone/ls-remote/fetch, a plain curl/wget."""
+    argv = shlex.split(written)
+    name = argv[0].rsplit('/', 1)[-1] if argv else ''
+    if len(argv) == 1:
+        return True
+    if name == 'git':
+        return next((arg for arg in argv[1:] if not arg.startswith('-')), '') in {'clone', 'ls-remote', 'fetch'}
+    return name in {'curl', 'wget'} and not any(_SENDS_DATA.fullmatch(arg) for arg in argv[1:])
+
+
+def _runnable_here(rows: list[tuple[str, str, list[str]]], state: dict) -> list[tuple[str, str, list[str]]]:
+    """Commands whose every host is this machine, or resolves nowhere here and the command only reads.
+
+    A host that resolves to another machine, or that could not be measured, is never ordered:
+    running the command would act on a machine that is not this delivery. With a host that resolves
+    nowhere, localhost stands in and the run is only a stand-in: a command that writes, pushes,
+    deletes or runs something remotely is not ordered, since its real target is unknown.
+    """
+    from kairos.extensions.daimones.core.demiurgo.demiurgo_giudice import address_host
+
+    if not rows:
+        return []
+    places = _host_places({address_host(a) for _, _, addresses in rows for a in addresses}, state)
+    return [row for row in rows
+            if all(places.get(address_host(a)) == 'local' for a in row[2])
+            or (all(places.get(address_host(a)) in {'local', 'unresolved'} for a in row[2]) and _reads_only(row[1]))]
+
+
+def _request_command_gap(request: str, history: list[dict], room: bool = True, not_done: bool = False) -> str:
+    """Once per task: the request's own commands never run as written send the worker back to run them.
+
+    The judge received this as a fact and still answered DONE (5/5 runs): the code enforces it once.
+    ``room``: the budget left pays for one more worker round. ``not_done``: the judgement is already
+    NOT DONE for other gaps; only a command never run as written is ordered, appended to that correction
+    (given only at a later DONE, the order found no round left in 2/2 runs).
+    """
+    from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
+
+    bridge = client_tools.active()
+    # Only tools run through the bridge leave a record to compare with; its state lasts the whole task.
+    if bridge is None:
+        return ''
+    state = bridge.completion_state
+    room = room and not (bridge.remaining_steps is not None and bridge.remaining_steps <= 0)
+    if state.get('request_command_order_given'):
+        if not_done:
+            return ''
+        # Open with no round left to close it: the rejection stands. With budget the judge decides.
+        if not room and _request_command_order_open(request):
+            return _REQUEST_COMMAND_STANDS.format(rows='\n'.join(
+                f'- `{command}`' for command in state['request_command_ordered'][0]))
+        return ''
+    # The send-back is one more worker round: none when the budget left cannot pay for it.
+    if not room:
+        return ''
+    rows = _runnable_here(judge.request_commands(request, history), state)
+    if rows:
+        state['request_command_order_given'] = True
+        state['request_command_ordered'] = ([written for _, written, _ in rows], len(history))
+        # The facts cut a long command; the order asks for it exactly as written, so it shows it whole.
+        return (_REQUEST_COMMAND_WITH_NOT_DONE if not_done else _REQUEST_COMMAND_ORDER).format(rows='\n'.join(
+            row if len(written) <= judge._COMMAND_CHARS else f'{row}\nThe whole command: `{written}`'
+            for row, written, _ in rows))
+    if not_done:
+        return ''
+    # Already run as written, often against a server started only for that check and then removed (2/5 runs):
+    # once, run them again on the system exactly as it will be delivered.
+    shown = [written for _, written, _ in _runnable_here(judge.request_commands(request, []), state)]
+    if not shown:
+        return ''
+    state['request_command_order_given'] = True
+    state['request_command_ordered'] = (shown, len(history))
+    return _REQUEST_COMMAND_FINAL_RUN.format(rows='\n'.join(f'- `{command}`' for command in shown))
+
+
+def _request_command_order_open(request: str) -> bool:
+    """The send-back order was given and the record since then lacks a run, as written, of a command it named."""
+    from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
+
+    bridge = client_tools.active()
+    ordered = bridge.completion_state.get('request_command_ordered') if bridge is not None else None
+    if not ordered:
+        return False
+    commands, start = ordered
+    since = guardia_uscita.stato_estensioni().get('completion_history', [])[start:]
+    return bool(set(commands) & {written for _, written, _ in judge.request_commands(request, since)})
+
+
+def _completion_gap(request: str, reply: str, *, judge_decides: bool = False, room: bool = True) -> str:
     """Reject completion from recorded red evidence, uncovered asks or an empty diff.
 
     ``judge_decides`` lets the judge adjudicate the latest red status alone. Measured
-    regressions and weakened scope remain objections regardless of repeated notifications.
+    regressions and a red run later narrowed by a filtered or smaller green run remain
+    objections regardless of repeated notifications. ``room``: another worker round fits the budget.
     """
     from kairos.core.verifica_completamento import (
         citation_gap, completion_failure, completion_notice, regression_fact, test_edit_gap,
@@ -2784,13 +2945,14 @@ def _completion_gap(request: str, reply: str, *, judge_decides: bool = False) ->
 
     turn = guardia_uscita.stato_estensioni()
     history = turn.get('completion_history', [])
-    failure = ((regression_fact(history) or weakened_evidence(history)) if judge_decides
+    failure = ((regression_fact(history) or weakened_evidence(history, narrowed_only=True)) if judge_decides
                else completion_failure(history, reply))
     if failure:
         return (completion_notice(history, reply, stato_riproduzione(), failure=failure)
                 or open_completion_objection(failure))
     gap = (test_edit_gap(turn.get('completion_test_diff', ''), history)
            or _reproduction_gap(turn, history)
+           or _request_command_gap(request, history, room)
            or citation_gap(request, reply, history, turn.get('delivery_diff', '')))
     if gap:
         return gap
@@ -4090,6 +4252,12 @@ def esegui_turno(
 
             if not decision_format:
                 return reply
+            # A valid Dedalo prompt is a planner answer: the reader after this call hands it to Dedalo.
+            # Checked as prepara_prompt_dedalo checks it: a cut or malformed prompt keeps the format retry.
+            if (decision_format == _DECISION_FORMAT_REMINDER and _dedalo_scrive_prompt_acceso()
+                    and (letto_prompt := _leggi_risposta_prompt_dedalo(reply, "dedalo").prompt)
+                    and not _prompt_dedalo_invalido(letto_prompt, richiesta)):
+                return reply
             if short_decision and valid(reply):
                 return reply
             reply = _etichetta_esito(reply)
@@ -4284,7 +4452,7 @@ def esegui_turno(
                 guardia_uscita.registra_daimon("demiurgo", risposta)
                 _annota_storia_dedalo("Demiurgo verdict on Dedalo's work", risposta or "")
                 esito, motivo = _esito_verifica_demiurgo(risposta)
-                if esito == 'FATTO' and (gap := _completion_gap(richiesta, risposta)):
+                if esito == 'FATTO' and (gap := _completion_gap(richiesta, risposta, room=worker_round_affordable())):
                     if _solo_citazioni_mancanti(richiesta, risposta, gap):
                         guardia_uscita.scatto("router.citazioni_chieste_al_giudice")
                         ripetuta = demiurgo(materiale_v + "\n\n" + _RICHIAMO_CITAZIONI.format(gap=gap),
@@ -4292,7 +4460,8 @@ def esegui_turno(
                         esito_r, motivo_r = _esito_verifica_demiurgo(ripetuta)
                         if _PRIMA_RIGA_ESITO.search(ripetuta or ""):
                             risposta, esito, motivo = ripetuta, esito_r, motivo_r
-                            gap = _completion_gap(richiesta, risposta) if esito == 'FATTO' else ''
+                            gap = (_completion_gap(richiesta, risposta, room=worker_round_affordable())
+                                   if esito == 'FATTO' else '')
                     if gap:
                         guardia_uscita.scatto("router.fatto_del_giudice_rifiutato", gap[:300])
                         esito, motivo = 'NON FATTO', gap
@@ -4977,6 +5146,10 @@ def esegui_turno(
             else:
                 coda.append((destinatario, ("Kairos", istruzione)))
 
+    # D3: the verdict a clean Dedalo signal superseded. Any verdict recorded later is a new tuple,
+    # so it never matches and the honest delivery gate applies again.
+    rifiuto_superato: tuple[str, str] | None = None
+
     def esegui_d(
         system: str,
         istruzione: str,
@@ -4989,10 +5162,14 @@ def esegui_turno(
         run_hooks("before_delivery", None, gusci.CTX_TURNO.get())
 
         reason = dedalo_esecuzioni.verdetto_non_fatto()
-        if not prima_di_c and reason is not None:
+        superato = rifiuto_superato is not None and rifiuto_superato is dedalo_esecuzioni.verdetto_corrente()
+        if not prima_di_c and reason is not None and not superato:
             guardia_uscita.scatto("router.delivery_rejected", reason)
             stopped = tempo_dedalo.motivo_stop()
+            # The judge's order to the worker stays in the stored verdict, not in the user's answer.
+            reason = _senza_compito(reason)
             return ("OUTCOME: NOT DONE\nREASON: " + (reason or "The final check rejected the work.")
+                    + "\nThe work could not be confirmed complete."
                     + ("\nSTOP: " + stopped if stopped else ""))
 
         lingua_d = _lingua_richiesta(richiesta) or "English"
@@ -5199,6 +5376,7 @@ def esegui_turno(
     bridge = client_tools.active()
     saved_review = bridge.completion_state.get('delivery_review_cache') if bridge is not None else None
     client_review_cache = saved_review[0] if saved_review else None
+    judge_calls = 0
     client_review_request = saved_review[1] if saved_review else None
     client_review_diff = saved_review[2] if saved_review else None
 
@@ -5207,16 +5385,21 @@ def esegui_turno(
     ) -> tuple[str, _VerdettoDedalo]:
         """Un solo protocollo di verifica, anche per la pausa di completamento libera."""
         nonlocal client_review_cache, client_review_request, client_review_diff
+        nonlocal judge_calls
+        judge_calls += 1
         bridge = client_tools.active()
         client_steps = (bridge.completed_calls - bridge.completion_state.get('completion_probe_calls', 0)
                         if bridge is not None else None)
-        reproduction_gap = ''
+        reproduction_gap = reproduction_fact = ''
         if ((client_tools.active() is not None or not client_tools.protected())
                 and review_reason not in _JUDGE_DECIDES):
             from kairos.core.verifica_completamento import richiamo_riproduzione, stato_riproduzione
 
             # Missing evidence goes to the judge too; it can still invalidate a proposed DONE.
             reproduction_gap = richiamo_riproduzione(stato_riproduzione())
+            # Only the overturn is once: the judge reads the gap while it holds, so unchanged evidence
+            # makes an identical request and reuses the verdict.
+            reproduction_fact = reproduction_gap or richiamo_riproduzione(stato_riproduzione(), once=False)
         short_judge = client_tools.active() is not None
         if short_judge:
             from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
@@ -5236,11 +5419,11 @@ def esegui_turno(
             _completion_facts()  # Refresh the existing test-diff observations, without copying output.
             facts = judge.recorded_facts(history, diff, turn_facts.get('completion_test_diff', ''))
             judge_diff, measured = judge.judge_evidence(richiesta, diff, no_repository, history,
-                                                        bool(reproduction_gap))
+                                                        bool(reproduction_fact))
             if measured:
                 facts += '\n' + measured
-            if reproduction_gap:
-                facts += '\nReproduction evidence gap: ' + reproduction_gap
+            if reproduction_fact:
+                facts += '\nReproduction evidence gap: ' + reproduction_fact
             judge.save_log(prompt_c or '', history)
             claims = re.findall(r'(?ms)^\[dedalo\] ?(.*?)(?=\n\[(?:engine|demiurgo|dedalo)\]|\n<<<GUSCIO>>>|\Z)', prompt_c or '')
             shells = judge.request_shells(richiesta, judge_diff, facts, claims[-1] if claims else '')
@@ -5273,8 +5456,8 @@ def esegui_turno(
         else:
             prompt = daimon_disponibili["demiurgo"]
             segnale += _requirement_review(richiesta) + _completion_facts()
-            if reproduction_gap:
-                segnale += '\nReproduction evidence gap: ' + reproduction_gap
+            if reproduction_fact:
+                segnale += '\nReproduction evidence gap: ' + reproduction_fact
             parti = (segnale, _ISTRUZIONE_VERIFICA_DEDALO) if completamento else (
                 _ISTRUZIONE_VERIFICA_DEDALO, segnale,
             )
@@ -5290,6 +5473,7 @@ def esegui_turno(
                                       verdetto.compito if verdict == 'FATTO' else (
                                           verdetto.compito if verdetto.compito not in ('', 'none') else
                                           'Recheck the requested cases against the current diff; completion confidence is insufficient.'))
+        overturned = False
         if verdetto.esito not in _ESITI_VERDETTO and client_tools.active() is not None:
             gap = _MOTIVO_VERDETTO_MANCANTE
             if verdetto.compito:
@@ -5297,13 +5481,16 @@ def esegui_turno(
             verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, gap, verdetto.compito or (
                 gap + ' Continue the existing work and report concrete verification results.'))
         elif verdetto.esito == 'FATTO' and (gap := reproduction_gap or _completion_gap(
-                richiesta, grezzo, judge_decides=review_reason in _JUDGE_DECIDES)):
+                richiesta, grezzo, judge_decides=review_reason in _JUDGE_DECIDES, room=worker_round_affordable())):
             if _solo_citazioni_mancanti(richiesta, grezzo, gap):
                 # The citations are the judge's own answer: it fixes them before the worker
                 # is reopened, without spending client steps (five DONE replies without them).
                 guardia_uscita.scatto("router.citazioni_chieste_al_giudice")
                 if short_judge:
-                    ripetuto = call_judge(_compito(prompt, _RICHIAMO_CITAZIONI.format(gap=gap)))
+                    # The short judge's evidence has no result or diff-line numbers: the recall
+                    # shows the numbered items it must cite, after its unchanged request.
+                    ripetuto = call_judge(_compito(prompt, _requirement_review(richiesta),
+                                                   _RICHIAMO_CITAZIONI.format(gap=gap)))
                     p_done, decision = judge.decision(response, ripetuto)
                 else:
                     ripetuto = esegui_fase(
@@ -5318,6 +5505,7 @@ def esegui_turno(
                     grezzo, verdetto = ripetuto, secondo
                     gap = _completion_gap(
                         richiesta, grezzo, judge_decides=review_reason in _JUDGE_DECIDES,
+                        room=worker_round_affordable(),
                     ) if secondo.esito == 'FATTO' else ''
             if gap:
                 # The overturned DONE is stated in the trace and in the record, never left standing.
@@ -5327,6 +5515,13 @@ def esegui_turno(
                 grezzo = ('OUTCOME: NOT DONE\nSIGNAL: The proposed completion was refused.\n'
                           f'HYPOTHESIS: {gap}\nDEDALO_TASK: {gap}')
                 verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, gap, gap)
+                overturned = True
+        if verdetto.esito == 'NON FATTO' and not overturned and (order := _request_command_gap(
+                richiesta, guardia_uscita.stato_estensioni().get('completion_history', []),
+                worker_round_affordable(), not_done=True)):
+            # The correction is the worker's task (C): the command is tried in this round, not after it.
+            guardia_uscita.scatto("router.request_command_order_with_not_done")
+            verdetto = dataclasses.replace(verdetto, compito=f'{verdetto.compito or verdetto.ipotesi}\n\n{order}')
         if short_judge:
             traccia_gusci.judge_decision(p_done=p_done, decision=decision,
                 threshold=config.JUDGE_DONE_MIN_P, text_verdict=_leggi_verdetto_dedalo(grezzo).esito,
@@ -5347,6 +5542,8 @@ def esegui_turno(
     cicli_dedalo = 0
     idle_client_rounds = 0
     previous_client_calls: int | None = None
+    dedalo_restarts = 0
+    judge_calls_at_last_round = 0
     new_approach = NewApproach()
     segnali_dedalo_visti: set[str] = set()
     segnale_fine_ciclo_dedalo = ""
@@ -5368,16 +5565,19 @@ def esegui_turno(
         coda.clear()
         return True
 
+    def worker_round_affordable() -> bool:
+        """The budget left (time, worker rounds, daimon cap) pays for one more worker round."""
+        return (
+            not tempo_dedalo.motivo_stop()
+            and (bool(tempo_dedalo.secondi) or cicli_dedalo < _tetto_cicli_dedalo(richiesta))
+            and (max_daimon is None or len(eseguiti) < max_daimon)
+        )
+
     def rejected_check_has_budget() -> bool:
         """Only a later accepted check can close a rejection before the work budget ends."""
         from kairos.extensions.observability import dedalo_esecuzioni
 
-        return (
-            dedalo_esecuzioni.verdetto_non_fatto() is not None
-            and not tempo_dedalo.motivo_stop()
-            and (bool(tempo_dedalo.secondi) or cicli_dedalo < _tetto_cicli_dedalo(richiesta))
-            and (max_daimon is None or len(eseguiti) < max_daimon)
-        )
+        return dedalo_esecuzioni.verdetto_non_fatto() is not None and worker_round_affordable()
 
     while coda and (max_daimon is None or len(eseguiti) < max_daimon):
         nome_grezzo, provenienza = coda.popleft()
@@ -5401,6 +5601,22 @@ def esegui_turno(
             previous_client_calls = work_calls
             if idle_client_rounds >= _historical_dedalo_round_cap(richiesta):
                 reason = "Consecutive rounds without client tool steps exhausted the corrective budget."
+                _ricorda_verdetto("NON FATTO", reason)
+                prompt_c = _unisci(prompt_c, f"[engine] {reason} Work incomplete/unverified.", separatore)
+                turno.pota("C", prompt_c)
+                coda.clear()
+                break
+        if nome.casefold() == "dedalo" and not client_tools.protected():
+            # A restart is a new round after a judgment; redoes inside one round do not count.
+            if judge_calls != judge_calls_at_last_round:
+                dedalo_restarts += 1
+                judge_calls_at_last_round = judge_calls
+            # Only with neither a client step budget nor a deadline: both already end the loop.
+            if (dedalo_restarts > config.DEDALO_RESTART_CAP and not tempo_dedalo.secondi
+                    and (bridge is None or bridge.remaining_steps is None)):
+                guardia_uscita.scatto("router.dedalo_restart_cap")
+                # The delivery adds "could not be confirmed complete" itself: the reason only names the cap.
+                reason = f"{config.DEDALO_RESTART_CAP} corrective restarts without an accepted check."
                 _ricorda_verdetto("NON FATTO", reason)
                 prompt_c = _unisci(prompt_c, f"[engine] {reason} Work incomplete/unverified.", separatore)
                 turno.pota("C", prompt_c)
@@ -6298,6 +6514,9 @@ def esegui_turno(
                 da_rifare.add(nome)
                 coda.appendleft((nome, ("demiurgo", "")))
                 continue
+            # Past the cap the next worker round reads only the stored verdict: keep the judge's task in it.
+            _ricorda_verdetto("NON FATTO", "\n".join(
+                p for p in (verdetto.ipotesi, verdetto.compito and _COMPITO_NEL_VERDETTO + verdetto.compito) if p))
             prompt_c = _unisci(prompt_c,
                 "[engine] Corrective-cycle budget exhausted or no new evidence: work incomplete/unverified.",
                 separatore)
@@ -6868,7 +7087,15 @@ def esegui_turno(
             lungo = _tetto_cicli_dedalo(richiesta) > 3
             dubbio, differenze = _metodo_e5_segnali(
                 segnale, f"{risposta_registro or ''}\n{risposta or ''}", dubbi_rimandati, lungo)
-            if (_segnale_chiede_correzione(segnale) or dubbio or differenze or lungo) and (
+            # D3 (22/12): a clean signal after a rejection is newer work the old verdict never saw.
+            from kairos.extensions.observability import dedalo_esecuzioni as _esecuzioni
+
+            # The request-command order is closed only by the record or by a new judgement, never by
+            # a clean signal alone: with no budget left for that judgement the rejection stands.
+            ordine_aperto = _esecuzioni.verdetto_non_fatto() is not None and _request_command_order_open(richiesta)
+            rifiuto_superato = (None if _segnale_chiede_correzione(segnale) or ordine_aperto
+                                else _esecuzioni.verdetto_corrente())
+            if (_segnale_chiede_correzione(segnale) or ordine_aperto or dubbio or differenze or lungo) and (
                 tempo_dedalo.secondi or cicli_dedalo < _tetto_cicli_dedalo(richiesta)
             ):
                 if client_tools.protected() and not (dubbio or differenze or lungo) and _salta_verifica_demiurgo_locale(segnale):
@@ -7324,6 +7551,7 @@ def esegui_turno(
     # 25/11, banco external-task wordy: due NOT DONE del Demiurgo e D scriveva «Ho corretto… tutti i test passano».
     motivo_non_fatto = dedalo_esecuzioni.verdetto_non_fatto()
     if motivo_non_fatto is not None:
+        motivo_non_fatto = _senza_compito(motivo_non_fatto)
         guardia_uscita.scatto("router.d_work_not_confirmed")
         materiale = with_system_tail(
             materiale,

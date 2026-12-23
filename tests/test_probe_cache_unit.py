@@ -11,7 +11,9 @@ import pytest
 
 from kairos.core import client_tools
 
-pytestmark = pytest.mark.skipif(shutil.which('sh') is None or shutil.which('git') is None,
+from client_shell import SH, client_env
+
+pytestmark = pytest.mark.skipif(SH is None or shutil.which('git') is None,
                                 reason='the probes are POSIX sh and need git')
 
 # A terminal client that prints its own prompt line after every output.
@@ -31,7 +33,7 @@ def _repo(path: Path) -> Path:
 
 
 def _sh(repo: Path, command: str) -> tuple[str, int]:
-    done = subprocess.run(['sh', '-c', command], cwd=repo, capture_output=True, text=True)
+    done = subprocess.run([SH, '-c', command], cwd=repo, capture_output=True, text=True, env=client_env())
     return done.stdout + done.stderr, done.returncode
 
 

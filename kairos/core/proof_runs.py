@@ -735,21 +735,46 @@ def reproduction_gap_once(state: dict[str, Any], pair: dict[str, Any], gap: str)
 
 
 _TRACKED_MARK = '[kairos] tracked:'
+_UNKNOWN_MARK = '[kairos] tracked unknown:'
 _PROBED_MARK = '[kairos] tracked probe done'
+# 0 = inside a work tree, 1 = outside any repository, 2 = Git could not tell (missing, dubious ownership, ...).
+_WORK_TREE = ('_k_w() { _k_o=$(LC_ALL=C git -C "$1" rev-parse --is-inside-work-tree 2>&1); '
+              'case "$_k_o" in true) return 0;; *"not a git repository"*) return 1;; *) return 2;; esac; }; ')
 
 
-def _tracked_by_git(paths: list[str]) -> bool:
-    """Whether the client's Git index knows any of the paths; unmeasured (no POSIX probe) = False.
+def _tracked_by_git(paths: list[str], strict: bool = False, cwd: str = '') -> bool | None:
+    """Whether Git knows any of the paths, each asked from its own repository; None = unmeasured.
 
+    strict: a relative path counts as tracked whenever the client's directory is inside a work
+    tree, since a `cd` in the command may point it at tracked source there.
+    cwd: the directory the edit call itself names; the probe runs from there, else from the
+    client's current one (that of its previous command).
+    Fail-safe: an answer Git could not give (no git, dubious ownership, a path the probe cannot
+    place) is None, never False.
     Windows ceiling: a PowerShell/cmd client gets no probe, so a new file written whole is never
-    refused there, even when it overwrites tracked source.
+    refused there, even when it overwrites tracked source, and an edit of a system path always is.
     """
     from kairos.core.router_engine import _client_probe
 
-    probe = ''.join(f'git ls-files --error-unmatch -- {shlex.quote(p)} >/dev/null 2>&1 && '
-                    f'echo {shlex.quote(_TRACKED_MARK + p)}; ' for p in paths)
-    output = _client_probe(probe + 'echo ' + shlex.quote(_PROBED_MARK)) or ''
-    return _PROBED_MARK in output and _TRACKED_MARK in output
+    # A drive letter or a backslash is not a POSIX path; ~user/ is not expanded inside quotes.
+    if any(re.match(r'[A-Za-z]:|~[^/]', path) or '\\' in path for path in paths):
+        return None
+    probe = _WORK_TREE
+    for path in paths:
+        mark, unknown = shlex.quote(_TRACKED_MARK + path), shlex.quote(_UNKNOWN_MARK + path)
+        start = '"$HOME"/' + shlex.quote(path[2:]) if path.startswith('~/') else shlex.quote(path)
+        probe += (f'_k_a={start}; case "$_k_a" in /*) ;; *) _k_a="$PWD/$_k_a";; esac; '
+                  '_k_d=$(dirname -- "$_k_a"); while [ ! -d "$_k_d" ]; do _k_d=$(dirname -- "$_k_d"); done; '
+                  f'if git -C "$_k_d" ls-files --error-unmatch -- "$_k_a" >/dev/null 2>&1; then echo {mark}; '
+                  f'else _k_w "$_k_d"; [ $? -eq 2 ] && echo {unknown}; fi; ')
+        if strict and not path.startswith(('/', '~/')):
+            probe += f'_k_w .; case $? in 0) echo {mark};; 2) echo {unknown};; esac; '
+    # A directory that cannot be entered prints no mark: unmeasured.
+    probe = (f'cd -- {shlex.quote(cwd)} && ' if cwd else '') + '{ ' + probe + 'echo ' + shlex.quote(_PROBED_MARK) + '; }'
+    output = _client_probe(probe) or ''
+    if _PROBED_MARK not in output:
+        return None
+    return True if _TRACKED_MARK in output else None if _UNKNOWN_MARK in output else False
 
 
 def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, Any]) -> str:
@@ -796,8 +821,15 @@ def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, An
         return ''
     whole: dict[str, str] = {}
     _script_texts(recorded_command(trial[-1]), _recorded_arguments(trial[-1]), whole)
-    if paths and all(p in whole for p in paths) and not _tracked_by_git(paths):
-        return ''  # A new file written whole, as a check usually is: not a change of the existing source.
+    written_whole = bool(paths) and all(p in whole for p in paths)
+    if paths and all(paths):
+        cwd = next((value for key, value in arguments.items() if isinstance(value, str) and value
+                    and re.fullmatch(r'(?i)cwd|workdir|working_?dir(?:ectory)?', key)), '')
+        tracked = _tracked_by_git(paths, strict=not written_whole, cwd=cwd)
+        # A new file written whole, as a check usually is, or paths no repository knows (system
+        # files, a workspace without git): not a change of existing source.
+        if tracked is False or (written_whole and tracked is None):
+            return ''
     refused = state.get('first_edit_refusals', 0)
     state['first_edit_refusals'] = refused + 1
     from kairos.core import guardia_uscita
