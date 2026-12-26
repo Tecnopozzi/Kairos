@@ -464,7 +464,7 @@ def segnali_daimon(nome: str) -> tuple[str, str]:
         )
     else:
         righe.append("files changed: not verified")
-    # 18/11, progetto client: il codice tornato com'era piu' il solo check di Dedalo diceva «files changed:
+    # 18/11: il codice tornato com'era piu' il solo check di Dedalo diceva «files changed:
     # <progetto>», e il Demiurgo giudicava FATTO un lavoro in cui nessun file della soluzione era cambiato.
     if solo_prove_del_daimon(chi):
         scatto("uscita.segnale_solo_prove", chi)
@@ -473,11 +473,11 @@ def segnali_daimon(nome: str) -> tuple[str, str]:
         scatto("uscita.segnale_mai_eseguito", chi)
         righe.append("written work: NEVER RUN")
     strumenti = fatti.strumenti.get(chi, [])
-    # 08/10, giro dei 225 (progetto client, analisi di cursor): l'ultimo strumento era un
+    # 08/10, giro dei 225 (analisi di cursor): l'ultimo strumento era un
     # `rm` rifiutato e il Demiurgo giudicava su quello, ignorando la prova riuscita
     # prima. Vale l'ultimo strumento che ha girato davvero; i rifiuti si saltano.
     girati = [s for s in strumenti if not _RIFIUTO.search(str(s.get("risultato") or "")[:200])]
-    # 09/10, giro automatico (progetto client, analisi di cursor): l'ultimo strumento
+    # 09/10, giro automatico (analisi di cursor): l'ultimo strumento
     # era la scrittura dei file o un `cat`, e il Demiurgo diceva FATTO «senza info sui
     # test» pur avendo Dedalo compilato e lanciato il check decine di volte. Vale
     # l'ultima PROVA: un comando che esegue, non uno che legge o scrive.
@@ -500,11 +500,11 @@ def segnali_daimon(nome: str) -> tuple[str, str]:
         if _TEST_VUOTI.search(risultato):
             scatto("uscita.segnale_test_vuoti", chi)
             righe.append("empty tests: YES")
-    # 18/11, metodo E5 (progetto client): l'avviso «SIGNATURE CHANGED / NAMES REMOVED» nasce nell'esito della scrittura e il
+    # 18/11, metodo E5: l'avviso «SIGNATURE CHANGED / NAMES REMOVED» nasce nell'esito della scrittura e il
     # modello lo vede, ma al segnale non arrivava mai: `_segnale_api_cambiata` cercava parole che nessuno scriveva.
     # Vale l'ultima scrittura: se il modello ha rimesso a posto le firme, l'avviso non c'e' piu'.
     if getattr(config, "METODO_E5", False):
-        # 20/11, progetto client: Dedalo scrive anche con un heredoc in `esegui_comando`, e quell'esito porta lo stesso avviso.
+        # 20/11: Dedalo scrive anche con un heredoc in `esegui_comando`, e quell'esito porta lo stesso avviso.
         scritture = [s for s in strumenti if s.get("nome") in {"execute_task", "esegui_task"}
                      or (s.get("nome") in {"run_command", "esegui_comando"} and _SCRITTURA_PROPOSTA in str(s.get("risultato") or ""))]
         for scrittura in scritture[-1:]:

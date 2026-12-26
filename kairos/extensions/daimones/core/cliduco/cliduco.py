@@ -90,6 +90,41 @@ _RE_GSK = re.compile(r"\bgsk_[A-Za-z0-9_\-]{10,}")
 _RE_AIza = re.compile(r"\bAIza[A-Za-z0-9_\-]{10,}")
 _RE_AWS = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 
+_RE_PEM = re.compile(r"-----BEGIN ((?:[A-Z0-9]+ )?PRIVATE KEY)-----[\s\S]*?-----END \1-----")
+# Soglie conservative: GitHub da 20 caratteri; `hf_hub_download` e `ghp_x` restano visibili.
+_RE_TOKEN = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}"
+    r"|xox[abpr]-[A-Za-z0-9-]{10,}|hf_[A-Za-z0-9]{30,})"
+)
+_RE_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
+# Key names that hold a secret: the name must END with one of these words, so
+# `cache_key`, `bypass` or `max_tokens` stay visible. Shared with the black-box registry.
+_NOME_SEGRETO = (r"(?:authorization|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key"
+                 r"|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|secret|auth|cookie)")
+_RE_NOME_SEGRETO = re.compile(_NOME_SEGRETO + r"$", re.I)
+_RE_ASSEGNAZIONE = re.compile(
+    # .env: UPPER_SNAKE only, so `compass=north` or `MONKEY=banana` stay visible.
+    r"(?-i:(^[ \t]*(?:export[ \t]+)?(?:[A-Z][A-Z0-9_]*_)?(?:KEY|TOKEN|SECRET|PASSWORD|PASS)[ \t]*=[ \t]*)[^\r\n]+)|"
+    r"(\b(?:authorization|proxy-authorization)\s*[:=]\s*[\"']?)(?:bearer\s+|basic\s+)?[^\s,\"'\r\n}]+|"
+    # Any case: `aws_secret_access_key = x`, `db.password: x`, `--token=x`.
+    r"(\b[\w.-]*" + _NOME_SEGRETO + r"[ \t]*[=:][ \t]*[\"']?)[^\s&,\"'\r\n}]+|"
+    r"(--(?:api[_-]?key|token|password|secret)\s+)[^\s\"']+|"
+    # JSON text that did not parse as a whole, e.g. the "auth" of ~/.docker/config.json.
+    r"(\"[\w.-]*" + _NOME_SEGRETO + r"\"\s*:\s*\")(?:[^\"\\\r\n]|\\.)*(?=\")|"
+    # .netrc: `machine x login y password VALUE`, and `password VALUE` on its own line.
+    r"(\b(?:machine|default)\b[^\r\n]*?\bpassword[ \t]+)\S+|"
+    r"(^[ \t]*password[ \t]+)\S+(?=[ \t]*$)",
+    re.I | re.M,
+)
+_RE_CREDENZIALI_URL = re.compile(r"([a-z][a-z0-9+.-]*://)[^/\s@]+:[^/\s@]+@", re.I)
+_RE_CHIAVE_URL = re.compile(r"([?&]key=)[^&#\s\"']+", re.I)
+
+
+def nome_segreto(nome: str) -> bool:
+    """True when a key name (dict key, header) names a credential."""
+    return bool(_RE_NOME_SEGRETO.search(str(nome).replace("-", "_")))
+
+
 # Host fissi dei provider (oltre alle base URL in config / LocalRouter).
 _HOST_PROVIDER_FISSI = frozenset({
     "api.openai.com",
@@ -140,6 +175,7 @@ _ATTR_CHIAVI_CONFIG = (
     "TAVILY_API_KEY",
     "LOCALROUTER_API_KEY",
     "TELEGRAM_BOT_TOKEN",
+    "OPENAI_API_KEY_INBOUND",
 )
 
 
@@ -177,6 +213,15 @@ def oscura(testo: str) -> str:
     if not testo:
         return testo
     out = oscura_noti(testo, min_len=_MIN_LUNGH_NOTA)
+    out = _RE_PEM.sub(_MARCA, out)
+    out = _RE_TOKEN.sub(_MARCA, out)
+    out = _RE_JWT.sub(_MARCA, out)
+    out = _RE_ASSEGNAZIONE.sub(lambda m: next(g for g in m.groups() if g is not None) + _MARCA, out)
+    # The scheme pattern restarts at every letter: quadratic on long words (100 KB of output = minutes).
+    # Without "://" and "@" it cannot match, so the scan is skipped with the same result.
+    if "://" in out and "@" in out:
+        out = _RE_CREDENZIALI_URL.sub(lambda m: m[1] + _MARCA + "@", out)
+    out = _RE_CHIAVE_URL.sub(lambda m: m[1] + _MARCA, out)
     out = _RE_SK.sub(_MARCA, out)
     out = _RE_GSK.sub(_MARCA, out)
     out = _RE_AIza.sub(_MARCA, out)

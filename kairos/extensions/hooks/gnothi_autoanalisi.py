@@ -18,6 +18,7 @@ from kairos import config
 from kairos.core import llm, registries
 from kairos.core.schemas import UserContext
 from kairos.extensions.observability import traccia_gusci
+from kairos.extensions.observability.registro import maschera
 
 logger = logging.getLogger(__name__)
 _USCITA = 1024
@@ -311,7 +312,8 @@ def _referto(scatola: Path, modello: str, diff: str = "") -> str:
     testo = _testo_richiesta(voci)
     if not testo and traccia != scatola and traccia.is_file():
         testo = _testo_richiesta([json.loads(r) for r in traccia.read_text(encoding="utf-8").splitlines() if r.strip()])
-    return _leggi_e_analizza(voci, testo, diff, modello, _finestra(modello))
+    # Project secrets in outputs must not reach the model; masked before `_taglia` joins lines.
+    return _leggi_e_analizza(maschera(voci), maschera(testo), maschera(diff), modello, _finestra(modello))
 
 
 def _scrivi_nuovo(scatola: Path, testo: str) -> Path:

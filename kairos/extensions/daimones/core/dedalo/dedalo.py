@@ -86,13 +86,13 @@ _CMD_WHITELIST = (
     # i test delle altre lingue: senza, Dedalo scriveva Go e Java alla cieca
     "go test", "go build", "go run ", "go vet", "cargo test", "cargo build", "cargo check",
     "gradle test", "./gradlew test", "mvn test", "./mvnw test",
-    # 02/10, progetto client: compileJava rifiutato, Dedalo chiudeva senza compilare.
+    # 02/10: compileJava rifiutato, Dedalo chiudeva senza compilare.
     "gradle compileJava", "./gradlew compileJava", "gradle build", "./gradlew build",
     "mvn compile", "./mvnw compile", "./mvnw package",
     # javac ok, `java check` fuori whitelist ×8 → thrash
     # su gradlew test / check.py. Simmetrico a `node` / `go run` / `./check`.
     "javac ", "java ", "rustc ",
-    # 03/10, progetto client: errore nel .cpp di Dedalo che solo compilando
+    # 03/10: errore nel .cpp di Dedalo che solo compilando
     # si vede; cmake no (senza i test nascosti il CMakeLists non configura).
     "g++ ",
     "pip install -r", "grep ", "find ",
@@ -279,21 +279,59 @@ def _tipo_verifica(cmd: list[str]) -> str:
     return ""
 
 
-def _uccidi_gruppo(proc: subprocess.Popen[str]) -> None:
-    """SIGKILL a tutto il process group del figlio (nipoti jest inclusi).
+class _WindowsJob:
+    """The Windows counterpart of a process group: every descendant of the child, stopped at once.
 
-    Su Windows non c'e' killpg: si ferma solo il processo diretto (soffitto).
+    Ceiling: a grandchild started before the child joins the job (microseconds after its creation)
+    stays outside, and so does everything when the system refuses the job: then only the child stops.
     """
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-        return
-    except (ProcessLookupError, PermissionError, OSError, AttributeError):
-        pass
+
+    def __init__(self, proc: subprocess.Popen[str]) -> None:
+        import ctypes
+
+        self._api = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name in ("CreateJobObjectW", "AssignProcessToJobObject", "TerminateJobObject", "CloseHandle"):
+            # Handles are pointers: the default int return type would truncate them.
+            getattr(self._api, name).restype = ctypes.c_void_p if name == "CreateJobObjectW" else ctypes.c_int
+        self._api.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+        self._api.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        self._api.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        self._api.CloseHandle.argtypes = [ctypes.c_void_p]
+        self._handle = self._api.CreateJobObjectW(None, None)
+        if not self._handle or not self._api.AssignProcessToJobObject(self._handle, int(proc._handle)):
+            logger.warning("no Windows job for the child: its descendants may outlive it")
+
+    def terminate(self) -> None:
+        if self._handle:
+            self._api.TerminateJobObject(self._handle, 1)
+            self._api.CloseHandle(self._handle)
+            self._handle = None
+
+
+def _uccidi_gruppo(proc: subprocess.Popen[str], job: _WindowsJob | None = None) -> None:
+    """SIGKILL a tutto il process group del figlio (nipoti jest inclusi); su Windows il job object."""
+    if job is not None:
+        job.terminate()
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError, OSError, AttributeError):
+            pass
     if proc.poll() is None:
         try:
             proc.kill()
         except ProcessLookupError:
             pass
+
+
+def _drain(proc: subprocess.Popen[str]) -> tuple[str, str]:
+    """What the stopped child had printed; a descendant that escaped the stop cannot hold the call."""
+    try:
+        return proc.communicate(timeout=5)
+    except subprocess.TimeoutExpired as late:
+        return tuple(x.decode("utf-8", "replace") if isinstance(x, bytes) else x or ""
+                     for x in (late.output, late.stderr))
 
 
 def _python_del_progetto(p: Path) -> str:
@@ -323,19 +361,18 @@ def _run_gruppo(cmd: list[str], cwd: Path, env: dict[str, str], timeout: int) ->
                       for x in ("-e", f"{k}={env[k]}")]
         cmd = ["docker", "exec", *variabili, "-w", str(cwd), contenitore,
                *(["python3"] if cmd and cmd[0] == sys.executable else cmd[:1]), *cmd[1:]]
-    # Windows: start_new_session/killpg non equivalgono a Linux (regola 11).
-    if client_tools.protected() and (os.name == "nt" or not hasattr(os, "killpg")):
-        return subprocess.run(
-            cmd, cwd=str(cwd), env=env, capture_output=True,
-            text=True, encoding="utf-8", errors="replace",
-            timeout=timeout,
-        )
+    return _run_process(cmd, cwd, env, timeout)
+
+
+def _run_process(cmd: list[str], cwd: Path, env: dict[str, str], timeout: int) -> subprocess.CompletedProcess[str]:
+    """Run ``cmd`` on this machine; when it ends or times out, no descendant is left running."""
     proc = subprocess.Popen(
         cmd, cwd=str(cwd), env=env,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace",
         start_new_session=os.name != "nt",
     )
+    job = _WindowsJob(proc) if os.name == "nt" else None
     try:
         if client_tools.protected():
             stdout, stderr = proc.communicate(timeout=timeout)
@@ -346,8 +383,8 @@ def _run_gruppo(cmd: list[str], cwd: Path, env: dict[str, str], timeout: int) ->
             started = time.monotonic()
             while True:
                 if annullo.annullato():
-                    _uccidi_gruppo(proc)
-                    proc.communicate()
+                    _uccidi_gruppo(proc, job)
+                    _drain(proc)
                     annullo.controlla()
                 remaining = tempo_residuo()
                 left = timeout - (time.monotonic() - started) if timeout is not None else None
@@ -361,21 +398,20 @@ def _run_gruppo(cmd: list[str], cwd: Path, env: dict[str, str], timeout: int) ->
                 except subprocess.TimeoutExpired:
                     continue
     except subprocess.TimeoutExpired as exc:
-        _uccidi_gruppo(proc)
-        try:
-            stdout, stderr = proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            stdout, stderr = proc.stdout.read() if proc.stdout else "", (
-                proc.stderr.read() if proc.stderr else "")
+        _uccidi_gruppo(proc, job)
+        stdout, stderr = _drain(proc)
         raise subprocess.TimeoutExpired(
             cmd, timeout, output=stdout, stderr=stderr,
         ) from exc
     finally:
         # Anche a uscita «pulita» jest puo' lasciare worker nello stesso gruppo.
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError, AttributeError):
-            pass
+        if job is not None:
+            job.terminate()
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError, AttributeError):
+                pass
     return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
 
 
@@ -433,7 +469,7 @@ def _riproduci_a_ritroso(
 ) -> dict[str, Any] | None:
     """Il comando appena verde, rifatto sul codice di inizio turno con le prove di adesso.
 
-    25/11, progetto client: l'errore vero era la build del test; Dedalo scriveva correzione e controllo
+    25/11: l'errore vero era la build del test; Dedalo scriveva correzione e controllo
     nello stesso messaggio, quindi nessun controllo girava sul codice invariato e due correzioni giuste
     venivano annullate. L'ordine delle scritture non prova niente: conta che la stessa prova non si
     costruisca sul codice di prima, con l'errore della richiesta, e si costruisca su quello di adesso.
@@ -638,6 +674,10 @@ def _esegui_figlio(
                    else _ambiente_go(cartella or cwd, ambiente, rete))
     # Windows: senza PYTHONUTF8 il figlio scrive in cp1252 e un «→» lo fa cadere.
     env["PYTHONUTF8"] = "1"
+    if os.name == "nt" and not any('"' in str(pezzo) for pezzo in cmd):
+        # Git for Windows programs glob a native parent's argv and eat backslashes (grep of an escaped group).
+        # Limit: with a double quote in argv noglob splits the arguments, so there the globbing stays.
+        env["MSYS"] = f"{env.get('MSYS', '')} noglob".strip()
     env.update(environment or {})
     with tempfile.TemporaryDirectory(prefix="kairos-dedalo-") as tmp:
         env["KAIROS_DB_PATH"] = str(Path(tmp) / "lavoro.db")
@@ -1224,7 +1264,7 @@ def _avvisa_test_vuoti(testo: str, *, extra: str = "") -> str:
 
 #: Comandi che leggono soltanto: non provano che il codice scritto funzioni.
 #: Cache di dipendenze, di sola lettura: li' stanno i sorgenti delle librerie (24/11, giro 16: 25
-#: rifiuti su `ls /progetto client/mod`, `cat /root/progetto client/mod/...`). Coppie (cartelle, prefissi di casa ammessi).
+#: rifiuti su `ls /go/pkg/mod`, `cat /root/go/pkg/mod/...`). Coppie (cartelle, prefissi di casa ammessi).
 _CACHE_DIPENDENZE = (("go", "pkg", "mod"), (".cargo", "registry"), (".m2", "repository"))
 
 
@@ -1271,7 +1311,7 @@ def _in_cache_dipendenze(dove: Path) -> bool:
 
     Prima della cache solo la radice, una casa (``/root``, ``/home/x``, quella dell'utente corrente)
     o un ``GOPATH``/``GOMODCACHE``/``CARGO_HOME`` esplicito: una cartella qualunque che si chiama
-    ``progetto client/mod`` altrove non vale.
+    ``go/pkg/mod`` altrove non vale.
     """
     parti = dove.parts[1:] if dove.root else ()
     case = {(), ("root",), tuple(Path(os.path.expanduser("~")).parts[1:])}
@@ -1633,7 +1673,7 @@ _e_file_di_test = dedalo_esecuzioni.e_file_di_test
 #: Runner: solo `-run Check` (non `-run "Foo|Check"`, che bypassava lo STOP
 #: dopo runner vuoto — go-markdown T1 09/10, riga 28).
 _RUN_CHECK = re.compile(r"(?:^|[\s\"'])-run(?:=|\s+)[\"']?check(?:[\"']|/|\s|$)", re.I)
-#: 19/11, progetto client: la guardia del 17/11 vuole il controllo scritto nel framework vero e
+#: 19/11: la guardia del 17/11 vuole il controllo scritto nel framework vero e
 #: fatto girare col suo runner (`npm test -- check.test.js`, `pytest check_test.py`); senza questo il
 #: runner sul file di prova cadeva nello STOP «tests are not available» e la guardia non si soddisfaceva.
 _FILE_CHECK = re.compile(r"(?i)(?:^|[\s/\"'=])(?:test_)?check(?:[._](?:test|spec))?\.\w+(?=$|[\s\"'])")
@@ -1642,7 +1682,7 @@ _FILE_CHECK = re.compile(r"(?i)(?:^|[\s/\"'=])(?:test_)?check(?:[._](?:test|spec
 def _prova_propria(testo: str) -> bool:
     """La prova che Dedalo scrive da se' (check_test.go, `go test -run Check`).
 
-    08/10, progetto client: in Go un `go run check.go` non compila nel pacchetto,
+    08/10: in Go un `go run check.go` non compila nel pacchetto,
     serve un *_test.go; la guardia contro la ricostruzione dei test nascosti lo
     rifiutava, Dedalo non poteva mai provare e il Demiurgo rifaceva il lavoro due
     volte. Le prove col nome «check» sono sue: passano.
@@ -1979,7 +2019,7 @@ def _file_in_testo(
                 guardia_uscita.scatto("dedalo.blocco_citazione_scartato", percorso)
                 i = k + 1 if k < len(righe) else i + 1
                 continue
-            # 19/11, progetto client: un caso del check citato mentre ragiona («```\nX O X
+            # 19/11: un caso del check citato mentre ragiona («```\nX O X
             # ...```») finiva sul file unico e sostituiva 80 righe di soluzione. Un blocco senza nome che
             # riduce un sorgente a meno di un terzo e' una citazione (vuoto = svuotare apposta, resta).
             if (not esplicito and contenuto.strip() and not _BLOCCO_MODIFICA.search(contenuto)
@@ -2031,7 +2071,7 @@ def _salva_file_in_testo_del_giro(run_context, progetto: str = "") -> str:
         testo = str(getattr(messaggio, "content", "") or "")
         if "```" not in testo and "=== FILE:" not in testo:
             return ""
-        # 23/11 pod progetto client: il blocco non si applicava e l'esito si buttava; il comando
+        # 23/11 (pod): il blocco non si applicava e l'esito si buttava; il comando
         # girava sul file vecchio e Dedalo ripeteva la stessa compilazione credendolo corretto.
         mancati = [
             f"- {esito.strip() if esito.startswith(file) else f'{file}: {esito.strip()}'}"
@@ -2072,7 +2112,7 @@ def _progetto_per_file(relativo: str) -> tuple[str, str] | None:
 
 def _nel_progetto(progetto: str, relativo: str) -> tuple[str, str] | None:
     """(progetto, file) se `progetto` e' un progetto della gabbia e `relativo` un percorso pulito."""
-    # 20/11 pod progetto client: gabbia con piu' progetti, `check.py` nuovo senza destinazione mentre
+    # 20/11 (pod): gabbia con piu' progetti, `check.py` nuovo senza destinazione mentre
     # il comando dello stesso messaggio nomina il progetto: il file non veniva mai scritto.
     pulito = (relativo or "").translate(_SPORCIZIA_PERCORSO_TESTO).strip().strip("/")
     cartella = (DEDALO_ROOT / progetto).resolve() if progetto else None
@@ -2102,7 +2142,7 @@ def scrivi_file_in_testo(
         return ""
     esiti = _esiti_file_in_testo(risposta, ctx, richiesta=richiesta, file_forniti=file_forniti,
                                  progetto_del_comando=progetto_del_comando)
-    # 20/11 pod progetto client: nessun blocco associabile (gabbia con piu' progetti) e i chiamanti
+    # 20/11 (pod): nessun blocco associabile (gabbia con piu' progetti) e i chiamanti
     # leggevano il messaggio d'errore come «gia' salvato»; al modello: «first draft, already saved».
     if all(e.startswith(_NON_ASSOCIABILE) for _, e in esiti):
         if esiti:
@@ -2119,9 +2159,9 @@ def _esiti_file_in_testo(
     progetto_del_comando: str = "",
 ) -> list[tuple[str, str]]:
     """(file, esito di esegui_task) per ogni consegna testuale, nell'ordine in cui si applica."""
-    # 08/10, book-store: la risposta di un giro con strumenti e' la somma dei
-    # messaggi; risalvare la versione vecchia di check.js prima della nuova
-    # cambiava il diff e il codice gia' provato risultava «mai eseguito».
+    # 08/10: the answer of a round with tools is the sum of its messages;
+    # saving the old check.js again before the new one changed the diff and
+    # code already checked showed up as «never run».
     blocchi_da_prosa: list[bool] = []
     trovati = _file_in_testo(risposta, richiesta=richiesta, file_forniti=file_forniti,
                             blocchi_da_prosa=blocchi_da_prosa)
@@ -2133,7 +2173,7 @@ def _esiti_file_in_testo(
     strumenti = {t.__name__: t for t in _tools(ctx or UserContext(user_id="dedalo"), richiesta)}
     esegui_task = strumenti["execute_task"]
     esiti: list[tuple[str, str]] = []
-    # 20/11 pod progetto client (e altri 39): primo giro senza comandi, `src/lib.rs` in ogni progetto della
+    # 20/11 pod (40 progetti): primo giro senza comandi, `src/lib.rs` in ogni progetto della
     # gabbia: senza il progetto nominato dalla richiesta il giro andava perso («percorso non associabile»).
     progetto_noto = progetto_del_comando or _progetto_della_richiesta(richiesta)
     for percorso, contenuto, da_prosa in blocchi:
@@ -2272,7 +2312,7 @@ _PROVE_NEL_FILE = re.compile(
 def _nota_prove_nel_sorgente(richiesta: str, p: Path) -> str:
     """Se l'errore vero fallisce in un file della soluzione che contiene prove, quelle prove sono sue.
 
-    17/11 progetto client: Dedalo scrisse un `mod tests` in `src/lib.rs` con un'attesa sbagliata;
+    17/11: Dedalo scrisse un `mod tests` in `src/lib.rs` con un'attesa sbagliata;
     cargo si fermo' sul suo test e i veri non girarono, ma al secondo tentativo il modello non
     riconosceva come proprio il test che falliva. Segnale: il luogo `file:riga` dell'errore e' un
     file del progetto, non di test per nome, che dichiara test al suo interno. Si rivaluta sul
@@ -2362,7 +2402,7 @@ def _esito_o_stop(ctx: UserContext, p: Path, comando: str, esito: str) -> str:
     """Dalla terza ricerca di test che torna vuota, al posto dell'esito lo STOP.
 
     Un runner (go test, pytest, …) che non esegue niente ferma subito: altrimenti
-    il modello inventa file di prova e li annulla in loop (progetto client 06/10).
+    il modello inventa file di prova e li annulla in loop (06/10).
     Il comando gira comunque: se i test ci sono (progetto vero), l'esito passa.
     """
     esito = _con_avviso_ambiente(esito)
@@ -2479,12 +2519,12 @@ def _header_con_lo_stesso_nome(uscita: str, immagine: str = "") -> str:
 def _progetto_simile(nome: str, anche_se_solo: bool = False) -> Path | None:
     """Il progetto della gabbia a cui il nome sbagliato si riferisce, se e' uno solo.
 
-    08/10, progetto client: 40 comandi su «allergies» invece del progetto vero. Un solo
+    08/10: 40 comandi su «allergies» invece del progetto vero. Un solo
     progetto che contiene quel nome = e' quello (R8). 08/10, due passi: nel nome finiva il
     comando («compile_check», «ls»); con un solo progetto nella gabbia (`anche_se_solo`,
     solo per i comandi di lettura: chi scrive puo' volerne uno nuovo) non c'e' niente da
-    indovinare. 18/10, progetto client: esegui_task su «binary-search-tree» creava un
-    progetto vuoto accanto a «cpp-binary-search-tree-uscita» e il lavoro finiva fuori.
+    indovinare. 18/10: esegui_task with the bare exercise name created an empty
+    project next to the real «cpp-<exercise>-uscita» one and the work ended up outside it.
     """
     progetti = [d for d in DEDALO_ROOT.iterdir() if d.is_dir()] if DEDALO_ROOT.is_dir() else []
     chiave = nome.strip("/").casefold()
@@ -2501,7 +2541,7 @@ def _git(args: list[str], cwd: Path, *, origine: str = "gabbia") -> str:
 def testa_progetto(nome: str) -> str:
     """Checkpoint adesso e il suo commit: il punto a cui riportare il progetto.
 
-    18/10, progetto client: scrivere piu' file in testo fa un checkpoint per file,
+    18/10: scrivere piu' file in testo fa un checkpoint per file,
     e quello del secondo commitava il primo: l'annullo lasciava meta' stesura.
     """
     nome, p, _ = _applica_destinazione(nome, _safe_path(nome))
@@ -2520,7 +2560,8 @@ def _testa_verificata(path: Path) -> str:
     env["GIT_INDEX_FILE"] = str(path / ".git" / "kairos_verifica_index")
     def git(args: list[str]) -> str:
         out = subprocess.run(["git", *_identita_git(path), *args], cwd=path,
-                             env=env, text=True, capture_output=True, timeout=30, check=True)
+                             env=env, text=True, encoding="utf-8", errors="replace",
+                             capture_output=True, timeout=30, check=True)
         return out.stdout.strip()
 
     git(["read-tree", "HEAD"])
@@ -2588,7 +2629,7 @@ def riporta_a_testa(nome: str, testa: str) -> None:
     _git(["reset", "--hard", "-q", testa], p)
     if tocca_soluzione:
         dedalo_esecuzioni.ricorda_ripristino(p)
-    # 18/11, progetto client: lo snapshot di un giro migliorato contiene gia' la soluzione di questo
+    # 18/11: lo snapshot di un giro migliorato contiene gia' la soluzione di questo
     # turno; tornarci non e' «codice invariato» e il rosso riprodotto prima resta la prova.
     inizio = teste_di_inizio_turno().get(p.name)
     alberi = {_git(["rev-parse", f"{t}^{{tree}}"], p).strip() for t in (inizio, testa)} if inizio else set()
@@ -2603,7 +2644,7 @@ def riporta_a_testa(nome: str, testa: str) -> None:
     stato, chiave = guardia_uscita.stato_estensioni(), str(p.resolve())
     stato.get("dedalo_scritture", set()).discard(chiave)
     # Il rifiuto «scrivi prima un controllo» vale UNA volta per progetto e turno: non si azzera qui
-    # (progetto client: 27 rifiuti, uno a ogni ritorno allo snapshot).
+    # (27 rifiuti, uno a ogni ritorno allo snapshot).
     stato.get("dedalo_scritture_controllo", {}).pop(chiave, None)
     giri = stato.setdefault("dedalo_giro", {})
     giri[chiave] = giri.get(chiave, 0) + 1
@@ -2615,7 +2656,7 @@ _EMPTY_DIFF = hashlib.sha256(b"").hexdigest()
 def _riscrittura_identica(ctx: UserContext, file: str) -> str:
     """Stesso contenuto riscritto: la prima volta si dice cosa fare, la seconda si chiude.
 
-    16/11, progetto client: «unchanged» una decina di volte di fila; Dedalo continuava a riscrivere
+    16/11: «unchanged» una decina di volte di fila; Dedalo continuava a riscrivere
     lo stesso file, e al terzo giro il Ciclope diceva gira_a_vuoto a ~18.000 token per volta.
     """
     from kairos.core import guardia_uscita
@@ -2633,7 +2674,7 @@ def _riscrittura_identica(ctx: UserContext, file: str) -> str:
 def _scarti_staged(p: Path) -> list[str]:
     """Pathspec che tolgono dal diff staged cio' che Dedalo ha prodotto solo per provare.
 
-    16/11, progetto client del testo: il diff «cambiato» era solo il suo test_crypto.cpp, il binario e
+    16/11: il diff «cambiato» era solo il suo test_crypto.cpp, il binario e
     `.cestino_dedalo`; Dedalo leggeva STOP, faceva annulla_ultimo e rifaceva tutto (4 volte).
     """
     nomi = _git(["diff", "--cached", "--name-only", "--no-renames"], p, origine="gabbia").splitlines()
@@ -2652,7 +2693,7 @@ def _staged_hash(p: Path, escludi: Sequence[str] = ()) -> str:
 def _comando_verifica(p: Path) -> str | None:
     """Comando di compile/check dai file staged. None = niente da verificare qui.
 
-    06/10 progetto client: dopo esegui_task Dedalo chiudeva senza `go build`
+    06/10: dopo esegui_task Dedalo chiudeva senza `go build`
     (variabile inutilizzata → build fail al banco, secondo turno da 26 chiamate).
     Il codice verifica il fatto; il modello non deve indovinare se il compilatore
     c'e'. Solo check veloci (build/check), mai i test runner (gabbia senza test).
@@ -2858,7 +2899,7 @@ def _contenuto_finale_se_il_diff_non_entra(p: Path, budget: int) -> str:
     return "".join(blocchi)
 
 
-# 18/11, progetto client (gara 33875886): Dedalo lasciò il codice com'era e aggiunse solo il suo `check.cpp`;
+# 18/11 (gara 33875886): Dedalo lasciò il codice com'era e aggiunse solo il suo `check.cpp`;
 # per il motore «i file sono cambiati», e il Demiurgo disse FATTO su un lavoro rimasto identico.
 _e_prova_di_dedalo = dedalo_esecuzioni.e_prova_di_dedalo
 
@@ -3078,7 +3119,7 @@ def _senza_firme_comuni(prima: list[str], dopo: list[str]) -> tuple[list[str], l
 def _riferimento_di_inizio_turno(p: Path) -> list[str]:
     """La testa che il progetto aveva a inizio turno, se git la conosce ancora; altrimenti nulla (= HEAD).
 
-    20/11, progetto client: dopo il primo checkpoint il riferimento era la versione gia' cambiata,
+    20/11: dopo il primo checkpoint il riferimento era la versione gia' cambiata,
     e le scritture successive non avvisavano piu' di una firma che restava cambiata rispetto a prima.
     """
     inizio = teste_di_inizio_turno().get(p.name)
@@ -3280,9 +3321,10 @@ def restore_turn_file(nome: str, file: str) -> str:
     fields = entry.stdout.split()
     if entry.returncode or len(fields) < 3 or fields[0] not in {"100644", "100755"}:
         raise ValueError("The checkpoint does not contain this regular file")
-    # Binary subprocess output preserves CRLF and non-UTF-8 files exactly.
+    # Binary subprocess output preserves CRLF and non-UTF-8 files exactly. --filters gives the bytes a
+    # checkout would write: with core.autocrlf (Git for Windows default) the raw blob has lost its CRLF.
     blob = subprocess.run(
-        ["git", "-c", "safe.directory=*", "cat-file", "blob", fields[2]],
+        ["git", "-c", "safe.directory=*", "cat-file", "--filters", f"{head}:./{relative.as_posix()}"],
         cwd=p, capture_output=True, timeout=30, check=True,
     ).stdout
     if target.exists():
@@ -3444,7 +3486,7 @@ def _segna_scrittura(p: Path, scritto: str) -> None:
     stato, chiave = guardia_uscita.stato_estensioni(), str(p.resolve())
     conti = stato.setdefault("dedalo_scritture_controllo", {})
     if dedalo_esecuzioni.e_scarto_di_prova(p, scritto, dedalo_esecuzioni._creati_da_dedalo(p)):
-        # 17/11, progetto client: ~25 chiamate a rifare il proprio check.py con la soluzione ferma.
+        # 17/11: ~25 chiamate a rifare il proprio check.py con la soluzione ferma.
         # Creazione + due modifiche di fila al solo controllo: si chiude il giro.
         conti[chiave] = conti.get(chiave, 0) + 1
         # 18/11, E5: nei compiti di ricerca il «controllo» è il lavoro stesso (uno script che interroga fonti
@@ -3495,7 +3537,7 @@ def _rifiuto_senza_controllo(p: Path, file: str) -> str:
 
     stato, chiave = guardia_uscita.stato_estensioni(), str(p.resolve())
     relativo = file.strip().removeprefix("./")
-    # Un controllo e' un file di prova nuovo, o gia' creato da Dedalo (progetto client: la
+    # Un controllo e' un file di prova nuovo, o gia' creato da Dedalo (la
     # riscrittura di un check.py del tentativo prima veniva rifiutata come «soluzione»).
     e_controllo = bool(_NOME_PROVA.search(Path(relativo).name)) and (
         not (p / relativo).exists()
@@ -3513,7 +3555,7 @@ def _rifiuto_senza_controllo(p: Path, file: str) -> str:
     if not motivo or chiave in rifiuti:
         return ""
     rifiuti.add(chiave)
-    # 20/11, pod progetto client: il rifiuto chiede un controllo nuovo; scriverlo non e' «solo il controllo».
+    # 20/11 (pod): il rifiuto chiede un controllo nuovo; scriverlo non e' «solo il controllo».
     stato.setdefault("dedalo_scritture_controllo", {})[chiave] = 0
     guardia_uscita.scatto("dedalo.rifiuto_senza_controllo", file)
     return "REFUSED: " + motivo + ". Then write the solution."
@@ -3646,7 +3688,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             # 01/10: senza la strada il modello allucinava un [IMMAGINE:] (0/2 a
             # temperatura 0); con la strada chiama clona_progetto 3/3.
             return (f"'{nome}' does not exist in the sandbox: create it first with "
-                    f"clone_project(nome='{nome}'), then retry execute_task.")
+                    f"clone_project(name='{nome}'), then retry execute_task.")
         if _e_kairos_vivo(p):
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.kairos_vivo_rifiutato")
@@ -3654,7 +3696,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         _checkpoint(p)
         _registra_stato_lavoro(p)
         if cerca and not file:
-            # progetto client O2 16/11: 4 chiamate con `cerca` e senza `file`. Il file e' quello
+            # O2 16/11: 4 chiamate con `cerca` e senza `file`. Il file e' quello
             # che contiene il blocco, se e' uno solo.
             # Solo i file tracciati (il checkpoint li ha appena aggiunti): niente target/ o node_modules/.
             candidati = [f for f in _git(["ls-files"], p).splitlines()
@@ -3662,17 +3704,17 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             if len(candidati) != 1:
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.cerca_file_ambiguo", len(candidati))
-                return (f"`cerca` found in {len(candidati)} files: pass `file` too "
+                return (f"`search` found in {len(candidati)} files: pass `file` too "
                         "(path relative to the project).")
             file = candidati[0]
         if file and cerca:
-            # O2 16/11: Dedalo riscriveva il file intero a ogni passo (progetto client
-            # ~9.400 caratteri per chiamata); ora si sostituisce solo il blocco.
+            # O2 16/11: Dedalo riscriveva il file intero a ogni passo
+            # (~9.400 caratteri per chiamata); ora si sostituisce solo il blocco.
             bersaglio = (p / file.strip()).resolve()
             if p.resolve() not in bersaglio.parents or not bersaglio.is_file():
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.cerca_file_inesistente", file)
-                return f"{file} does not exist: pass the whole file in `content`, without `cerca`."
+                return f"{file} does not exist: pass the whole file in `content`, without `search`."
             attuale = bersaglio.read_text(encoding="utf-8", errors="replace")
             volte = attuale.count(cerca)
             if volte != 1:
@@ -3681,7 +3723,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.cerca_non_unico", volte)
                 _riapri_riletture(bersaglio)
-                return (f"`cerca` (the SEARCH lines) found {volte} times in {file}, it must be found exactly once: "
+                return (f"`search` (the SEARCH lines) found {volte} times in {file}, it must be found exactly once: "
                         "copy a longer block verbatim from the file (cat it first if unsure).")
             contenuto = attuale.replace(cerca, contenuto, 1)
         if file and (contenuto or not istruzioni):
@@ -3702,8 +3744,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.file_intero_riduce_sorgente", file)
                 return (f"REFUSED: this would replace {file} ({ridotto[0]} lines) with {ridotto[1]} lines. "
-                        "Nothing was written. To change part of it, use execute_task with file, cerca and "
-                        "contenuto; to keep it as it is, do not return it.")
+                        "Nothing was written. To change part of it, use execute_task with file, search and "
+                        "content; to keep it as it is, do not return it.")
             # A whole-file write that drops existing top-level definitions is a truncated copy, not a fix.
             # Removing one on purpose stays possible with `cerca` (the block shown, nothing else lost).
             if (not cerca and p.resolve() in esistente.parents
@@ -3714,7 +3756,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                 return (f"REFUSED: this whole-file write of {file} would delete {len(tolte)} existing "
                         f"definitions ({', '.join(tolte[:8])}{', ...' if len(tolte) > 8 else ''}). "
                         "Nothing was written. Change only the lines that need it: execute_task with file, "
-                        "cerca (the current lines, copied) and contenuto.")
+                        "search (the current lines, copied) and content.")
             if rifiuto := _rifiuto_fuori_dal_verdetto(p, file, visto) or _rifiuto_senza_controllo(p, file):
                 return rifiuto
             scritto = scrivi_file(p, file, contenuto, contesto=visto)
@@ -3729,7 +3771,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             guardia_uscita.scatto("dedalo.task_senza_contenuto")
             return "nothing to write: pass `file` and `content`, or `instructions`."
         if config.DEDALO_SENZA_DELEGA:
-            # 16/11, progetto client: lo scrittore e' lo stesso modello di Dedalo. Delegare a lui il file
+            # 16/11: lo scrittore e' lo stesso modello di Dedalo. Delegare a lui il file
             # intero lo genera una volta nel sotto-giro (~1.800 token) e Dedalo lo riscrive per
             # intero subito dopo. Il file lo scrive Dedalo, una volta sola.
             from kairos.core import guardia_uscita
@@ -3961,7 +4003,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         if not p.is_dir():
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.progetto_inesistente_comando", nome)
-            # 02/10, progetto client: col nome sbagliato si rispondeva «cargo non c'e'»
+            # 02/10: col nome sbagliato si rispondeva «cargo non c'e'»
             # (docker lanciato in una cartella inesistente) e Dedalo ci credeva.
             return (f"'{nome}' does not exist in the sandbox: check the project "
                     "name with list_projects.")
@@ -3981,7 +4023,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         )
         if argomenti and argomenti[0] == "rm" and len(argomenti) > 1 \
                 and not any(a.startswith("-") for a in argomenti[1:]):
-            # 08/10, progetto client: un check.go di Dedalo nel pacchetto sbagliato
+            # 08/10: un check.go di Dedalo nel pacchetto sbagliato
             # rompeva la compilazione e Dedalo non poteva toglierlo (15 chiamate, poi
             # il Ciclope). Kairos non cancella mai: un file creato da Dedalo (non nel
             # checkpoint del progetto) si sposta in .cestino_dedalo/, che i compilatori
@@ -3993,7 +4035,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                 return (avviso_nome + "Not running: the project has no starting point, "
                         "I cannot tell which files are yours. Rewrite the file instead of removing it.")
             # nel checkpoint (HEAD) = c'era gia'; i file nuovi di Dedalo non ci sono.
-            # 08/10 notte, progetto client: ogni intervento committa un checkpoint, quindi il
+            # 08/10 notte: ogni intervento committa un checkpoint, quindi il
             # check.go del Dedalo precedente era in HEAD e non si poteva togliere. Sono di
             # Dedalo i file che ha CREATO lui (registro di scrivi_file); review codex 09/10:
             # dedurli dai commit «checkpoint» prendeva anche i file dell'utente.
@@ -4011,7 +4053,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     continue
                 cestino = p / ".cestino_dedalo"
                 cestino.mkdir(exist_ok=True)
-                f.rename(cestino / f"{f.name}.{int(time.time())}")
+                f.rename(cestino / f"{f.name}.{time.time_ns()}")  # Windows refuses an existing target
                 spostati.append(arg)
             if spostati:
                 from kairos.core import guardia_uscita
@@ -4074,7 +4116,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     f"commands: {', '.join(w.strip() for w in _CMD_WHITELIST)}. "
                     "Continue without it: verify with one of these or by rereading "
                     "the code, and in the result write what you could not test." + coda_scrittura)
-        # 08/10, progetto client: `ls /`, `find /`, `cat /benchmarks/...` giravano
+        # 08/10: `ls /`, `find /`, `cat /benchmarks/...` giravano
         # davvero fuori dalla gabbia (40 chiamate a giro a cercare i test nascosti).
         # Fuori dal progetto vale solo cio' che la richiesta nomina (la cartella
         # dell'utente su cui gira il suo script); senza richiesta non si limita.
@@ -4085,7 +4127,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         )
         # 10/10 g2/g3: vedi `_citati_assoluti_da_richiesta` (// e relativi src/main).
         citati = _citati_assoluti_da_richiesta(richiesta)
-        # 08/10, progetto client: `cat > file.h << 'EOF'` girava come `cat` con
+        # 08/10: `cat > file.h << 'EOF'` girava come `cat` con
         # argomenti strani; i file corretti non venivano mai scritti, per 40 chiamate.
         # 08/10 notte, ablazione sui 10 Dedalo peggiori: 139 `cat > file << 'EOF'`
         # rifiutati nel giro, e il vizio resta con qualunque prompt. Il contenuto e'
@@ -4103,8 +4145,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         if heredoc and config.DEDALO_NO_SCRITTURA_SHELL:
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.heredoc_instradato", file)
-            # 17/11, progetto client: la scrittura via shell aggirava registro, controllo rosso-prima e diff.
-            # Il Dedalo fresco ha esegui_task solo sul codice (dal 25/11; prima solo esegui_comando, progetto client: 126 heredoc rifiutati, mai
+            # 17/11: la scrittura via shell aggirava registro, controllo rosso-prima e diff.
+            # Il Dedalo fresco ha esegui_task solo sul codice (dal 25/11; prima solo esegui_comando: 126 heredoc rifiutati, mai
             # scritto un file): la stessa scrittura passa da esegui_task, con gli stessi controlli.
             esito = _esegui_task_su(nome, p, "", file, contenuto, run_context)
             # La coda solo a file sul disco: dopo un rifiuto non c'e' niente da provare.
@@ -4221,7 +4263,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     "read-only: no -exec, -delete, -ok, -fprint, -fls. "
                     "Continue without it: verify with ls or grep.")
         # 06/10: dopo il primo runner vuoto Dedalo richiamava go test a oltranza
-        # (alphametics: STOP ×12). Non rieseguire: la prova e' gia' registrata.
+        # (one task: STOP x12). Non rieseguire: la prova e' gia' registrata.
         if _e_test_runner(c) and not _prova_propria(c) and _runner_gia_assente(ctx, p):
             # come _esito_o_stop: niente comandi letterali (java-connect g1)
             n = len(_prove_test_assenti(ctx, p))
@@ -4241,7 +4283,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             from kairos.core import guardia_uscita
             guardia_uscita.registra_prova_mancante("dedalo", str(p.resolve()), False)
         argv = _argomenti(c)
-        # `java` e' runtime whitelist (10/10 alphametics): se manca non deve
+        # `java` e' runtime whitelist (10/10): se manca non deve
         # cadere nel ramo FileNotFoundError da ls/cat («scrivi script .py») —
         # java-bottle-song g1 20261010-033714-3 riga 82: Dedalo macinava
         # python -c / which javac dopo quel messaggio.
@@ -4289,7 +4331,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     return non_verificabile
                 # L'argv e' gia' validato: ripassarlo in shlex perde le barre Windows.
                 # Il progetto e' montato solo in /w: il suo path assoluto dell'host diventa /w
-                # (18/11, progetto client: «No such file» e un lavoro verificato annullato).
+                # (18/11: «No such file» e un lavoro verificato annullato).
                 # shortcut: solo il path del progetto, con «/»; un path Windows resta col resto in «\».
                 radice = str(p.resolve())
                 argv = [a.replace(radice, "/w") for a in argv]
@@ -4300,7 +4342,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     rust = [
                         "-e", "RUSTUP_HOME=/tmp/rustup",
                         "-e", "CARGO_HOME=/tmp/cargo",
-                        "-e", "PATH=/tmp/cargo/bin:/usr/local/progetto client:/usr/local/sbin:"
+                        "-e", "PATH=/tmp/cargo/bin:/usr/local/go/bin:/usr/local/sbin:"
                         "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                         "--mount",
                         f"type=image,source={immagine},target=/tmp/rustup,"
@@ -4353,7 +4395,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         elif argv[0] in ("python", "python3"):
             argv = [interprete, *argv[1:]]
         if argv[0] == "git":
-            # 08/10 notte, progetto client e progetto client: git status suggeriva
+            # 08/10 notte: git status suggeriva
             # «git restore --staged», fuori whitelist, e Dedalo ci girava intorno.
             argv = ["git", "-c", "advice.statusHints=false", *argv[1:]]
         argv = _rinforza_jest(argv, p)
@@ -4722,7 +4764,7 @@ register_daimon(DaimonSpec(
         # nel banco ha fatto aspettare 2 minuti e mezzo un turno dell'admin.
         # 01/10: via cursor e codex, solo qwen3.6 (regola del 29/09). Lo
         # scrittore ripiegava su codex:gpt-5.4-mini, che non rispetta il formato
-        # dei file (cursor sulla scatola nera di progetto client).
+        # dei file (cursor su una scatola nera).
         "codice": ("localrouter:lmstudio:qwen3.6-35b-a3b",),
     },
     workspace=True,
@@ -4887,7 +4929,7 @@ def file_nominati_nella_richiesta(richiesta: str, tetto: int = 15_000, tetto_imp
         trovati = [
             f for f in DEDALO_ROOT.rglob(Path(nome).name)
             if f.is_file() and not {".git", ".cestino_dedalo", "node_modules", "build", "target"} & set(f.parts)
-            and str(f).endswith(nome)
+            and f.as_posix().endswith(nome)
         ]
         if len(trovati) != 1:
             continue
@@ -4912,7 +4954,7 @@ def file_nominati_nella_richiesta(richiesta: str, tetto: int = 15_000, tetto_imp
         blocchi.append(blocco)
         allegati.add(trovati[0].resolve())
         usati += len(blocco)
-    # 08/10 sera, progetto client: Dedalo leggeva con cat, uno per chiamata, i file del
+    # 08/10 sera: Dedalo leggeva con cat, uno per chiamata, i file del
     # progetto che la richiesta non incolla (interface.go, impl1..4.go). Se la
     # richiesta nomina un progetto della gabbia ed e' piccolo, si allega il resto.
     progetti = [d for d in DEDALO_ROOT.iterdir() if d.is_dir() and d.name in (richiesta or "")]

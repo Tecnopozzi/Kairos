@@ -85,6 +85,9 @@ def _used_in_block(name: str, block: str) -> bool:
 # when a changed line lies in the body of a definition of that name in the current file: an edited body keeps its name on an
 # unchanged line. Hunk headers and context lines never count. `--list` prints only the absent names,
 # after a marker line so that a client without python3 is not read as «nothing absent».
+# Ceiling: the diff is the one of the client's own git. WSL on a Windows checkout ignores the host's
+# core.autocrlf and shows every line of a CRLF file as added, so an absent name can read as delivered
+# (docs/GOTCHA_5060.md).
 DECLARED_CHECK = r"""
 import os, re, subprocess, sys
 
@@ -407,7 +410,7 @@ def _write_paths(arguments: dict[str, Any], command: str) -> list[str]:
     python = re.search(r"\bpython[\d.]*\s+[^\n]*?<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\1(?:\n|$)", command, re.S)
     scripts = [python[2]] if python else []
     for words in parts:
-        if words and re.fullmatch(r'python[\d.]*', words[0]) and '-c' in words:
+        if words and re.fullmatch(r'python[\d.]*(?:\.exe)?', words[0]) and '-c' in words:
             index = words.index('-c') + 1
             scripts.extend(words[index:index + 1])
     from kairos.core.verifica_completamento import _modifies_files
@@ -601,9 +604,13 @@ def check_order(state: dict[str, Any]) -> Verdetto | None:
     """Only the order and subsequent tool steps belong in the compliance check."""
     from .ciclope import check_order as judge
 
+    from kairos.core.proof_runs import step_facts
+
     boundary = max(state['ciclope_order_step'], state.get('ciclope_checked_step', 0))
-    steps = [model_step(step, step=boundary + n) for n, step in
-             enumerate(state['storia_chiamate'][boundary:], start=1)]
+    # Facts over the whole run: an edit without --file names the file opened earlier.
+    facts = step_facts(state['storia_chiamate'])
+    steps = [{**model_step(step, step=boundary + n), 'engine_record': facts[boundary + n - 1]}
+             for n, step in enumerate(state['storia_chiamate'][boundary:], start=1)]
     if not steps:
         return None
     meaningful = [step for step in steps if not _noop_step(step)]

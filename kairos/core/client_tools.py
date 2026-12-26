@@ -12,7 +12,9 @@ import hashlib
 import json
 import queue
 import re
+import shlex
 import time
+import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -96,16 +98,46 @@ def posix_shell_tool(definition: dict[str, Any] | None) -> bool:
     return definition is not None and not re.search(r"powershell|cmd\.exe", json.dumps(definition), re.IGNORECASE)
 
 
-# Output only a Windows client prints: Git Bash/MSYS `uname`, pytest's platform line, a drive path
-# (doubled backslashes too, as a JSON-escaped transcript carries them), cmd's unknown command.
+# Windows runtime signals: uname, pytest and cmd errors.
+# A path alone may belong to source read by a probe on Linux.
 _WINDOWS_OUTPUT = re.compile(
-    r"MINGW(?:32|64)_NT|MSYS_NT|CYGWIN_NT|\bplatform win32\b|\b[A-Za-z]:\\{1,2}[\w .-]+\\"
-    r"|is not recognized as an internal or external command")
+    r"MINGW(?:32|64)_NT|MSYS_NT|CYGWIN_NT|\bplatform win32\b"
+    r"|is not recognized as an internal or external command", re.MULTILINE)
+
+# A frame alone can be diff context or file content; require the runtime traceback header.
+_WINDOWS_TRACEBACK = re.compile(
+    r"^Traceback \(most recent call last\):\r?\n[ \t]+File [\"'][A-Za-z]:\\{1,2}[\w .-]+\\",
+    re.MULTILINE)
 
 
-def windows_output(text: str) -> bool:
-    """Whether a client's output shows it runs on Windows."""
-    return bool(_WINDOWS_OUTPUT.search(text))
+def windows_output(text: str, *, command: str = '') -> bool:
+    """Whether client output shows Windows, keeping file readbacks out of traceback evidence."""
+    runtime_signal = bool(_WINDOWS_OUTPUT.search(text))
+    try:
+        payload = json.loads(text)
+    except (ValueError, TypeError):
+        payload = None
+    if isinstance(payload, str):
+        text = payload
+    elif isinstance(payload, dict):
+        text = '\n'.join(payload[key] for key in ('stdout', 'stderr', 'output')
+                         if isinstance(payload.get(key), str))
+    # Separate streams identify genuine errors even when stdout contains a complete traceback.
+    errors = payload['stderr'] if isinstance(payload, dict) and isinstance(payload.get('stderr'), str) else text
+    if runtime_signal or _WINDOWS_OUTPUT.search(text):
+        return True
+    if not _WINDOWS_TRACEBACK.search(errors):
+        return False
+    if not (isinstance(payload, dict) and isinstance(payload.get('stderr'), str)):
+        # A file readback can print a complete traceback. Without separate stderr, abstain.
+        words = shlex.shlex(command, posix=True, punctuation_chars=True)
+        words.whitespace_split = True
+        try:
+            if any(word.replace('\\', '/').rsplit('/', 1)[-1].lower() in {'cat', 'cat.exe'} for word in words):
+                return False
+        except ValueError:
+            return False
+    return True
 
 
 class BridgeClosed(Exception):
@@ -151,29 +183,35 @@ class ClientBridge:
                 self.call(definition['name'], arguments, heartbeat=True)
 
     def call(self, name: str, arguments: dict[str, Any], *, heartbeat: bool = False, observation: bool = False,
-             review_completion: bool = False) -> str:
+             review_completion: bool = False, closing: bool = False) -> str:
         """Emit the call to the client and wait for its raw result, kept whole.
 
         An answer given by the engine itself never reaches the client: at
         ``CLIENT_INTERNAL_ANSWERS_MAX`` in a row the worker's run stops, so one client
-        step cannot hold an unbounded number of model calls.
+        step cannot hold an unbounded number of model calls. ``closing`` marks the engine's own
+        closing call, outside any daimon run: there an engine answer is a delivery hold, never a stop.
         """
         from kairos.core import llm
 
         probe = heartbeat or observation
+
+        def internal(answer: str) -> str:
+            # The engine's closing call runs outside any daimon run, where no stop is caught:
+            # an engine answer there holds delivery and returns to the worker.
+            return 'Delivery stopped once: ' + answer if closing else self._internal(probe, answer)
         definition = next((t['function'] for t in self.tools if t['function']['name'] == name), None)
         if definition is None:
-            return self._internal(probe, f"ERROR: invalid arguments for {name}: unknown client tool")
+            return internal(f"ERROR: invalid arguments for {name}: unknown client tool")
         schema = definition.get('parameters') or {'type': 'object', 'properties': {}}
         errors = list(ClientValidator(schema).iter_errors(arguments))
         if errors:
-            return self._internal(probe, f"ERROR: invalid arguments for {name}: {errors[0].message}")
+            return internal(f"ERROR: invalid arguments for {name}: {errors[0].message}")
         # A string schema alone accepts empty commands, which terminal clients cannot execute.
         for key, spec in (schema.get('properties') or {}).items():
             if (isinstance(spec, dict) and spec.get('type') == 'string'
                     and (key in {'command', 'cmd'} or 'command' in spec.get('description', '').lower())
                     and key in arguments and not str(arguments[key]).strip()):
-                return self._internal(probe, f"ERROR: invalid arguments for {name}: {key} must contain a command")
+                return internal(f"ERROR: invalid arguments for {name}: {key} must contain a command")
         # La consegna puo' partire dal worker, prima della chiusura del canale.
         # Il contratto viene dal client: nessun nome di comando e' speciale qui.
         if self.terminal_contract is not None and not heartbeat:
@@ -182,8 +220,7 @@ class ClientBridge:
             if name == tool and isinstance(value, str) and _chained_terminal(value, command):
                 # The client recognises its terminal command only as the whole command
                 # (for example, `cd ... && submit` is not a recognised command).
-                return self._internal(
-                    probe,
+                return internal(
                     f"ERROR: `{command}` concludes the session and the client accepts it only as the "
                     f"whole command. Run the other commands in a separate call, then send `{command}` alone.")
             if name == tool and isinstance(value, str) and (
@@ -195,8 +232,11 @@ class ClientBridge:
                     from kairos.core.router_engine import _ricorda_verdetto
 
                     _ricorda_verdetto("NON FATTO", gap)
-                    return self._internal(probe, "OUTCOME: NOT DONE\nDEDALO_TASK: " + gap)
+                    return internal("OUTCOME: NOT DONE\nDEDALO_TASK: " + gap)
                 if handover := self.completion_state.pop('red_run_handover', ''):
+                    if closing:
+                        # The judge keeps the evidence in red_run_evidence.
+                        return internal(handover)
                     # The repeated refusal ends here: the Demiurge judges the measured evidence.
                     from kairos.core.daimon import ferma_corsa
 
@@ -220,16 +260,34 @@ class ClientBridge:
             from kairos.core.proof_runs import first_edit_refusal
 
             if refusal := first_edit_refusal(self.completion_state, name, arguments):
-                return self._internal(probe, refusal)
+                return internal(refusal)
+        # The optional rerun yields control before consuming the delivery reserve.
+        budget = self.completion_state.get('untested_input_budget')
+        if not probe and budget and (
+                self.completed_calls - budget['start'] >= budget['calls']
+                or (self.remaining_steps is not None and self.remaining_steps <= budget['reserve'])):
+            from kairos.core import guardia_uscita
+            from kairos.core.daimon import ferma_corsa
+
+            self.completion_state.pop('untested_input_budget', None)
+            if closing:
+                return internal('The additional input round reached its step budget. Review the recorded evidence.')
+            guardia_uscita.stato_estensioni()['completion_review'] = {
+                'reason': 'untested_input_budget', 'verdict': None, 'evidence': [],
+            }
+            ferma_corsa('The additional input round reached its step budget. Review the recorded evidence.')
         self.last_arguments[name] = dict(arguments)
         wire_arguments = dict(arguments)
-        # Only the engine's own diff probe carries the stat: worker commands reach the client verbatim.
+        # Only the engine probe carries the diff fingerprint; worker reads stay literal.
         # The stat wrapper is POSIX sh: a PowerShell/cmd client keeps its probe as written.
         measuring = observation and self.completion_state.pop('diff_probe_measure', None)
         if measuring and posix_shell_tool(definition):
             wire_arguments[measuring] = _with_diff_stat(str(arguments[measuring]))
         else:
             measuring = None
+        # The worker command stays literal, including on Git Bash: no growth
+        # toward the Windows limit of 8191 characters. Status comes from the client;
+        # without structured metadata it stays unknown, including on POSIX.
         event = ("call", name, json.dumps(wire_arguments, ensure_ascii=False))
         # Engine probes are read-only measurements: the channel must not dress them as worker commands.
         self.outbox.put(event + ("engine",) if heartbeat or observation else event)
@@ -243,7 +301,10 @@ class ClientBridge:
                 if isinstance(result, BaseException):
                     raise result
                 self.internal_answers = 0
-                self.windows_client = self.windows_client or windows_output(str(result))
+                command = '\n'.join(str(arguments.get(key, '')) for key, spec in (schema.get('properties') or {}).items()
+                                    if isinstance(spec, dict) and (key in {'command', 'cmd'}
+                                        or 'command' in spec.get('description', '').lower()))
+                self.windows_client = self.windows_client or windows_output(str(result), command=command)
                 if measuring:
                     result, fingerprint = _read_diff_stat(str(result))
                     self.completion_state['diff_probe_fingerprint'] = fingerprint
@@ -327,6 +388,47 @@ def _read_diff_stat(output: str) -> tuple[str, str | None]:
     return original + trailer, hashlib.sha256(stat.encode()).hexdigest()
 
 
+_SECTION = re.compile(r'\n\[engine-section (\w+)\]\n(.*?)\n\[/engine-section \1 (\d+)\]\n', re.DOTALL)
+
+
+def with_sections(probes: dict[str, str]) -> str:
+    """One client command: each named probe in its own section, then the tree's stat.
+
+    A section closes with the count of its printable ASCII characters: a client that clips long
+    outputs, even inside a section, is told apart from one that returned it whole.
+    """
+    parts = []
+    for name, probe in probes.items():
+        parts.append('_k_section=$( {\n' + probe + '\n} 2>&1 )\n'
+                     f"printf '\\n[engine-section {name}]\\n%s\\n[/engine-section {name} %s]\\n' "
+                     '"$_k_section" '
+                     '"$(printf %s "$_k_section" | LC_ALL=C tr -cd \' -~\' | wc -c | tr -d \' \')"')
+    return _with_diff_stat('\n'.join(parts))
+
+
+def read_sections(output: str) -> dict[str, str]:
+    """The sections of a ``with_sections`` output that came back whole.
+
+    Each section reads as if its probe had been sent alone, with the client's own trailer.
+    """
+    found = list(_SECTION.finditer(output))
+    header = output[:found[0].start()] if found else ''
+    trailer = output[found[-1].end():] if found else ''
+    return {m[1]: header + (m[2] + '\n' if m[2] else '') + trailer for m in found
+            if sum(' ' <= char <= '~' for char in m[2]) == int(m[3])}
+
+
+def tree_state(bridge: ClientBridge) -> str | None:
+    """What a measurement of the working tree stays valid for, or None when nothing is known.
+
+    The measured fingerprint; without one (no commit yet, a clipped stat) the current worker step,
+    since only a worker step changes the tree.
+    """
+    fingerprint = bridge.completion_state.get('diff_probe_fingerprint')
+    step = getattr(bridge, 'completed_calls', None)
+    return fingerprint if fingerprint is not None or step is None else f'step {step}'
+
+
 def _command_key(bridge: ClientBridge) -> str | None:
     """The command parameter `_client_probe` will fill, or None when the stat cannot ride along."""
     if bridge.terminal_contract is not None:
@@ -345,9 +447,9 @@ def cached_diff_probe(command: str) -> str | None:
         return None
     state = bridge.completion_state
     cache = state.setdefault('diff_probe_cache', {})
-    fingerprint = state.get('diff_probe_fingerprint')
+    current = tree_state(bridge)
     previous = cache.get(command)
-    if fingerprint is not None and previous is not None and previous[0] == fingerprint:
+    if current is not None and previous is not None and previous[0] == current:
         return previous[1]
     from kairos.core.router_engine import _client_probe
 

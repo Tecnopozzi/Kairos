@@ -5,7 +5,7 @@ Copy it to `~/.pi/agent/models.json` (or merge its `providers.kairos` entry
 into your file), replace `my-model`, then:
 
 ```sh
-export KAIROS_OPENAI_API_KEY=choose-a-secret
+export KAIROS_OPENAI_API_KEY=choose-a-long-secret
 pi --model kairos/localrouter:my-model
 ```
 
@@ -28,7 +28,7 @@ Run on 23/12/2026 with Pi 1.11.0 (Node 22) against the engine in front of the
 the full engine:
 
 ```sh
-KAIROS_OPENAI_API_KEY=demo-key pi --model kairos/localrouter:stub-model -p "Say hello"
+KAIROS_OPENAI_API_KEY=demo-key-0123456789 pi --model kairos/localrouter:stub-model -p "Say hello"
 ```
 
 ```text

@@ -96,7 +96,7 @@ def test_declared_ceiling_overrides_the_detected_platform(monkeypatch):
 
 @pytest.mark.parametrize('output, windows', [
     ('platform win32 -- Python 3.12.0, pytest-8.0.0', True),
-    ('File "C:\\Users\\dev\\repo\\a.py", line 3', True),
+    ('Traceback (most recent call last):\n  File "C:\\Users\\dev\\repo\\a.py", line 3', True),
     ("'python3' is not recognized as an internal or external command", True),
     ('platform linux -- Python 3.12.0, pytest-8.0.0', False),
     ('File "/home/dev/repo/a.py", line 3', False)])

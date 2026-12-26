@@ -16,7 +16,7 @@ You need a model server that speaks the OpenAI API (llama.cpp server, vLLM,
 LM Studio, Ollama, a gateway) and its base URL.
 
 ```sh
-export KAIROS_OPENAI_API_KEY=choose-a-secret        # clients send this as Bearer token
+export KAIROS_OPENAI_API_KEY=choose-a-long-secret        # clients send this as Bearer token
 export LOCALROUTER_API_BASE=http://127.0.0.1:8080/v1 # your model server
 export LOCALROUTER_API_KEY=unused                    # any non-empty value, see Limits
 uv run kairos-engine
@@ -41,7 +41,7 @@ List the models. The engine reads your server's `/v1/models` and prefixes each
 id with `localrouter:`:
 
 ```sh
-curl -H "Authorization: Bearer choose-a-secret" http://127.0.0.1:9201/v1/models
+curl -H "Authorization: Bearer choose-a-long-secret" http://127.0.0.1:9201/v1/models
 ```
 
 ```json
@@ -51,7 +51,7 @@ curl -H "Authorization: Bearer choose-a-secret" http://127.0.0.1:9201/v1/models
 Send a request with the full id:
 
 ```sh
-curl -H "Authorization: Bearer choose-a-secret" -H 'Content-Type: application/json' \
+curl -H "Authorization: Bearer choose-a-long-secret" -H 'Content-Type: application/json' \
   http://127.0.0.1:9201/v1/chat/completions \
   -d '{"model":"localrouter:my-model","messages":[{"role":"user","content":"Hello"}]}'
 ```
@@ -66,7 +66,7 @@ with the OpenAI Python SDK:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:9201/v1", api_key="choose-a-secret")
+client = OpenAI(base_url="http://127.0.0.1:9201/v1", api_key="choose-a-long-secret")
 reply = client.chat.completions.create(
     model="localrouter:my-model",
     messages=[{"role": "user", "content": "Hello"}],
@@ -83,7 +83,7 @@ Exported variables win over the file (`kairos/config.py`).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KAIROS_OPENAI_API_KEY` | none (required) | Secret that clients send as `Authorization: Bearer <key>`. |
+| `KAIROS_OPENAI_API_KEY` | none (required, at least 16 characters) | Secret that clients send as `Authorization: Bearer <key>`. |
 | `KAIROS_OPENAI_HOST` | `127.0.0.1` | Listen address. |
 | `KAIROS_OPENAI_PORT` | `9201` | Listen port. |
 | `KAIROS_USO` | `modello` | Must stay `modello`: the endpoint is a model service only. |
@@ -92,6 +92,7 @@ Exported variables win over the file (`kairos/config.py`).
 | `KAIROS_TEMPO_TURNO_S` | `0` | Time budget of one turn, in seconds. `0` keeps the built-in cycle limits. |
 | `KAIROS_OPENAI_QUEUE_CAP` | `32` | Requests waiting for the same model before the engine answers `429 queue_full`. |
 | `KAIROS_OPENAI_CONVERSATION_CACHE_SIZE` | `256` | Conversations kept in memory when the client sends `X-Kairos-Conversazione`. |
+| `KAIROS_SERVE_MODELS` | empty | Extra cloud model ids to serve beside the `localrouter:` catalog, comma-separated (for example `openrouter:vendor/model`). `kairos-engine --serve-model ID` (repeatable) adds to them. See "Serving a cloud model". |
 
 ### Model server
 
@@ -263,7 +264,9 @@ A client that disconnects stops the turn.
 | 500 | `engine_failure` | The engine could not finish. The body carries `kairos.story`, the list of steps it ran. |
 
 Usage is reported per response in `usage`, with
-`prompt_tokens_details.cached_tokens`. In a tool loop each response reports
+`prompt_tokens_details.cached_tokens` and
+`completion_tokens_details.reasoning_tokens` (0 when the provider does not send
+them). A malformed provider usage counts as zero and is logged. In a tool loop each response reports
 the tokens spent since the previous response (`openai_engine.py:_usage`).
 
 ## The production log
@@ -285,24 +288,10 @@ of a request is written to a per-request SQLite log, with secrets masked before 
 - **State in RAM.** A paused turn waits at most 15 minutes for each tool
   result, then expires. At most 128 paused turns and 64 MiB of retained state.
   A restart loses every paused turn.
-- **Only catalog models.** `/v1/models` and the model check use only the
-  `localrouter:` catalog. A cloud model id (for example `openrouter:...`) is
-  refused with `404` even if its API key is set. To drive a cloud model, start
-  the channel from your own launcher and replace the catalog function:
-
-  ```python
-  import os
-
-  os.environ.setdefault("KAIROS_SICUREZZA", "aperto")   # before any kairos import
-  from kairos.extensions.channels import openai_api
-
-  openai_api.served_models = lambda: ["openrouter:vendor/model"]
-  openai_api.OpenAIChannel().start(None)
-  ```
-
-  Run it with `uv run python launcher.py`, with `KAIROS_PROFILO=cloud`, the
-  provider key (`OPENROUTER_API_KEY`) and `KAIROS_CONTESTO_TOKEN` set to the
-  model's window.
+- **Declared models only.** `/v1/models` and the model check use the
+  `localrouter:` catalog plus the ids declared with `KAIROS_SERVE_MODELS` or
+  `--serve-model`. Any other id gets `404 model_not_found`, even if its API key
+  is set.
 - **Empty server key.** With `LOCALROUTER_API_KEY` unset the engine sends the
   header `Authorization: Bearer ` (trailing space). The HTTP client rejects it,
   the catalog read fails and `/v1/models` returns `503`. Set any non-empty key.
@@ -310,6 +299,51 @@ of a request is written to a per-request SQLite log, with secrets masked before 
   Start the model server before the engine, or wait 5 minutes after it comes up.
 - **Client shell.** Client tools often call `bash`, `printf` or `mv`. Those
   need a POSIX shell on the client machine. The engine itself does not.
+
+## Serving a cloud model
+
+Declare the cloud id and the engine serves it like a catalog model
+(`kairos/extensions/channels/openai_api.py:served_models`):
+
+```sh
+export KAIROS_OPENAI_API_KEY=choose-a-long-secret
+export OPENROUTER_API_KEY=...            # the provider's usual key variable
+export KAIROS_SICUREZZA=aperto           # cloud calls without a PII filter
+export KAIROS_PROFILO=cloud KAIROS_CONTESTO_TOKEN=1050000   # the model's window
+uv run kairos-engine --serve-model openrouter:vendor/model
+```
+
+`--serve-model` is repeatable and takes comma-separated ids;
+`KAIROS_SERVE_MODELS=a,b` does the same from the environment, and the two add
+up. The prefix picks the provider (`config.resolve_model_provider`), which must
+be a registered cloud provider: `openrouter`, `google`, `anthropic`, `openai`
+or `groq`. Local ids (`localrouter:`, `ollama:`) cannot be declared; they are
+served from the LocalRouter catalog. The command stops at start, with one line
+on stderr and exit code 1, when:
+
+- an id is empty (`a,,b`, a trailing comma, `--serve-model ''`), has no
+  registered cloud prefix, an empty model, a space, or the name `kairos`:
+
+  ```text
+  kairos-engine: cannot serve 'gpt-x': a served model id is <provider>:<model> without spaces, e.g. openrouter:vendor/model, with provider one of anthropic, google, groq, openai, openrouter (LocalRouter models come from its catalog)
+  ```
+
+- `KAIROS_SICUREZZA` would refuse every call: `blindato`, or `protetto` (the
+  default) with no PII filter installed:
+
+  ```text
+  kairos-engine: KAIROS_SICUREZZA=protetto needs a PII filter and none is installed, so every call to openrouter:vendor/model would fail: set KAIROS_SICUREZZA=aperto
+  ```
+
+`create_app()` runs the same check, so a launcher of your own gets it too.
+With declared ids the engine loads its extensions at start, to know the
+registered providers; without them it still loads them on the first request.
+
+`/v1/models` lists the declared ids with `owned_by` set to their provider.
+When the LocalRouter catalog cannot be read, the declared ids stay listed and
+served, a request for a `localrouter:` id gets `503 service_unavailable` as
+before, and an undeclared cloud id gets `404 model_not_found` (the catalog never
+holds cloud ids); with no declared id `/v1/models` returns `503`.
 
 ## A real launch
 
@@ -331,7 +365,7 @@ export KAIROS_TRACCE_ROOT=./run/traces
 export KAIROS_PROFILI_MODELLI_YAML=./config/profili_modelli.yaml
 export KAIROS_OPENAI_API_KEY=$(python -c 'import secrets; print(secrets.token_hex(24))')
 export OPENROUTER_API_KEY=...            # your provider key
-uv run python launcher.py                # the launcher shown under Limits
+uv run kairos-engine --serve-model openrouter:anthropic/claude-opus-5.5   # the run used a launcher that patched served_models; the flag does the same
 ```
 
 with this per-model profile:

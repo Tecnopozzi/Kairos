@@ -6,7 +6,6 @@ import hashlib
 import json
 import logging
 import queue
-import re
 import threading
 import time
 import uuid
@@ -20,14 +19,6 @@ from kairos.extensions.observability import scatole_db
 
 logger = logging.getLogger("kairos.registro")
 _MASCHERA = "[MASCHERATO]"
-_SEGRETO = re.compile(r"(?:authorization|proxy_authorization|api_?key|access_token|refresh_token|id_token|token|password|secret|cookie|set_cookie)$", re.I)
-_CREDENZIALI_URL = re.compile(r"([a-z][a-z0-9+.-]*://)[^/\s@]+:[^/\s@]+@", re.I)
-_CHIAVE_URL = re.compile(r"([?&]key=)[^&#\s\"']+", re.I)
-_ASSEGNAZIONE = re.compile(
-    r'''(?ix)(\b(?:authorization|proxy-authorization)\s*[:=]\s*["']?)(?:bearer\s+|basic\s+)?[^\s,"'\r\n}]+|'''
-    r'''(\b(?:[\w-]*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret))\s*[=:]\s*["']?)[^\s&,"'\r\n}]+|'''
-    r'''(--(?:api[_-]?key|token|password|secret)\s+)[^\s"']+'''
-)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS registro (
  id TEXT PRIMARY KEY, chiamata_id INTEGER NOT NULL UNIQUE, scope TEXT NOT NULL,
@@ -41,6 +32,7 @@ CREATE INDEX IF NOT EXISTS registro_scadenza ON registro(ts);
 
 def maschera(valore: Any) -> Any:
     """Rimuove credenziali annidate e assegnazioni nei testi, prima della coda."""
+    from kairos.extensions.daimones.core.cliduco import cliduco
     if isinstance(valore, dict):
         fuori = {}
         for k, v in valore.items():
@@ -49,7 +41,7 @@ def maschera(valore: Any) -> Any:
             contatori = (k == "token" and isinstance(v, dict)
                          and set(v) <= {"cache_n", "prompt_n", "predicted_n"}
                          and all(isinstance(n, (int, float)) for n in v.values()))
-            sensibile = _SEGRETO.search(str(k).replace("-", "_")) and not contatori
+            sensibile = cliduco.nome_segreto(k) and not contatori
             fuori[str(k)] = _MASCHERA if sensibile else maschera(v)
         return fuori
     if isinstance(valore, (list, tuple)):
@@ -63,13 +55,7 @@ def maschera(valore: Any) -> Any:
             contenuto = None
         if isinstance(contenuto, (dict, list)):
             return json.dumps(maschera(contenuto), ensure_ascii=False)
-        from kairos.extensions.daimones.core.cliduco import cliduco
-        testo = _ASSEGNAZIONE.sub(lambda m: next(g for g in m.groups() if g is not None) + _MASCHERA, valore)
-        # The scheme pattern restarts at every letter: quadratic on long words (100 KB of output = minutes).
-        # Without "://" and "@" it cannot match, so the scan is skipped with the same result.
-        if "://" in testo and "@" in testo:
-            testo = _CREDENZIALI_URL.sub(lambda m: m[1] + _MASCHERA + "@", testo)
-        return cliduco.oscura(_CHIAVE_URL.sub(lambda m: m[1] + _MASCHERA, testo))
+        return cliduco.oscura(valore)
     if valore is None or isinstance(valore, (int, float, bool)):
         return valore
     metodo = getattr(valore, "model_dump", None)

@@ -178,18 +178,19 @@ def _review(state: dict[str, Any]) -> None:
     _requirement_review(_REQUEST)
 
 
-def _kind(command: str) -> str:
+def _kinds(command: str) -> list[str]:
+    # One client command carries the scan and the diffs of a judgment.
     if 'kairos-locations' in command or 'completion-location-facts' in command:
-        return 'location'
+        return ['location'] + ['diff'] * ('git diff HEAD' in command)
     if 'git restore' in command or ('git stash' in command and 'kairos-baseline' in command):
-        return 'restore'
+        return ['restore']
     if 'git diff' in command:
-        return 'diff'
-    return 'other'
+        return ['diff']
+    return []
 
 
 def _probe_kinds(commands: list[str]) -> list[str]:
-    return [kind for command in commands if (kind := _kind(command)) != 'other']
+    return [kind for command in commands for kind in _kinds(command)]
 
 
 def _judge_text(history: list[dict[str, Any]]) -> str:

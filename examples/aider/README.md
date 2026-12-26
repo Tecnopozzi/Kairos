@@ -28,7 +28,7 @@ Run on 23/12/2026 with Aider 0.86.2 against the engine in front of the
 [stub backend](../README.md), in an empty git repository:
 
 ```sh
-OPENAI_API_KEY=demo-key aider --yes-always --no-check-update --analytics-disable --message "Say hello"
+OPENAI_API_KEY=demo-key-0123456789 aider --yes-always --no-check-update --analytics-disable --message "Say hello"
 ```
 
 ```text

@@ -6,6 +6,7 @@ repository: tests/extensions/test_review_lotto_f_b4_cieco_unit.py.
 from __future__ import annotations
 
 import contextvars
+import os
 import re
 import shutil
 import subprocess
@@ -19,6 +20,8 @@ from kairos import config
 from kairos.core import client_tools, guardia_uscita, proof_runs, router_engine
 from kairos.core import verifica_completamento as vc
 from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
+
+from client_shell import SH, run_sh
 
 ORDER = 'commands meant to be run'
 ANY_REJECTION = 'DONE rejected'
@@ -323,12 +326,12 @@ def test_m3_a_valid_prompt_still_starts_dedalo(monkeypatch, clean_registries, co
 
 # --- B1/B2: the first-edit gate fails closed and asks from the edit's own directory ---------------
 
-posix = pytest.mark.skipif(shutil.which('sh') is None or shutil.which('git') is None, reason='needs sh and git')
+posix = pytest.mark.skipif(SH is None or shutil.which('git') is None, reason='needs sh and git')
 
 
 @pytest.fixture()
 def area() -> Any:
-    root = Path(tempfile.mkdtemp(dir='/var/tmp' if Path('/var/tmp').is_dir() else None))
+    root = Path(tempfile.mkdtemp(dir='/var/tmp' if Path('/var/tmp').is_dir() else Path.home()))
     yield root
     shutil.rmtree(root, ignore_errors=True)
 
@@ -349,8 +352,8 @@ def repo(area: Path) -> Path:
 
 
 def _client(monkeypatch: Any, cwd: Path, env: dict[str, str] | None = None) -> None:
-    monkeypatch.setattr(router_engine, '_client_probe', lambda command: subprocess.run(
-        ['sh', '-c', command], cwd=cwd, capture_output=True, text=True, env=env).stdout)
+    monkeypatch.setattr(router_engine, '_client_probe', lambda command: run_sh(
+        command, cwd=cwd, capture_output=True, text=True, env=env).stdout)
     monkeypatch.setattr(guardia_uscita, 'scatto', lambda *a, **k: None)
 
 
@@ -371,6 +374,7 @@ def _refused(arguments: dict[str, str]) -> bool:
 
 
 @posix
+@pytest.mark.skipif(os.name == 'nt', reason='the stand-in PATH is made of symlinks and sh scripts')
 @pytest.mark.parametrize('git_script', [None, 'echo "fatal: detected dubious ownership in repository at x" >&2\n'
                                                'exit 128\n'], ids=['no-git', 'dubious-ownership'])
 def test_b1_git_unable_to_answer_is_unmeasured_not_untracked(monkeypatch, area, git_script):
@@ -383,6 +387,7 @@ def test_b1_git_unable_to_answer_is_unmeasured_not_untracked(monkeypatch, area, 
 
 
 @posix
+@pytest.mark.skipif(os.name == 'nt', reason='needs a PATH of POSIX directories')
 def test_b1_tilde_path_is_resolved_in_home(monkeypatch, area, repo):
     elsewhere = area / 'elsewhere'
     elsewhere.mkdir()
@@ -392,6 +397,7 @@ def test_b1_tilde_path_is_resolved_in_home(monkeypatch, area, repo):
 
 
 @posix
+@pytest.mark.skipif(os.name == 'nt', reason='on Windows C: exists: there test_windows_parity_unit measures it')
 def test_b1_windows_path_is_not_counted_untracked(monkeypatch, area):
     _client(monkeypatch, area)
     assert proof_runs._tracked_by_git([r'C:\work\mod.py']) is not False

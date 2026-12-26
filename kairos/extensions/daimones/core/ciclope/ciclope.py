@@ -277,6 +277,10 @@ def _chiedi_libero(system_proprio: str, corpo: str) -> tuple[str, str]:
     system, prompt, ctx = gusci.chiamata_in_fondo(
         system_proprio + _SOLO_GIUDIZIO, corpo, istruzioni_dopo=True,
     )
+    if ctx is None and "Order compliance" in system_proprio:
+        # The isolated order check shares only the tool head with Dedalo: with A on top, a Dedalo
+        # context under ~15,700 tokens lost its server cache slot (14 of 319 checks, 24/12).
+        system = system_proprio + _SOLO_GIUDIZIO
     if messaggi_prima:
         # Il system e' gia' il primo messaggio della run conservata. Ripeterlo
         # cambierebbe il prefisso che deve rimanere identico.
@@ -297,7 +301,7 @@ def _chiedi_libero(system_proprio: str, corpo: str) -> tuple[str, str]:
             # ma vietati: il Ciclope giudica, non agisce. 08/10, codifica del testo:
             # dietro Dedalo a testa nuda mandava i 56 della testa invece del suo
             # strumento e ricalcolava 17.365 token da zero.
-            # 08/10 sera, progetto client: con gli strumenti VERI di Dedalo il Ciclope
+            # 08/10 sera: con gli strumenti VERI di Dedalo il Ciclope
             # li usava (114 chiamate, 56 `./test_dnd` uguali). Stesso nome e firma,
             # quindi stessa cache, ma sagome che rifiutano e fermano alla terza.
             tools=context.strumenti_di_testa(
@@ -446,7 +450,7 @@ def giudica(piano: str, risultati_nuovi: Sequence[str]) -> Verdetto | None:
         # §2-quinquies), non un lavoro lungo andato storto. Viene prima dei
         # risultati vuoti: senza piano il motore non scrive i marcatori dei
         # risultati, e il giro Demiurgo-Dedalo si fermava al secondo NOT DONE
-        # (19/11, progetto client, progetto client) mentre avanzava.
+        # (19/11) mentre avanzava.
         return Verdetto(AVANZA, "no plan to monitor")
     if not any(r.strip() for r in risultati_nuovi):
         # Nessun risultato nuovo NON e' un'opinione: e' la definizione stessa
@@ -537,7 +541,7 @@ def giudica_chiamate(chiamate: Sequence[dict[str, str]]) -> Verdetto | None:
     # tutta la corsa, e un esegui_task riuscito all'inizio assolveva per sempre.
     from kairos.core.daimon import CICLOPE_OGNI_CHIAMATE
 
-    # 10/10 TOKEN_NOTTE A: N rewrite di check_* (poker/trinary) = gira_a_vuoto.
+    # 10/10 TOKEN_NOTTE A: N rewrites of check_* files (seen on two tasks) = gira_a_vuoto.
     if client_tools.protected() and _scritture_check(chiamate[-max(CICLOPE_OGNI_CHIAMATE, 6):]) >= 3:
         return Verdetto(
             GIRA_A_VUOTO,
@@ -564,13 +568,18 @@ def giudica_chiamate(chiamate: Sequence[dict[str, str]]) -> Verdetto | None:
         return Verdetto(AVANZA, "still reading: no written work to judge")
     from kairos.core import gusci
 
+    from kairos.core.proof_runs import step_facts
+
+    # «Modified» and «ran» are measured from the recorded commands (R8), never inferred by the judge.
+    fatti = [f" [engine record: {fatto}]" if c["strumento"] != "[engine rule]" else ""
+             for c, fatto in zip(chiamate, step_facts(chiamate))]
     if gusci.ULTIMA_CHIAMATA_DAIMON.get() or gusci.ULTIMA_RICHIESTA_MODELLO.get():
         # R6b: le chiamate sono gia' sopra, nel lavoro del daimon che il Ciclope
         # prosegue. Ricopiarle costava ~9.000 caratteri a ogni controllo (02/10).
         corpo = (
             f"Judge the {len(chiamate)} recorded calls above. Step index:\n"
-            + "\n".join(f"{n}. {c['strumento']}({limita_argomenti(c['argomenti'])})"
-                        for n, c in enumerate(chiamate, start=1))
+            + "\n".join(f"{n}. {c['strumento']}({limita_argomenti(c['argomenti'])}){fatto}"
+                        for n, (c, fatto) in enumerate(zip(chiamate, fatti), start=1))
         )
         # Engine facts are synthetic: they are absent from the retained tool results.
         for call in chiamate:
@@ -578,9 +587,11 @@ def giudica_chiamate(chiamate: Sequence[dict[str, str]]) -> Verdetto | None:
                 corpo += f"\nEngine wake reason: {call['esito']}"
     else:
         corpo = "\n\n".join(
-            f"{n}. {c['strumento']}({limita_argomenti(c['argomenti'])})\nOUTCOME: {c['esito']}"
-            for n, c in enumerate(chiamate, start=1)
+            f"{n}. {c['strumento']}({limita_argomenti(c['argomenti'])}){fatto}\nOUTCOME: {c['esito']}"
+            for n, (c, fatto) in enumerate(zip(chiamate, fatti), start=1)
         )
+    corpo += ("\nEach engine record distinguishes issued write commands, their known status, "
+              "and program runs. Report unknown outcomes as unknown.")
     from kairos.core.proof_runs import proof_run_review
 
     corpo += proof_run_review(chiamate)
@@ -618,7 +629,9 @@ def check_order(order: dict, steps: Sequence[dict]) -> Verdetto | None:
 
     prompt = ('Order compliance: judge only this order and the steps after it. '
               'Return {"compliance":"executed|ignored","reason":"concrete English reason citing steps"}. '
-              'Executed means the worker stopped the forbidden action and tried the ordered alternative.')
+              'Executed means the worker stopped the forbidden action and tried the ordered alternative. '
+              "Each step's engine_record distinguishes issued writes, known status and "
+              'program runs. Report unknown outcomes as unknown.')
     body = json.dumps({"order": order, "steps": list(steps)}, ensure_ascii=False)
     variables = (gusci.ULTIMA_CHIAMATA_DAIMON, gusci.ULTIMA_RICHIESTA_MODELLO, gusci.MATERIALE)
     tokens = [variable.set(None) for variable in variables]

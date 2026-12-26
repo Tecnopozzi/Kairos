@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
+
+import pytest
 
 _LAUNCHERS = ('windowsapps', 'system32')
 
@@ -62,3 +66,22 @@ def client_env(env: dict[str, str] | None = None) -> dict[str, str] | None:
 
 SH = posix_sh()
 PYTHON = python_word()
+
+
+def run_sh(command: str, *, env: dict[str, str] | None = None, bash: bool = False,
+           **kwargs) -> subprocess.CompletedProcess:
+    """Run a client command in the POSIX sh, like ``shell=True`` does on Linux (``bash``: there, bash instead of sh).
+
+    On Windows the command goes through a file: a native launcher cuts ``sh -c`` at 8191 characters
+    (docs/GOTCHA_5060.md), a ceiling that only the tests about it should meet.
+    """
+    if os.name != 'nt':
+        return subprocess.run(['bash', '-c', command] if bash else command, shell=not bash, env=env, **kwargs)
+    if SH is None:
+        pytest.skip('no POSIX sh on this host: the client commands are POSIX')
+    if kwargs.get('text'):
+        kwargs.setdefault('encoding', 'utf-8')
+    with tempfile.TemporaryDirectory() as folder:
+        script = Path(folder) / 'command.sh'
+        script.write_text(command, encoding='utf-8', newline='\n')
+        return subprocess.run([SH, script.as_posix()], env=client_env(env), **kwargs)

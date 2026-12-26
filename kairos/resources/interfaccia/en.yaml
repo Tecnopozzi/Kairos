@@ -10,6 +10,7 @@ messages:
     manca_un_pezzo: I need one more thing to continue; I'll come back to it.
     problema: Sorry, something went wrong. Please try again shortly.
   router:
+    identita_ricordata: 'Your name is {name}.'
     nessun_modello: 'I can''t think: none of the configured models answered. Check
       the key in the configurator (/installazione) or the local gateway if you use
       one; the logs show the line «TUTTE le catene ... esaurite».'

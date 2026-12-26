@@ -1,6 +1,7 @@
 """First-edit gate: only changes of source tracked by git wait for a failing check on the original code."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -11,19 +12,22 @@ import pytest
 
 from kairos.core import guardia_uscita, proof_runs, router_engine
 
+from client_shell import SH, run_sh
+
 
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True)
 
 
 # The probe is POSIX sh: a PowerShell/cmd client gets none (covered by the unmeasured test).
-posix = pytest.mark.skipif(shutil.which('sh') is None or shutil.which('git') is None, reason='needs sh and git')
+posix = pytest.mark.skipif(SH is None or shutil.which('git') is None, reason='needs sh and git')
+posix_path = pytest.mark.skipif(os.name == 'nt', reason='the stand-in PATH is made of POSIX directories and links')
 
 
 @pytest.fixture()
 def tmp_path() -> Any:
-    """Outside /tmp: the gate treats /tmp as the worker's scratch area, never as source."""
-    root = Path(tempfile.mkdtemp(dir='/var/tmp' if Path('/var/tmp').is_dir() else None))
+    """Outside /tmp (and the Windows temporary directory): the gate treats it as the worker's scratch area, never as source."""
+    root = Path(tempfile.mkdtemp(dir='/var/tmp' if Path('/var/tmp').is_dir() else Path.home()))
     yield root
     shutil.rmtree(root, ignore_errors=True)
 
@@ -44,7 +48,7 @@ def _client_in(monkeypatch: Any, cwd: Path | None, env: dict[str, str] | None = 
     def probe(command: str) -> str | None:
         if cwd is None:
             return None
-        return subprocess.run(['sh', '-c', command], cwd=cwd, capture_output=True, text=True, env=env).stdout
+        return run_sh(command, cwd=cwd, capture_output=True, text=True, env=env).stdout
     monkeypatch.setattr(router_engine, '_client_probe', probe)
     monkeypatch.setattr(guardia_uscita, 'scatto', lambda *a, **k: None)
 
@@ -111,6 +115,7 @@ def _fake_git(tmp_path: Path, script: str | None) -> dict[str, str]:
 
 
 @posix
+@posix_path
 @pytest.mark.parametrize('git', [None, 'echo "fatal: detected dubious ownership in repository" >&2; exit 128'],
                          ids=['git-missing', 'dubious-ownership'])
 def test_git_that_cannot_answer_keeps_the_gate_closed(tmp_path: Path, monkeypatch: Any, git: str | None) -> None:
@@ -122,6 +127,7 @@ def test_git_that_cannot_answer_keeps_the_gate_closed(tmp_path: Path, monkeypatc
 
 
 @posix
+@posix_path
 def test_tilde_path_is_asked_from_the_home_directory(tmp_path: Path, monkeypatch: Any, repo: Path) -> None:
     elsewhere = tmp_path / 'elsewhere'
     elsewhere.mkdir()
@@ -130,6 +136,7 @@ def test_tilde_path_is_asked_from_the_home_directory(tmp_path: Path, monkeypatch
 
 
 @posix
+@pytest.mark.skipif(os.name == 'nt', reason='on Windows C: exists: there test_windows_parity_unit measures it')
 def test_windows_path_is_unmeasured_and_refused(tmp_path: Path, monkeypatch: Any) -> None:
     _client_in(monkeypatch, tmp_path)
     assert _refusal(r"sed -i 's/1/2/' 'C:\\work\\mod.py'").startswith('NOT EXECUTED:')

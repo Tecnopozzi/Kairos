@@ -406,10 +406,12 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
         contesto = self._contesto_modello(richiesta, str(corpo.get("model") or ""))
         if config.PROFILO == "locale":
             contesto = min(contesto or config.CONTESTO_TOKEN, config.CONTESTO_TOKEN)
-        # La riserva configurata deriva dalla capacita' locale globale; un
-        # modello piu' piccolo deve usare la stessa proporzione sulla propria.
-        margine = (min(config.MARGINE_CONTESTO_TOKEN, contesto // 16)
-                   if contesto is not None else config.MARGINE_CONTESTO_TOKEN)
+        # Preserve the usable budget of a reserve-sized window, then grow the
+        # reserve continuously until it reaches its configured size.
+        margine = config.MARGINE_CONTESTO_TOKEN
+        if contesto is not None:
+            minimum_usable = margine - margine // 16
+            margine = min(margine, max(contesto // 16, contesto - minimum_usable))
         campo_uscita = "max_completion_tokens" if corpo.get("max_completion_tokens") is not None else "max_tokens"
         limite = corpo.get(campo_uscita)
         uscita = int(8000 if limite is None else limite)

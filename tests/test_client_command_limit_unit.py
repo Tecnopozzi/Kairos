@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from client_shell import SH, client_env
+from client_shell import SH, client_env, run_sh
 from kairos.core import client_tools, guardia_uscita
 from kairos.extensions.channels import openai_engine
 from kairos.extensions.daimones.core.ciclope import completion_locations as cl
@@ -58,10 +58,12 @@ def no_declared_ceiling(monkeypatch):
     monkeypatch.setattr(openai_engine.config, 'OPENAI_CLIENT_COMMAND_LIMIT', -1)
 
 
-@pytest.mark.parametrize('uname', ['MINGW64_NT-10.0-26100', 'Linux'])
+@pytest.mark.parametrize('uname', ['MINGW64_NT-10.0-26100', 'Linux', 'silent Windows'])
 def test_location_probe_returns_facts_through_cut_commands(tmp_path, no_declared_ceiling, uname):
-    """Git Bash cuts at 8191 and gets pieces; a Linux client gets the probe uncut, as one command."""
-    windows = uname.startswith('MINGW')
+    """Git Bash cuts at 8191 and gets pieces; a Linux client gets the probe uncut, as one command.
+
+    A Windows client no output has revealed yet is recognised by the cut itself, and asked again."""
+    windows, silent = uname != 'Linux', uname.startswith('silent')
     (tmp_path / 'src').mkdir()
     shared = '    return helper_line_used_in_two_places()\n'
     (tmp_path / 'src' / 'a.py').write_text('def keep():\n' + shared)
@@ -80,8 +82,8 @@ def test_location_probe_returns_facts_through_cut_commands(tmp_path, no_declared
                 bridge.inbox.put(uname + '\n')
                 continue
             sent.append(command)
-            done = (_sh(command, tmp_path) if windows else subprocess.run(
-                [SH, '-c', command], cwd=tmp_path, capture_output=True, text=True, env=client_env()))
+            done = _sh(command, tmp_path) if windows else run_sh(
+                command, cwd=tmp_path, capture_output=True, text=True)
             bridge.inbox.put(done.stdout + done.stderr)
 
     threading.Thread(target=serve, daemon=True).start()
@@ -93,7 +95,10 @@ def test_location_probe_returns_facts_through_cut_commands(tmp_path, no_declared
     finally:
         client_tools.BRIDGE.reset(token)
         bridge.outbox.put(None)
-    if windows:
+    if silent:
+        assert bridge.windows_client
+        assert [len(command) > cl.CLIENT_COMMAND_LIMIT for command in sent].count(True) == 1
+    elif windows:
         assert all(len(command) <= cl.CLIENT_COMMAND_LIMIT for command in sent), [len(c) for c in sent]
     else:
         assert any(len(command) > _WINDOWS_CUT for command in sent), [len(c) for c in sent]

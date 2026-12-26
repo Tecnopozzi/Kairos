@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from anthropic import DefaultHttpxClient
+from anthropic import Anthropic, DefaultHttpxClient
 from agno.models.anthropic import Claude
 
 from kairos import config
@@ -23,6 +23,16 @@ class ClaudeGusci(Claude):
     si ripaga intero a ogni chiamata (−73% misurato chiedendolo, 16/09). Sta qui e non nei chiamanti perche'
     tutte le strade (llm, motore a gusci, daimon) passano da questo modello.
     """
+
+    def get_client(self) -> Anthropic:
+        """Hand our client to the SDK: agno only accepts `httpx.Client`, anthropic>=1.17 wants `httpx2.Client`.
+
+        With agno's check the observed client was silently discarded: no usage and no black box.
+        """
+        if self.client and not self.client.is_closed():
+            return self.client
+        self.client = Anthropic(**self._get_client_params(), http_client=self.http_client)
+        return self.client
 
     def _build_system(self, system_message: str) -> list[dict[str, Any]]:
         # Blocchi gia' dichiarati (`llm._marca_i_gusci`): valgono quelli.

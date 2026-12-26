@@ -44,6 +44,7 @@ def testi(lingua: str) -> dict[str, str]:
     if not isinstance(lingua, str) or not re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*", lingua):
         return risultato
     if lingua != "en":
+        risultato.update(_leggi(Path(__file__).resolve().parents[1] / "resources" / "interfaccia" / f"{lingua}.yaml"))
         risultato.update(_leggi(config.CONFIG_DIR / "interfaccia" / f"{lingua}.yaml"))
     risultato.update(_leggi(config.DATA_DIR / "interfaccia" / f"{lingua}.yaml"))
     return risultato

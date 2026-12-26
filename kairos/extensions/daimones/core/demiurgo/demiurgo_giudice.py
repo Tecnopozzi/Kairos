@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -116,8 +117,8 @@ def request_call(shells: list[tuple[str, str]]) -> tuple[str, str]:
 
 def recorded_facts(history: list[dict[str, Any]], diff: str, test_diff: str) -> str:
     """S0's concise fact sheet using measured engine observations, never claims."""
-    from kairos.core.proof_runs import proof_run_facts, reproduction_pair
-    from kairos.core.verifica_completamento import recorded_command, removed_check_fact, riepilogo_runner, runner_di
+    from kairos.core.proof_runs import proof_run_facts, reproduction_pair, reruns_after_edit, runs_input, _passed
+    from kairos.core.verifica_completamento import recorded_command, removed_check_fact, runner_di, _clean_output
 
     proofs = {fact['step']: fact for fact in proof_run_facts(history)}
     observations = []
@@ -126,14 +127,22 @@ def recorded_facts(history: list[dict[str, Any]], diff: str, test_diff: str) -> 
         if not runner_di(command) and step not in proofs:
             continue
         code = record.get('exit_code')
-        summary = riepilogo_runner(command, str(record.get('esito', '')))
-        status = ('RED' if isinstance(code, int) and code != 0 else
-                  'GREEN' if summary else 'UNKNOWN')
+        status = {True: 'GREEN', False: 'RED', None: 'UNKNOWN'}[_passed(record)]
         observation = (command, status, code)
         if observation not in observations:
             observations.append(observation)
-    tests = '; '.join(f'{status}: {json.dumps(command, ensure_ascii=False)} (exit_code={code})'
-                      for command, status, code in observations) or 'none identifiable in recorded results'
+    tests = '; '.join(f'{status}: {json.dumps(command[:300], ensure_ascii=False)} (exit_code={code})'
+                      for command, status, code in observations[-15:]) or 'none identifiable in recorded results'
+    if len(observations) > 15:
+        tests += f'; {len(observations) - 15} earlier test observations omitted'
+    # Compiled programs and tools other than shells also provide evidence to the judge and its cache.
+    runs = [(step, record) for step, record in enumerate(history, 1) if runs_input(record)]
+    programs = json.dumps([
+        {'step': step, 'command': (recorded_command(record) or str(record.get('strumento', ''))
+                                  + ' ' + json.dumps(record.get('argomenti', {}), ensure_ascii=False))[:300],
+         'exit_code': record.get('exit_code'), 'output': _clean_output(record)[-800:]}
+        for step, record in runs[-5:]], ensure_ascii=False)
+    reruns = reruns_after_edit(history)
     pair_seen = any(a == b and sa == 'RED' and sb == 'GREEN'
                     for i, (a, sa, _) in enumerate(observations)
                     for b, sb, _ in observations[i+1:])
@@ -143,8 +152,17 @@ def recorded_facts(history: list[dict[str, Any]], diff: str, test_diff: str) -> 
     # A test diff alone cannot establish whether a test changed after its RED run.
     return ('Touched files (current source diff): ' + touched
             + '\nTest commands and observed outcomes: ' + tests
+            + '\nRecent program runs: ' + programs + f'; {max(0, len(runs) - 5)} earlier runs omitted'
             + '\nSame-command RED then GREEN in recorded results: ' + ('YES' if pair_seen else 'not established')
             + '; reproduction RED before source edit and GREEN after: ' + ('YES' if verified else 'UNKNOWN') + '.'
+            + '\nSame check source run on the original code and again after the last source edit: '
+            + ('; '.join(f"{json.dumps(run['command'], ensure_ascii=False)} (output changed: "
+                         f"{'yes' if run['output_changed'] else 'no'}; after the edit: "
+                         f"{ {True: 'no failure shown', False: 'failure shown', None: 'unknown'}[run['passed_after']] }; "
+                         f"last output lines on the original code: {json.dumps(run['output_before'], ensure_ascii=False)}; "
+                         f"after the edit: {json.dumps(run['output_after'], ensure_ascii=False)})"
+                         for run in reruns[-5:]) or 'none')
+            + f'; {max(0, len(reruns) - 5)} earlier rerun pairs omitted'
             + '\nCheck sources unavailable after last source edit: '
             + json.dumps(pair['source_unavailable_after_last_edit'], ensure_ascii=False)
             + '\nReproduction test changed after RED: UNKNOWN (requires complete file-content history).'
@@ -372,6 +390,265 @@ def _program(argv: list[str]) -> list[str]:
     return argv
 
 
+# Programs whose arguments are only printed or stored: an address there is data, not a use of it.
+_DATA_PROGRAMS = frozenset({'echo', 'printf', 'cat', 'tee', 'true', 'false', ':'})
+# Interpreters that run the shell text given with -c or on a here-document.
+_SHELLS = frozenset({'sh', 'bash', 'dash', 'zsh', 'ksh'})
+# Exactly two "<": a here-string (<<<) has no body on the next lines.
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][\w.-]*)\1")
+
+
+def _without_comments(text: str) -> str:
+    """The shell text with unquoted comments removed; newlines stay."""
+    out: list[str] = []
+    quote = ''
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if quote:
+            if char == '\\' and quote == '"':
+                out.append(text[i:i + 2])
+                i += 2
+                continue
+            quote = '' if char == quote else quote
+        elif char == '\\':
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        elif char in '\'"':
+            quote = char
+        elif char == '#' and (not out or out[-1] in ' \t\n;&|()'):
+            while i < len(text) and text[i] != '\n':
+                i += 1
+            continue
+        out.append(char)
+        i += 1
+    return ''.join(out)
+
+
+# Words that open or close a shell compound; the command they introduce follows them.
+_OPENERS = frozenset({'if', 'while', 'until', 'for', 'select', 'case', '{'})
+_CLOSERS = frozenset({'fi', 'done', 'esac', '}'})
+_KEYWORDS = _OPENERS | _CLOSERS | {'then', 'else', 'elif', 'do', '!'}
+# Programs that run the command given after their own options: option letters that take a value,
+# and how many plain words they take before the command (the duration of timeout).
+_WRAPPERS = {'sudo': ('ugphCDrtU', 0), 'runuser': ('ugGlw', 0), 'env': ('uCS', 0), 'timeout': ('sk', 1),
+             'time': ('fo', 0), 'exec': ('a', 0), 'command': ('', 0), 'nice': ('n', 0), 'nohup': ('', 0),
+             'stdbuf': ('ioe', 0)}
+
+
+def _unwrapped(argv: list[str]) -> list[str]:
+    """The program a simple command runs: assignments and wrappers (sudo, env, timeout...) removed."""
+    while argv:
+        while argv and re.fullmatch(r'[A-Za-z_]\w*=.*', argv[0]):
+            argv = argv[1:]
+        if not argv or posixpath.basename(argv[0]) not in _WRAPPERS:
+            return argv
+        name = posixpath.basename(argv[0])
+        valued, words = _WRAPPERS[name]
+        argv = argv[1:]
+        while argv and argv[0].startswith('-') and argv[0] != '-':
+            if argv[0] == '--':
+                argv = argv[1:]
+                break
+            if name == 'command' and argv[0] in ('-v', '-V'):
+                return []  # only looks the program up
+            argv = argv[2:] if len(argv[0]) == 2 and argv[0][1] in valued else argv[1:]
+        argv = argv[words:]
+    return argv
+
+
+def _shell_text(argv: list[str]) -> str | None:
+    """The text a shell runs from its -c option (any single-letter flags with c), else None."""
+    for i, arg in enumerate(argv[1:], 1):
+        if re.fullmatch(r'-[A-Za-z]*c[A-Za-z]*', arg):
+            return next((word for word in argv[i + 1:] if not word.startswith('-')), '')
+    return None
+
+
+_ASSIGNMENT = re.compile(r'([A-Za-z_]\w*)=(.*)', re.DOTALL)
+_DECLARERS = frozenset({'export', 'declare', 'local', 'readonly', 'typeset'})
+# ponytail: plain $NAME and ${NAME} only, also inside single quotes (the lexer has dropped them).
+_VARIABLE = re.compile(r'\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))')
+_EXPANSIONS = 64
+_VALUE_CHARS = 4096
+# xargs options that take a value in the next word when it is not attached.
+_XARGS_VALUED = 'adEILnPs'
+
+
+def _expanded(argv: list[str], values: dict[str, list[str]]) -> list[list[str]]:
+    """The command once per value of the variables it uses; an unknown variable stays as written."""
+    names = sorted({found[1] or found[2] for word in argv for found in _VARIABLE.finditer(word)} & values.keys())
+    runs = []
+    for choice in itertools.islice(itertools.product(*(values[name] for name in names)), _EXPANSIONS):
+        chosen = dict(zip(names, choice))
+        runs.append([_VARIABLE.sub(lambda found: chosen.get(found[1] or found[2], found[0]), word) for word in argv])
+    return runs
+
+
+def _assign(argv: list[str], values: dict[str, list[str]]) -> None:
+    """Record the variables a simple command sets for the commands after it.
+
+    ``NAME=value program`` sets nothing for later commands, nor for its own arguments.
+    """
+    declared = bool(argv) and argv[0] in _DECLARERS
+    found = [_ASSIGNMENT.fullmatch(word) for word in argv[declared:]]
+    if declared or all(found):
+        for pair in filter(None, found):
+            values[pair[1]] = [run[0][:_VALUE_CHARS] for run in _expanded([pair[2]], values)]
+
+
+def _xargs_runs(argv: list[str], fed: str) -> list[list[str]]:
+    """The commands xargs runs with the words (with -I, the lines) piped into it."""
+    argv, placeholder = argv[1:], ''
+    while argv and argv[0].startswith('-') and argv[0] != '-':
+        option, argv = argv[0], argv[1:]
+        if option == '--':
+            break
+        value = option[2:]
+        if len(option) == 2 and option[1] in _XARGS_VALUED and argv:
+            value, argv = argv[0], argv[1:]
+        if option[1] == 'I':
+            placeholder = value
+    argv = _unwrapped(argv) or ['echo']
+    if placeholder:
+        return [[word.replace(placeholder, line.strip()) for word in argv]
+                for line in fed.splitlines()[:_EXPANSIONS] if line.strip()]
+    return [argv + fed.split()]
+
+
+def _ran_segments(command: str) -> list[list[str]]:
+    """The simple commands a shell would run from a recorded command, as argument lists.
+
+    Comments are dropped; wrappers (sudo, env, timeout...) and compound keywords (if, then, {,
+    do...) are removed so the real program shows; ``sh -c TEXT`` runs TEXT; a here-document or a
+    printed string runs only when it reaches a shell (directly or through a pipe); a command after
+    a statically false ``&&`` (or true ``||``) or after a top-level ``exit`` is skipped.
+    A variable assigned or iterated (``for``) earlier in the command shows its values, one command
+    per value; ``xargs`` shows the command it runs with the words piped into it.
+    Unparsable quoting gives no command: an unreadable record proves nothing ran.
+    """
+    lines: list[str] = []
+    bodies: list[str] = []
+    end, body = None, []
+    for line in command.replace('\\\n', '').split('\n'):
+        if end is not None:
+            if line.strip() != end:
+                body.append(line)
+                continue
+            bodies.append('\n'.join(body))
+            end, body = None, []
+            continue
+        if opening := _HEREDOC.search(line):
+            end = opening[2]
+            # The operator stays (a redirection); the marker word carries the body to its command.
+            line = f'{line[:opening.start()]}<< \0{len(bodies)} {line[opening.end():]}'
+        lines.append(line)
+    if end is not None:
+        bodies.append('\n'.join(body))
+    lexer = shlex.shlex(_without_comments('\n'.join(lines)), posix=True, punctuation_chars=';&|()<>\n')
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = ' \t\r', True, ''
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    segments: list[list[str]] = []
+    current: list[str] = []
+    status: bool | None = None  # last run status when known without running: true/false/:
+    skip = dead = conditional = False
+    depth = 0
+    feed = ''  # shell text a pipe carries into the next command
+    values: dict[str, list[str]] = {}  # variables set so far, with every value they take
+
+    def close(operator: str) -> None:
+        nonlocal status, depth, dead, feed
+        argv, data = [], ''
+        for word in current:
+            if word.startswith('\0'):
+                data = bodies[int(word[1:])]
+            else:
+                argv.append(word)
+        current.clear()
+        negate = False
+        loop: list[str] = []
+        while argv and argv[0] in _KEYWORDS:
+            loop = argv if argv[0] in ('for', 'select') else loop
+            depth += (argv[0] in _OPENERS) - (argv[0] in _CLOSERS)
+            negate ^= argv[0] == '!'
+            argv = [] if argv[0] in ('for', 'select', 'case') else argv[1:]
+        depth = max(depth, 0)
+        if not skip and not dead:
+            if loop[2:3] == ['in']:
+                values[loop[1]] = [word[:_VALUE_CHARS] for run in _expanded(loop[3:], values)
+                                   for item in run for word in item.split()][:_EXPANSIONS]
+            _assign(argv, values)
+        argv = _unwrapped(argv)
+        fed, feed = feed, ''
+        if not argv or skip or dead:
+            return
+        runs = _expanded(argv, values)
+        data = '\n'.join(run[0] for run in _expanded([data], values))
+        if posixpath.basename(argv[0]) == 'xargs':
+            runs = [inner for run in runs for inner in _xargs_runs(run, fed)]
+        for run in runs:
+            name = posixpath.basename(run[0])
+            segments.append(run)
+            if name in _SHELLS:
+                text = _shell_text(run)
+                segments.extend(_ran_segments(text if text is not None else data or fed))
+        name = posixpath.basename(argv[0])
+        if name in ('echo', 'printf'):
+            data = '\n'.join(word for run in runs for word in run[1:])
+            data = data.replace('\\n', '\n') if name == 'printf' else data
+        status = True if name in {'true', ':'} else False if name == 'false' else None
+        status = None if status is None else status ^ negate
+        if operator == '|' and name not in _SHELLS:
+            feed = data
+        if name in ('exit', 'return') and not depth and not conditional:
+            dead = True
+
+    for token in tokens:
+        if token.strip(';&|()<>\n'):
+            current.append(token)
+        elif '<' in token or '>' in token:
+            if current and current[-1].isdigit():
+                current.pop()  # the descriptor of 2>&1, not an argument
+            continue
+        else:
+            operator = token.strip('\n') or ';'
+            close(operator)
+            depth += token.count('(') - token.count(')')
+            skip = (operator.startswith('&&') and status is False) or (operator.startswith('||') and status is True)
+            conditional = operator.startswith(('&&', '||'))
+            if not conditional and operator != '|':
+                status, skip = None, False
+    close(';')
+    return segments
+
+
+def _same_address(argument: str, address: str) -> bool:
+    return argument == address or _without_host(argument) == _without_host(address)
+
+
+def _ran_as_written(argv: list[str], addresses: list[str], alone: bool, ran: list[list[str]]) -> bool:
+    """A recorded command ran the request's command: same program and subcommand, every address.
+
+    The subcommand is the request's second word when it is neither an option nor an address; the
+    run must give it before the address (``git ls-remote`` is not ``git clone``). An address shown
+    alone counts as used when any command that is not a print or store takes it.
+    """
+    if alone:
+        return any(posixpath.basename(run[0]) not in _DATA_PROGRAMS
+                   and any(_same_address(arg, addresses[0]) for arg in run[1:]) for run in ran)
+    sub = argv[1] if len(argv) > 1 and not argv[1].startswith('-') and argv[1] not in addresses else None
+
+    def takes(run: list[str]) -> bool:
+        places = [next((i for i, arg in enumerate(run) if _same_address(arg, address)), 0) for address in addresses]
+        return all(places) and (sub is None or sub in run[1:min(places)])
+
+    return any(posixpath.basename(run[0]) == posixpath.basename(argv[0]) and takes(run) for run in ran)
+
+
 def request_commands(request: str, history: list[dict[str, Any]]) -> list[tuple[str, str, list[str]]]:
     """Commands the request shows with a network address that no recorded command used as written.
 
@@ -387,7 +664,7 @@ def request_commands(request: str, history: list[dict[str, Any]]) -> list[tuple[
     # Every line on its own too: a script fed on standard input still runs its commands.
     executed = [argv for command in commands for text in (command, *command.splitlines()[1:])
                 for argv in _shell_segments(text) or [] if argv]
-    used = {_without_host(found) for command in commands for found in _ADDRESS.findall(command)}
+    ran = [argv for command in commands for argv in _ran_segments(command)]
     found_rows: list[tuple[str, str, list[str]]] = []
     for line, in_block, said_run in _code_lines(request):
         line = re.sub(r'^\s*[$>]\s+', '', line)
@@ -397,9 +674,9 @@ def request_commands(request: str, history: list[dict[str, Any]]) -> list[tuple[
             alone = (len(argv) == 1 and (_ADDRESS if in_block else _SCP_LIKE).fullmatch(argv[0]))
             argv = argv if alone else _program(argv)
             addresses = argv if alone else [arg for arg in argv[1:] if _ADDRESS.fullmatch(arg)]
-            # Used anywhere in the same form (a script, a remote setting), even on another host name.
-            if not addresses or all(any(address in command for command in commands)
-                                    or _without_host(address) in used for address in addresses):
+            # Run by an executed command, not only mentioned (a comment, a print, a skipped branch), even
+            # on another host name.
+            if not addresses or _ran_as_written(argv, addresses, bool(alone), ran):
                 continue
             written = shlex.join(argv)
             if alone:
@@ -431,6 +708,19 @@ def request_command_facts(request: str, history: list[dict[str, Any]]) -> str:
     return '\n'.join(rows[:_COMMAND_FACTS] + [_WHERE_IT_STOPS] * bool(rows))
 
 
+def measure_locations(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The repository scan the Ciclope review reads; reused while the tree is unchanged.
+
+    Its client command also measures the diffs the judgment reads: called first, it is the only one.
+    """
+    from kairos.core.verifica_completamento import _recorded_arguments
+    from kairos.extensions.daimones.core.ciclope.completion_locations import review_locations
+
+    return review_locations({'verdetti_ciclope': [], 'storia_chiamate': [
+        {'strumento': record.get('strumento', ''), 'argomenti': repr(_recorded_arguments(record))}
+        for record in history]})['location_facts']
+
+
 def judge_evidence(request: str, diff: str, no_repository: str, history: list[dict[str, Any]],
                    reproduction_reported: bool) -> tuple[str, str]:
     """The source evidence and the extra measured facts for the short judge.
@@ -441,8 +731,6 @@ def judge_evidence(request: str, diff: str, no_repository: str, history: list[di
     """
     from kairos.core import client_tools
     from kairos.core.router_engine import _client_probe
-    from kairos.core.verifica_completamento import _recorded_arguments
-    from kairos.extensions.daimones.core.ciclope.completion_locations import review_locations
 
     bridge = client_tools.active()
     state = bridge.completion_state if bridge is not None else {}
@@ -460,22 +748,20 @@ def judge_evidence(request: str, diff: str, no_repository: str, history: list[di
         return (no_repository + '\n\nCurrent content of the files the tools wrote:\n'
                 + (content or ('not measured: no POSIX command tool on the client' if content is None
                                else 'none found'))), '\n'.join(filter(None, (results_after_last_write(history), commands)))
-    # The repository scan the Ciclope review reads; reused while the tree is unchanged.
-    located = review_locations({'verdetti_ciclope': [], 'storia_chiamate': [
-        {'strumento': record.get('strumento', ''), 'argomenti': repr(_recorded_arguments(record))}
-        for record in history]})
     return diff, '\n'.join(filter(None, (
-        measured_facts(request, diff, history, located['location_facts'], reproduction_reported), commands)))
+        measured_facts(request, diff, history, measure_locations(history), reproduction_reported), commands)))
 
 
-def save_log(work: str, history: list[dict[str, Any]]) -> Path:
-    """Preserve full work on disk in the run's trace folder; snapshots never overwrite."""
-    from kairos.extensions.observability import traccia_gusci
+def save_log(work: str, history: list[dict[str, Any]]) -> Path | None:
+    """Preserve the masked work in the run's trace folder, only while tracing is on; never overwrite."""
+    from kairos.extensions.observability import registro, traccia_gusci
     from uuid import uuid4
+    if not traccia_gusci.enabled():
+        return None
     folder = traccia_gusci.current_folder()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f'judge-work-{uuid4().hex}.json'
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as stream:
-        json.dump({'work_log': work, 'completion_history': history}, stream, ensure_ascii=False, default=str)
+        json.dump(registro.maschera({'work_log': work, 'completion_history': history}), stream, ensure_ascii=False, default=str)
     return path

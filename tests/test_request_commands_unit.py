@@ -140,3 +140,44 @@ def test_the_facts_reach_the_judge_once_per_task(monkeypatch):
     # The next verdict of the same task: the fact was said, the judge decides from the rest.
     assert 'was never run' not in _facts(_REQUEST, history)
     assert 'No recorded result shows where' not in _facts(_REQUEST, history)
+
+
+_CLONE = 'Then I run:\n\n```\ngit clone https://example.org/acme/tool.git\n```'
+_URL = 'https://example.org/acme/tool.git'
+
+
+@pytest.mark.parametrize('command', [
+    f'URL={_URL}\ngit clone "$URL"',
+    f'export BASE=https://example.org/acme; git clone ${{BASE}}/tool.git /tmp/t',
+    f'URL={_URL}; bash -c "git clone $URL"',
+    f'URL={_URL}\nbash <<EOF\ngit clone $URL\nEOF',
+    f'for u in https://example.org/a.git {_URL}; do git clone "$u"; done',
+    f'ALL="https://example.org/a.git {_URL}"\nfor u in $ALL\ndo\n  git clone $u\ndone',
+    f'echo {_URL} | xargs git clone',
+    f"printf '{_URL}\\n' | xargs -n 1 git clone --depth 1",
+    f'URL={_URL}; echo "$URL" | xargs -I{{}} git clone {{}} /tmp/t',
+    f'cat <<EOF | xargs -L1 git clone\n{_URL}\nEOF',
+    f'cat <<< hi\ngit clone {_URL}',
+    f'cat <<<hi\ngit clone {_URL}',
+    f'grep -q x <<< "$OUT" || true\nURL={_URL}\ngit clone $URL',
+])
+def test_an_address_assigned_iterated_or_piped_in_the_command_counts_as_run(command):
+    assert judge.request_command_facts(_CLONE, [_run(command)]) == ''
+
+
+@pytest.mark.parametrize('command', [
+    f'URL={_URL}\ngit clone /srv/tool.git',                    # assigned, never used
+    f'URL={_URL}; echo git clone "$URL"',                      # only printed
+    f'URL={_URL}; git ls-remote "$URL"',                       # another subcommand
+    f'URL={_URL}; URL=/srv/tool.git; git clone "$URL"',        # replaced before its use
+    f'git clone "$URL"; URL={_URL}',                           # assigned after
+    f'URL={_URL} git clone "$URL"',                            # the shell expands before this assignment
+    f'false && URL={_URL}; git clone "$URL"',                  # assignment never reached
+    f'for u in {_URL}; do echo "$u"; done; git clone /srv/tool.git',
+    f'echo {_URL} | xargs echo git clone',
+    f'echo {_URL} | xargs -I{{}} git clone /srv/tool.git',
+    f'cat <<EOF\ngit clone {_URL}\nEOF',                       # a real here-document stays data
+    'X=\'bash -c "$X"\'; bash -c "$X"',
+])
+def test_an_address_the_requested_command_never_takes_is_still_a_fact(command):
+    assert 'was never run' in judge.request_command_facts(_CLONE, [_run(command)])

@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from kairos import config
-from kairos.core import (avanzamento, chat_session, context, daimon, daimon_roster, gusci, ingresso,
+from kairos.core import (avanzamento, chat_session, client_tools, context, daimon, daimon_roster, gusci, ingresso,
                          kairos_agent, llm, registries)
 from kairos.core.context import with_system_tail
 from kairos.core.router_engine import (
@@ -547,6 +547,11 @@ def _esegui(
                         # A bare phase is prepared by the motor: an empty reply goes back to
                         # it (reasoning retry, empty-prompt fallback). spec.handle would run
                         # another agent on the raw task and hand the motor its "Fatto.".
+                        return ""
+                    bridge = client_tools.active()
+                    if bridge is not None and bridge.pending_handoff:
+                        # The phase ended on a tool call that became a handoff: its text is empty, not
+                        # missing. spec.handle would run the phase again and replace that handoff.
                         return ""
                 return _verdetto(spec.handle(task, ctx))
         # I gusci parlanti (orientamento, sintesi, D) passano da un agente CON

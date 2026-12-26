@@ -259,6 +259,37 @@ block of new instructions at the bottom instead of a fresh restart
 (`KAIROS_DEDALO_CONVERSAZIONE`, on by default):
 `kairos/extensions/daimones/core/dedalo/conversazione.py`.
 
+When a channel continuation gives a new task to Dedalo, previously read client
+files are refreshed in one client command before that task reaches the worker
+(`kairos/core/daimon.py:letture_per_dedalo_nuovo`,
+`kairos/core/client_reads.py:refresh`). Successful literal reader calls provide
+the paths, including `cd directory && reader`; subsequent commands are never
+classified to infer whether their old contents remain valid. The engine does
+not open those paths on its own host. The refreshed block precedes the task's
+instructions and leaves the stable shells intact.
+
+The probe runs inline through POSIX sh (including Git Bash), PowerShell or
+cmd.exe, with a client-side Python interpreter. Missing or unreadable files,
+oversized files and failed or incomplete probe replies produce explicit
+unavailable entries. Each file has an independently delimited JSON record;
+client prompts and merged diagnostics outside the markers are ignored, and a
+truncated later record does not invalidate complete earlier records. The probe
+counts serialized ASCII JSON bytes within 60 KiB, leaving room below a 64 KiB
+client output cap, and preserves file line endings. Historical contents are
+never a fallback. The existing
+read window cap, recent-first selection and content deduplication still apply.
+The channel counts the probe against the client step budget; it contributes
+no worker action or completion evidence. No probe runs without recognized
+previous reads or when fewer than eight client steps remain. Budget notices
+wait for a worker command instead of holding an engine probe. Relative paths
+are omitted if directory changes leave their absolute identity ambiguous;
+a required relative `cwd` makes the refresh explicitly unavailable. Recursive
+grep roots are not treated as files. Refresh still reads whole UTF-8 files:
+reader slices, other encodings and arbitrary compound readers are not recovered.
+Native Windows shell tests in
+`tests/test_delivery_resume_unit.py` require a Windows runner; POSIX tests also
+exercise the interpreter-unavailable and truncated-output paths.
+
 ### Step checker
 
 The step checker runs **inside** the worker's tool loop, appended at the

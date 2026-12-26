@@ -9,6 +9,7 @@ client's instructions define (for example a submit command), then the answer is 
 from __future__ import annotations
 
 import contextvars
+import copy
 import hashlib
 import json
 import queue
@@ -25,6 +26,7 @@ from kairos.core.schemas import InboundMessage, UserContext
 from kairos.extensions.hooks import briciole
 from kairos.extensions.daimones.core.ciclope.ciclope_guard import DECLARED_CHECK as _DECLARED_CHECK
 from kairos.extensions.daimones.core.ciclope.completion_locations import (
+    CLIENT_PRIVATE_DIR, CLIENT_PRIVATE_GUARD,
     CLIENT_PYTHON, client_command_limit, client_write)
 from kairos.extensions.daimones.core.hodegos import hodegos_catene
 from kairos.extensions.observability import inferenze, traccia_gusci
@@ -45,14 +47,15 @@ class EngineExecution:
     __slots__ = ("phase", "bridge", "thread", "usage", "reported", "story", "held_submit", "submit_checked",
                  "pending_command", "test_runs", "client_steps", "budget_state", "held_budget", "budget_result",
                  "restore_task", "source_tests_seen", "declared", "held_engine", "installed_scripts",
-                 "held_checks", "held_check_output", "last_call", "read_streak", "quiet_streak")
+                 "held_checks", "held_check_output", "last_call", "read_streak", "quiet_streak",
+                 "saved_patches", "initial_files_checked", "held_initial")
 
     def __init__(self, bridge: client_tools.ClientBridge) -> None:
         self.phase = "work"
         self.bridge = bridge
         self.thread: threading.Thread | None = None
         self.usage: dict[str, Any] | None = None
-        self.reported = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cached_tokens": 0}
+        self.reported: dict[str, Any] = {}
         self.story: list[dict[str, Any]] = []
         self.held_submit: tuple[str, str] | None = None
         self.submit_checked = False
@@ -77,6 +80,10 @@ class EngineExecution:
         # (client step, paths read or None when the step ran something else) for each worker step
         # of the current streak that changed no file.
         self.quiet_streak: list[tuple[int, list[str] | None]] = []
+        # Tags of the patches saved before the worker's discarding git commands, oldest first.
+        self.saved_patches: list[str] = []
+        self.initial_files_checked = False
+        self.held_initial: tuple[str, str] | None = None
 
     def __deepcopy__(self, memo: dict) -> "EngineExecution":
         return self
@@ -89,20 +96,84 @@ class EngineExecution:
 _DISCARDING_GIT = re.compile(
     r"(?<![\w-])git\s+(?:checkout|restore|switch|reset\b[^;&|\n]*--hard"
     r"|stash(?!\s+(?:list|show|pop|apply|drop|clear|branch)\b))\b")
-# POSIX sh (dash too): save the diff against HEAD, run the command, then name what it discarded.
-# shortcut: paths with spaces or quotes are not listed; upgrade if a client workspace has them.
+# POSIX sh (dash too): save the diff against HEAD, then run the command. What it discarded is
+# named from Python by _LOST_WORK_NOTICE: a file name never reaches a shell-built hint.
 _SAVE_BEFORE_DISCARD = (
-    '_k_top="$(git rev-parse --show-toplevel 2>/dev/null)"; '
     '_k_p="$(git rev-parse --absolute-git-dir 2>/dev/null)/kairos-saved-{tag}.patch"; '
-    '_k_b="$(git diff HEAD --name-only 2>/dev/null)"; '
-    '[ -n "$_k_b" ] && git diff HEAD --binary --full-index > "$_k_p"\n'
-    '{command}\n'
-    '_k_rc=$?; _k_n=""; _k_i=""; for _k_f in $_k_b; do '
-    'git -C "$_k_top" diff HEAD --quiet -- "$_k_f" 2>/dev/null && _k_n="$_k_n $_k_f" && _k_i="$_k_i --include=\'$_k_f\'"; done; '
-    'if [ -n "$_k_n" ]; then echo "[kairos] This command discarded uncommitted changes to:$_k_n. '
-    'They were saved before it ran. To re-apply them: git -C \'$_k_top\' apply$_k_i \'$_k_p\'"; fi; '
-    '(exit $_k_rc)'
+    '[ -n "$(git diff HEAD --name-only 2>/dev/null)" ] && git diff HEAD --binary --full-index > "$_k_p"\n'
+    '{command}'
 )
+# Runs on the client after each worker command once a patch was saved. It names the saved files
+# missing from the working tree and the exact restore command: every step while the tracked diff
+# is empty, once per change of the missing set otherwise. It never restores anything itself.
+_LOST_WORK_NOTICE = r"""
+import os, re, shlex, subprocess, sys
+
+def git(*args):
+    result = subprocess.run(['git', *args], capture_output=True)
+    return result.returncode, result.stdout
+
+# argv: the directory before the worker's command, then the saved patch tags, oldest first.
+code, out = git('rev-parse', '--show-toplevel', '--absolute-git-dir')
+if code:
+    # The command may have left the repository (cd elsewhere): use the directory it started in.
+    os.chdir(sys.argv[1])
+    code, out = git('rev-parse', '--show-toplevel', '--absolute-git-dir')
+    if code:
+        sys.exit()
+root, gitdir = out.decode().splitlines()[:2]
+
+def names_in(patch):
+    fields = git('-C', root, 'apply', '--numstat', '-z', patch)[1].decode(errors='replace').split('\0')
+    names = []
+    while fields:
+        field = fields.pop(0)
+        if field.count('\t') == 2:
+            name = field.split('\t', 2)[2]
+            if not name and len(fields) >= 2:  # rename: source and destination follow
+                name = fields[1]
+                del fields[:2]
+            if name:
+                names.append(name)
+    return names
+
+pattern = lambda name: '--include=' + re.sub(r'([*?[\\])', r'\\\1', name)
+stashed = git('-C', root, 'diff', '--binary', '--full-index', 'stash@{0}^1', 'stash@{0}')
+claimed, notes = set(), []
+# Newest first: a file discarded twice is restored from its latest saved state only.
+for tag in reversed(sys.argv[2:]):
+    patch = os.path.join(gitdir, 'kairos-saved-' + tag + '.patch')
+    if not os.path.isfile(patch) or not os.path.getsize(patch):
+        continue
+    names = names_in(patch)
+    lost = [name for name in names if name not in claimed
+            and git('-C', root, 'apply', '--check', pattern(name), patch)[0] == 0]
+    claimed.update(names)
+    if not lost:
+        continue
+    if len(lost) == len(names) and stashed[0] == 0 and stashed[1] == open(patch, 'rb').read():
+        command = ['git', '-C', root, 'stash', 'pop']
+    elif len(lost) == len(names):
+        command = ['git', '-C', root, 'apply', patch]
+    else:
+        command = ['git', '-C', root, 'apply', *map(pattern, lost), patch]
+    notes.append((lost, command))
+if not notes:
+    sys.exit()
+empty = git('-C', root, 'diff', 'HEAD', '--quiet')[0] == 0
+seen = os.path.join(gitdir, 'kairos-lost-' + sys.argv[2] + '.notified')
+key = '\0'.join(name for lost, _ in notes for name in lost)
+if not empty and os.path.isfile(seen) and open(seen, encoding='utf-8', errors='replace').read() == key:
+    sys.exit()
+with open(seen, 'w', encoding='utf-8', errors='replace') as handle:
+    handle.write(key)
+for index, (lost, command) in enumerate(notes):
+    print('[kairos] ' + ('The working tree has no changes against HEAD. ' if empty and not index else '')
+          + 'A git command discarded uncommitted changes to: ' + ', '.join(map(shlex.quote, lost))
+          + '. They were saved before it ran. To re-apply them: ' + shlex.join(command))
+"""
+
+
 _EMPTY_DELIVERY = (
     "Delivery stopped once: the working tree has no changes against HEAD, while files were modified "
     "earlier in this task, so this submission would deliver an empty diff. Sending the same submit "
@@ -110,21 +181,88 @@ _EMPTY_DELIVERY = (
 )
 
 
+# The probe compares delivery with a single initial snapshot of the turn.
+_NEW_FILES_DELIVERED = (
+    "these new files were created inside the repository during this task: {files}. "
+    "Review their contents and include the files required by the request in the delivery."
+)
+
+_NEW_FILE_STATE = r"""
+import json, pathlib, subprocess, sys
+try:
+    mode, task = sys.argv[1:3]
+    root = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], stderr=subprocess.DEVNULL).decode().strip()
+    raw = subprocess.check_output(['git', '-C', root, 'ls-files', '--others', '--exclude-standard', '-z'])
+    current = set(raw.decode('utf-8', 'surrogateescape').strip('\0').split('\0')) - {''}
+    path = pathlib.Path(__file__).with_name('created-' + task + '.json')
+    state = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if mode == '--before':
+        if not state:
+            state = {'root': root, 'cwd': str(pathlib.Path.cwd()), 'initial': sorted(current)}
+        if state['root'] != root:
+            sys.exit()
+    elif mode == '--check':
+        owned = set()
+        for cwd, paths in globals().get('written', []):
+            base = pathlib.Path(state.get('cwd', root)) / cwd
+            for name in paths:
+                try:
+                    owned.add((base / name).resolve().relative_to(pathlib.Path(root).resolve()).as_posix())
+                except ValueError:
+                    pass  # An outside path is never a repository creation.
+        names = sorted((current - set(state['initial'])) & owned) if state.get('root') == root else []
+        tracked = subprocess.check_output(['git', '-C', root, 'diff', 'HEAD', '--name-only', '-z'])
+        print('delivery-diff: ' + str(len([n for n in tracked.split(b'\0') if n]) + len(names)) + ' changed paths')
+        shown, size = [], 0
+        for name in names:
+            if len(shown) == 20 or size + len(name) > 4000:
+                break
+            shown.append(name)
+            size += len(name)
+            print('delivery-new-file: ' + name)
+        if len(names) > len(shown):
+            print('delivery-new-files: ' + str(len(names) - len(shown)) + ' omitted')
+        sys.exit()
+    path.write_text(json.dumps(state), encoding='utf-8')
+except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+    pass
+"""
+
+
+def _new_files_written(result: str, history: list[dict[str, Any]]) -> list[str]:
+    """Full relative names, already filtered on the client against the initial snapshot."""
+    return re.findall(r"(?m)^delivery-new-file: (.+?)\s*$", result)[:20]
+
+
+def _initial_file_check(execution: EngineExecution, name: str, arguments: str) -> dict[str, Any] | None:
+    """A separate probe before the first command, never text appended to the worker command."""
+    if execution.initial_files_checked:
+        return None
+    parameter = _command_parameter(execution.bridge.tools, name)
+    values = json.loads(arguments)
+    if parameter is None or not isinstance(values.get(parameter), str) or values.get('is_input'):
+        return None
+    execution.initial_files_checked = True
+    install, path = _client_script(execution, 'kairos-created', _NEW_FILE_STATE)
+    return {**values, parameter: install + CLIENT_PYTHON + ' ' + path + ' --before '
+            + shlex.quote(execution.restore_task)}
+
+
 def _client_script(execution: EngineExecution, name: str, script: str) -> tuple[str, str]:
     """The shell line installing ``script`` in a content-addressed client file, and its path.
 
     Every command stays in the client's transcript for good: a probe of kilobytes inlined
-    beside each worker command filled its context. The line is empty once installed in this task.
+    beside each worker command filled its context. Only the private directory guard remains once installed in this task.
     """
     digest = hashlib.sha256(script.encode("utf-8")).hexdigest()[:16]
-    path = '"${TMPDIR:-/tmp}"/' + name + '-' + digest + '.py'
+    path = CLIENT_PRIVATE_DIR + '/' + name + '-' + digest + '.py'
     if digest in execution.installed_scripts:
-        return '', path
+        return CLIENT_PRIVATE_GUARD + ' && ', path
     execution.installed_scripts.add(digest)
     # Atomic: a concurrent pipeline segment never reads a half-written script. Compressed, so the
     # install plus the worker's command stays below a Windows Git Bash command ceiling (8191 chars):
     # a worker command longer than about 4 KB still reaches such a client truncated.
-    return ' && '.join(client_write(path, script, '.$$')) + '\n', path
+    return CLIENT_PRIVATE_GUARD + ' && ' + ' && '.join(client_write(path, script, '.$$')) + ' && ', path
 
 
 def forget_missing_scripts(execution: EngineExecution, result: str) -> None:
@@ -210,7 +348,9 @@ def imported_new_sources(root, tracked, new):
 # This probe runs on the client immediately before a reached test invocation.
 # Its task-local database never contains files from the engine host.
 _TEST_SOURCE_STATE = _SOURCE_IMPORTS + r"""
-import fnmatch, hashlib, json, pathlib, sqlite3, subprocess, sys, tempfile
+import fnmatch, hashlib, json, os, pathlib, sqlite3, subprocess, sys, tempfile
+
+os.umask(0o077)  # the database in the shared temporary directory; this process writes nothing else
 
 def git(*args):
     return subprocess.check_output(['git', *args], stderr=subprocess.DEVNULL)
@@ -472,15 +612,35 @@ def _command_parameter(tools: list[dict[str, Any]], name: str) -> str | None:
     """The string parameter carrying a shell command in a bash-like client tool, if any."""
     definition = next((t["function"] for t in tools if t["function"]["name"] == name), None)
     # PowerShell/cmd clients are left alone: every script this module sends is POSIX sh.
-    if not client_tools.posix_shell_tool(definition):
+    if (not client_tools.posix_shell_tool(definition)
+            or 'path' in (definition.get('parameters', {}).get('properties') or {})):
         return None
     return next((key for key, spec in (definition.get("parameters", {}).get("properties") or {}).items()
                  if isinstance(spec, dict) and spec.get("type") == "string" and (
                      key in {"command", "cmd"} or "command" in spec.get("description", "").lower())), None)
 
 
-def save_before_discard(tools: list[dict[str, Any]], name: str, arguments: str) -> str:
-    """Wrap a command that can discard uncommitted changes so they are saved and reported first."""
+def _windows_client(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> bool:
+    """Keep the originating command when inspecting historical client output."""
+    commands: dict[str, str] = {}
+    for message in messages:
+        if message['role'] == 'assistant':
+            for call in message.get('tool_calls') or []:
+                function = call.get('function') or {}
+                parameter = _command_parameter(tools, function.get('name', ''))
+                try:
+                    arguments = json.loads(function.get('arguments') or '{}')
+                except (ValueError, TypeError):
+                    arguments = {}
+                commands[call.get('id', '')] = str(arguments.get(parameter) or '') if isinstance(arguments, dict) else ''
+        elif message['role'] == 'tool' and client_tools.windows_output(
+                str(message.get('content') or ''), command=commands.get(message.get('tool_call_id', ''), '')):
+            return True
+    return False
+
+
+def save_before_discard(tools: list[dict[str, Any]], name: str, arguments: str, tag: str | None = None) -> str:
+    """Wrap a command that can discard uncommitted changes so they are saved first, as ``tag``."""
     parameter = _command_parameter(tools, name)
     if parameter is None:
         return arguments
@@ -491,7 +651,25 @@ def save_before_discard(tools: list[dict[str, Any]], name: str, arguments: str) 
     command = values.get(parameter) if isinstance(values, dict) else None
     if not isinstance(command, str) or not _DISCARDING_GIT.search(command):
         return arguments
-    values[parameter] = _SAVE_BEFORE_DISCARD.format(tag=uuid.uuid4().hex[:8], command=command)
+    values[parameter] = _SAVE_BEFORE_DISCARD.format(tag=tag or uuid.uuid4().hex[:8], command=command)
+    return json.dumps(values, ensure_ascii=False)
+
+
+def _lost_work_notice(execution: EngineExecution, name: str, arguments: str) -> str:
+    """After the worker's command, name saved changes missing from the tree and how to restore them."""
+    parameter = _command_parameter(execution.bridge.tools, name)
+    # Lines after an unclosed here-document would become its text; the next command prints the notice.
+    if parameter is None or not execution.saved_patches or '<<' in (execution.pending_command or ''):
+        return arguments
+    values = json.loads(arguments)
+    install, path = _client_script(execution, 'kairos-lost-work', _LOST_WORK_NOTICE)
+    # shortcut: a worker command ending the shell (`exit`) skips the notice; the next command
+    # prints it again while the work stays lost, and a trap would outlive this step in a
+    # persistent client shell.
+    values[parameter] = (install + '_k_lost_dir="$(pwd)"\n{\n' + values[parameter]
+                         + '\n}\n_k_lost_rc=$?; ' + CLIENT_PYTHON + ' ' + path + ' "$_k_lost_dir" '
+                         + ' '.join(map(shlex.quote, execution.saved_patches))
+                         + '; (exit $_k_lost_rc)')
     return json.dumps(values, ensure_ascii=False)
 
 
@@ -571,9 +749,14 @@ def restore_paths(argv, directory):
 
 def database(task):
     # Pipeline commands may finish concurrently; SQLite serializes their counts.
-    db = sqlite3.connect(pathlib.Path(tempfile.gettempdir()) / ('kairos-restores-' + task + '.sqlite3'))
-    db.execute('CREATE TABLE IF NOT EXISTS paths (path TEXT PRIMARY KEY, first_step TEXT, count INTEGER)')
-    db.execute('CREATE TABLE IF NOT EXISTS notes (note TEXT)')
+    # Private in the shared temporary directory; the worker's git command keeps the worker's umask.
+    mask = os.umask(0o077)
+    try:
+        db = sqlite3.connect(pathlib.Path(tempfile.gettempdir()) / ('kairos-restores-' + task + '.sqlite3'))
+        db.execute('CREATE TABLE IF NOT EXISTS paths (path TEXT PRIMARY KEY, first_step TEXT, count INTEGER)')
+        db.execute('CREATE TABLE IF NOT EXISTS notes (note TEXT)')
+    finally:
+        os.umask(mask)
     return db
 
 if sys.argv[1] == '--record':
@@ -648,7 +831,8 @@ def _repeated_restore_notice(execution: EngineExecution, name: str, arguments: s
     """Count normalized restore targets on the client, once per task and path."""
     parameter = _command_parameter(execution.bridge.tools, name)
     source = execution.pending_command
-    if parameter is None or not isinstance(source, str) or not re.search(
+    # A here-document stays opaque: its body can be data, and one left unclosed would swallow added lines.
+    if parameter is None or not isinstance(source, str) or '<<' in source or not re.search(
             r'\bgit\b.*\b(checkout|restore|stash)\b', source, re.S):
         return arguments
     values = json.loads(arguments)
@@ -657,11 +841,10 @@ def _repeated_restore_notice(execution: EngineExecution, name: str, arguments: s
               + shlex.quote(str(execution.client_steps)) + ' ')
     parts = []
     try:
-        # Here-document bodies can be data rather than commands; leave them opaque.
-        for raw, separator in _restore_segments(source) if '<<' not in source else [(source, '')]:
+        for raw, separator in _restore_segments(source):
             argv = shlex.split(raw, comments=True)
             if argv and argv[0].rsplit('/', 1)[-1] == 'git' and any(
-                    arg in ('checkout', 'restore', 'stash') for arg in argv[1:]) and '<<' not in source:
+                    arg in ('checkout', 'restore', 'stash') for arg in argv[1:]):
                 # Only this git invocation runs in Python; shell state stays in the client.
                 raw = record + raw
             parts.append(raw + separator)
@@ -670,18 +853,48 @@ def _repeated_restore_notice(execution: EngineExecution, name: str, arguments: s
         command = values[parameter]
     install, path = _client_script(execution, 'kairos-restores', _REPEATED_RESTORE)
     values[parameter] = (
-        install + '_k_restore_script=' + path + '\n'
+        # A refused private directory skips only the engine's helper; the worker's command still runs.
+        '_k_restore_script=' + path + '\n'
+        'if ! { ' + install.removesuffix(' && ') + '; }; then echo "[kairos] private directory '
+        + CLIENT_PRIVATE_DIR + ' refused; restore notes skipped" >&2; _k_restore_script=; fi\n'
         # A lost script must not swallow the worker's git command: it runs unrecorded, and the
         # error line makes the engine install the script again on the next command.
-        '_k_restore_record() { if [ -f "$_k_restore_script" ]; then '
+        '_k_restore_record() { if [ -z "$_k_restore_script" ]; then shift 2; "$@"; '
+        'elif [ -f "$_k_restore_script" ]; then '
         + CLIENT_PYTHON + ' "$_k_restore_script" --record "$@"; else '
         'echo "can\'t open file $_k_restore_script" >&2; shift 2; "$@"; fi; }\n'
+        '_k_restore_seen=0; [ -z "$_k_restore_script" ] || '
         '_k_restore_seen="$(' + CLIENT_PYTHON + ' "$_k_restore_script" --seen ' + task + ')"\n'
         + command + '\n'
-        '_k_restore_rc=$?; ' + CLIENT_PYTHON + ' "$_k_restore_script" --notes ' + task
-        + ' "$_k_restore_seen"; (exit $_k_restore_rc)'
+        '_k_restore_rc=$?; [ -z "$_k_restore_script" ] || ' + CLIENT_PYTHON
+        + ' "$_k_restore_script" --notes ' + task + ' "$_k_restore_seen"; (exit $_k_restore_rc)'
     )
     return json.dumps(values, ensure_ascii=False)
+
+
+def _delivery_writes(history: list[dict[str, Any]]) -> list[tuple[str, list[str]]]:
+    """Recorded write targets with their client directories; unknown destinations claim no files."""
+    import posixpath
+    from kairos.core.proof_runs import recorded_edits
+    from kairos.core.verifica_completamento import _recorded_arguments, _shell_segments, recorded_command
+
+    written = []
+    for record, paths in zip(history, recorded_edits(history)):
+        arguments = _recorded_arguments(record)
+        cwd = str(arguments.get('cwd') or arguments.get('workdir') or '').replace('\\', '/')
+        segments = _shell_segments(recorded_command(record)) or []
+        if any(segment[:1] == ['cd'] for segment in segments):
+            for segment in segments:
+                if segment[:1] == ['cd'] and len(segment) == 2:
+                    cwd = posixpath.normpath(posixpath.join(cwd, segment[1].replace('\\', '/')))
+                    continue
+                command = ' '.join(word if word in ('>', '>>') else shlex.quote(word) for word in segment)
+                single = {**record, 'argomenti': {'command': command}}
+                if targets := recorded_edits([single])[0]:
+                    written.append((cwd, targets))
+        elif paths:
+            written.append((cwd, paths))
+    return written
 
 
 def _empty_diff_check(execution: EngineExecution, name: str, arguments: str) -> dict[str, Any] | None:
@@ -705,9 +918,18 @@ def _empty_diff_check(execution: EngineExecution, name: str, arguments: str) -> 
         probes.append(('kairos-final-tests', _FINAL_TEST_CHECK, shlex.quote(json.dumps(execution.test_runs))))
     if execution.declared:
         probes.append(('kairos-declared', _DECLARED_CHECK, ' '.join(map(shlex.quote, execution.declared))))
-    # Outside a git repository no line is printed, and delivery proceeds.
-    commands = ['git rev-parse --git-dir >/dev/null 2>&1 && '
-                'echo "delivery-diff: $(git diff HEAD --name-only | wc -l) changed paths"']
+    # Outside a git repository no line is printed, and delivery proceeds. New untracked files are
+    # delivered too: `git diff HEAD` alone said «1 changed paths» with three work files in the patch.
+    history = execution.bridge.completion_state.get('completion_history', [])
+    # Compress write targets with the probe instead of growing a Windows command's arguments.
+    created_script = 'written = ' + repr(_delivery_writes(history)) + '\n' + _NEW_FILE_STATE
+    probes.append(('kairos-created', created_script, '--check ' + shlex.quote(execution.restore_task)))
+    commands = ['git rev-parse --git-dir >/dev/null 2>&1 && { '
+                'echo "delivery-tracked-diff: $(git diff HEAD --name-only | wc -l) tracked paths"; }']
+    if execution.saved_patches:
+        install, path = _client_script(execution, 'kairos-lost-work', _LOST_WORK_NOTICE)
+        commands[0] += ('\n' + install + CLIENT_PYTHON + ' ' + path + ' "$(pwd)" '
+                        + ' '.join(map(shlex.quote, execution.saved_patches)))
     for script_name, script, arguments_text in probes:
         install, path = _client_script(execution, script_name, script)
         line = install + CLIENT_PYTHON + ' ' + path + ' ' + arguments_text
@@ -732,11 +954,15 @@ def _worker_guards(execution: EngineExecution, name: str, arguments: str, engine
     parameter = _command_parameter(execution.bridge.tools, name)
     if parameter:
         execution.pending_command = json.loads(arguments).get(parameter)
-    if engine:
+    if engine or execution.pending_command is None or json.loads(arguments).get('is_input'):
         return arguments
-    arguments = save_before_discard(execution.bridge.tools, name, arguments)
-    arguments = _repeated_restore_notice(execution, name, arguments)
-    return _test_source_notice(execution, name, arguments)
+    tag = uuid.uuid4().hex[:8]
+    saved = save_before_discard(execution.bridge.tools, name, arguments, tag)
+    if saved != arguments:
+        execution.saved_patches.append(tag)
+    arguments = _repeated_restore_notice(execution, name, saved)
+    return _lost_work_notice(
+        execution, name, _test_source_notice(execution, name, arguments))
 
 
 def _pause(name: str, arguments: str) -> ToolPause:
@@ -929,6 +1155,12 @@ def _step_budget_notice(execution: EngineExecution, name: str, arguments: str) -
           + CLIENT_PYTHON + ' -c ' + shlex.quote(_SAVED_PATCH_NOTICE) + '; fi; '
           'else printf \'%s\\n\' \'Git changed files unavailable.\'; fi'
     )
+    # T2 (cure B): the repository tests ride on the same sh command, so they cost no client step.
+    from kairos.core.verifica_completamento import budget_test_probe
+
+    definition = next((t['function'] for t in tools if t['function']['name'] == name), None)
+    if client_tools.posix_shell_tool(definition) and (tests := budget_test_probe(execution.bridge.completion_state)):
+        values[parameter] += '\n' + tests
     execution.held_budget = (name, arguments)
     execution.pending_command = None
     execution.budget_state["budget_notified"] = True
@@ -1084,7 +1316,7 @@ def _close(body: dict[str, Any], bridge: client_tools.ClientBridge, request: str
         if contract:
             arguments = _terminal_call(calls, contract, bridge.tools)
             if arguments is not None:
-                result = bridge.call(contract[0], arguments)
+                result = bridge.call(contract[0], arguments, closing=True)
                 return result if str(result).startswith("Delivery stopped once:") else None
             if attempt == 0:
                 # Solo coda nuova: anche una risposta invalida resta materiale delimitato.
@@ -1098,7 +1330,7 @@ def _close(body: dict[str, Any], bridge: client_tools.ClientBridge, request: str
         arguments = {parameter: command}
         schema = next(t["function"]["parameters"] for t in bridge.tools if t["function"]["name"] == name)
         ClientValidator(schema).validate(arguments)
-        result = bridge.call(name, arguments)
+        result = bridge.call(name, arguments, closing=True)
         return result if str(result).startswith("Delivery stopped once:") else None
 
 
@@ -1126,6 +1358,7 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
             terminal_cache: dict[str, Any] | None = None) -> None:
     from kairos.core import router_turno
     from kairos.core.router_engine import StatoTurno
+    from kairos.extensions.observability.dedalo_esecuzioni import ripresa_router
 
     bridge = execution.bridge
     ctx = UserContext(user_id=turn.scope, access="admin", lang="", memory_scope=turn.scope,
@@ -1173,6 +1406,11 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
                         gap = _close(turn.body, bridge, request, answer, terminal_cache=terminal_cache)
                     if not gap:
                         break
+                    # Held after the restart cap: a new router would start counting from zero.
+                    if bridge.completion_state.pop("restart_cap_spent", False):
+                        answer = ("Work incomplete/unverified: corrective restarts ended without an accepted check."
+                                  "\n\n" + answer)
+                        break
                     executor = client_tools.workspace_executor()
                     if not executor:
                         raise RuntimeError("Cannot resume reproduction: no workspace executor")
@@ -1182,7 +1420,7 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
                     if verdetto_non_fatto() is None:
                         _ricorda_verdetto("NON FATTO", gap)
                     state = StatoTurno(
-                        prompt_c="", eseguiti=[], orientamento_fatto=True,
+                        prompt_c=ripresa_router().get("prompt_c", ""), eseguiti=[], orientamento_fatto=True,
                         pendenti=[(executor, ("engine", request + "\n\n" + gap))],
                     )
                     continue
@@ -1192,7 +1430,7 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
                 if state is not None or not executor:
                     raise RuntimeError("Cannot submit: no client tool was executed in this conversation")
                 state = StatoTurno(
-                    prompt_c="", eseguiti=[], orientamento_fatto=True,
+                    prompt_c=ripresa_router().get("prompt_c", ""), eseguiti=[], orientamento_fatto=True,
                     pendenti=[(executor, ("engine", request + "\n\n"
                         "No client tool has been executed in this conversation. The previous report "
                         "is unverified. Execute the requested work with the client's tools before finishing."))],
@@ -1211,13 +1449,10 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
 
 def _usage(execution: EngineExecution) -> dict[str, Any]:
     """Tokens spent since the previous response of this turn."""
-    usage = execution.usage or {}
-    now = {key: int(usage.get(key) or 0) for key in ("prompt_tokens", "completion_tokens", "total_tokens")}
-    now["cached_tokens"] = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
-    delta = {key: now[key] - execution.reported[key] for key in now}
+    now = copy.deepcopy(execution.usage or inferenze.empty_usage())
+    delta = inferenze.usage_delta(now, execution.reported)
     execution.reported = now
-    cached = delta.pop("cached_tokens")
-    return {**delta, "prompt_tokens_details": {"cached_tokens": cached}}
+    return delta
 
 
 def advance(turn: Any, history: str, failure: type[Exception], *,
@@ -1235,8 +1470,7 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         execution.declared = declared_identifiers(request.rsplit("</client_instructions>", 1)[-1])
         execution.client_steps = sum(m['role'] == 'assistant' for m in turn.body['messages'])
         # Earlier client output in the transcript tells a resumed conversation's platform.
-        bridge.windows_client = any(client_tools.windows_output(str(m.get('content') or ''))
-                                    for m in turn.body['messages'] if m['role'] != 'assistant')
+        bridge.windows_client = _windows_client(turn.body['messages'], bridge.tools)
         bridge.remaining_steps = (max(0, config.OPENAI_CLIENT_STEP_LIMIT - execution.client_steps - 1)
                                   if config.OPENAI_CLIENT_STEP_LIMIT > 0 else None)
         execution.budget_state = terminal_cache if terminal_cache is not None else {}
@@ -1264,7 +1498,9 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         _observe_read_streak(execution, execution.client_steps - 1)
     if execution.held_budget is not None:
         held, execution.held_budget = execution.held_budget, None
-        execution.budget_result = str(turn.resume_result or "")
+        from kairos.core.verifica_completamento import read_budget_tests
+
+        execution.budget_result = read_budget_tests(execution.bridge.completion_state, str(turn.resume_result or ""))
         execution.last_call = (*held, execution.held_engine)
         return _pause(held[0], _worker_guards(execution, *held, execution.held_engine)), _usage(execution)
     if execution.budget_result is not None:
@@ -1290,8 +1526,16 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         execution.held_check_output = ""
         notes = re.findall(r"(?m)^Delivery stopped once: (.*)", result)
         record = execution.bridge.completion_state.get("completion_reproduction", {})
-        if record.get("completion_has_edit") and re.search(r"delivery-diff:\s*0 changed paths", result):
+        # The total includes only attributable creations since the initial snapshot.
+        # If the probe is missing, the tracked count remains the available evidence.
+        total = re.search(r'delivery-diff:\s*(\d+) changed paths', result)
+        empty_delivery = (int(total[1]) == 0 if total else bool(re.search(
+            r'delivery-tracked-diff:\s*0 tracked paths', result)))
+        if record.get("completion_has_edit") and empty_delivery:
             notes.insert(0, _EMPTY_DELIVERY.removeprefix('Delivery stopped once: '))
+            notes[1:1] = re.findall(r"(?m)^\[kairos\] (.*A git command discarded .*)", result)
+        if own := _new_files_written(result, execution.bridge.completion_state.get("completion_history", [])):
+            notes.append(_NEW_FILES_DELIVERED.format(files=', '.join(own)))
         if notes:
             retry = ' Sending the same submit command again delivers the current state as it is.'
             facts = ' '.join(note.removesuffix(retry) for note in notes)
@@ -1299,9 +1543,14 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         else:
             execution.last_call = (*held, False)
             return _pause(*held), _usage(execution)
-    elif resuming:
+    elif resuming and execution.held_initial is None:
         execution.bridge.inbox.put(turn.resume_result)
+    ready = execution.held_initial
+    execution.held_initial = None
     while True:
+        if ready is not None:
+            event = ('call', *ready)
+            break
         if turn.cancelled.is_set():
             execution.stop()
             raise annullo.TurnoAnnullato()
@@ -1315,13 +1564,29 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         name, arguments = event[1:3]
         engine = event[3:] == ("engine",)
         execution.last_call = (name, arguments, engine)
+        initial_name, initial_arguments = name, arguments
+        if not engine and not execution.initial_files_checked:
+            # Editors may write before the first shell call; snapshot through the available shell first.
+            if _command_parameter(execution.bridge.tools, name) is None:
+                for tool in execution.bridge.tools:
+                    candidate = tool.get('function', {}).get('name', '')
+                    if parameter := _command_parameter(execution.bridge.tools, candidate):
+                        initial_name = candidate
+                        initial_arguments = json.dumps({parameter: ''})
+                        break
+            if (initial := _initial_file_check(execution, initial_name, initial_arguments)) is not None:
+                execution.held_initial = (name, arguments)
+                execution.last_call = (initial_name, json.dumps(initial), True)
+                execution.pending_command = None
+                return _pause(initial_name, json.dumps(initial)), _usage(execution)
         if not engine and (check := _empty_diff_check(execution, name, arguments)) is not None:
             execution.last_call = (name, json.dumps(check), True)
             return _pause(name, json.dumps(check)), _usage(execution)
         parameter = _command_parameter(execution.bridge.tools, name)
         if parameter:
             execution.pending_command = json.loads(arguments).get(parameter)
-        arguments = _step_budget_notice(execution, name, arguments)
+        if not engine:
+            arguments = _step_budget_notice(execution, name, arguments)
         if execution.held_budget is not None:
             execution.held_engine = engine
             execution.last_call = (name, arguments, True)

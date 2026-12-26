@@ -6,9 +6,11 @@ Prefix model_id: "groq:<model>", es. "groq:openai/gpt-oss-20b".
 from __future__ import annotations
 
 from agno.models.openai.like import OpenAILike
+from openai import DefaultHttpxClient
 
 from kairos import config
 from kairos.core.registries import ProviderSpec, register_provider
+from kairos.extensions.providers.api_http import client_api
 
 
 def _api_key() -> str:
@@ -22,6 +24,7 @@ def _build_model(model_name: str) -> OpenAILike:
         id=model_name,
         api_key=_api_key(),
         base_url=config.GROQ_API_BASE,
+        http_client=client_api(client_class=DefaultHttpxClient),
     )
 
 

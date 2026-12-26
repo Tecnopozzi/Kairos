@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import io
 import json
+import posixpath
 import re
 import shlex
 import textwrap
@@ -33,10 +34,13 @@ def execution_record(tool: str, arguments: Any, result: Any) -> dict[str, Any]:
             payload = json.loads(output)
         except (ValueError, TypeError):
             payload = None
-        if (isinstance(payload, dict) and type(payload.get('exit_code')) is int
-                and isinstance(payload.get('stdout'), str) and isinstance(payload.get('stderr'), str)):
-            exit_code = payload['exit_code']
-            output = payload['stdout'] + '\n' + payload['stderr']
+        if isinstance(payload, dict) and type(payload.get('exit_code')) is int:
+            if isinstance(payload.get('stdout'), str) and isinstance(payload.get('stderr'), str):
+                exit_code = payload['exit_code']
+                output = payload['stdout'] + '\n' + payload['stderr']
+            elif isinstance(payload.get('output'), str):
+                exit_code = payload['exit_code']
+                output = payload['output']
     record = {'strumento': tool, 'argomenti': arguments, 'esito': output}
     if type(exit_code) is int:
         record['exit_code'] = exit_code
@@ -106,15 +110,19 @@ _RUNNER_SUMMARY = re.compile(
 
 
 def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | None]:
-    """The failure of the latest measured run and its record; ('', None) when it is green."""
-    from kairos.core.proof_runs import on_original_code
+    """The latest relevant failure; a newer text-only run does not certify a pass."""
+    from kairos.core.proof_runs import _check_command, on_original_code, runs_input, runs_repository_code
 
     flags = _base_flags(history)
     original = on_original_code(history)
     has_patch = not all(original)
     pre_existing = _base_results(history)[0]
+    newer_checks: set[tuple[str, str]] = set()
+    repository_run = False
     for index in range(len(history) - 1, -1, -1):
         record = history[index]
+        if str(record.get('esito', '')).startswith('NOT EXECUTED:'):
+            continue
         # A run with the patch stashed after editing measures the base, not the delivery;
         # so does a run before the first edit, once an edit exists.
         # La scrittura di un diagnostico non cambia la revisione del sorgente:
@@ -126,10 +134,12 @@ def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | 
         output = re.sub(r'\x1b\[[0-9;]*m', '', output)
         # Script invocations include inline and heredoc reproductions. File reads
         # containing test source or old logs are not executions.
-        executes = bool(re.search(
-            r'(?:^|[;&|\n])\s*(?:uv\s+run\s+|timeout\s+\S+\s+)?'
-            r'(?:(?:\S*/)?(?:python[\d.]*|pytest|cargo|go|npx|node|mvnw?|gradlew?|bash|sh|make)\b|\./\S+)', command))
-        if not executes and not runner_di(command):
+        executes = any(re.fullmatch(
+            r'(?:python[\d.]*|pytest|cargo|go|npx|node|mvnw?|gradlew?|bash|sh|make)(?:\.exe|\.cmd|\.bat)?',
+            re.split(r'[/\\]', argv[0])[-1], re.I) or argv[0].startswith('./')
+            for segment in _shell_segments(command) or [] if (argv := _unwrap(segment)))
+        measured_run = type(record.get('exit_code')) is int and runs_input(record)
+        if not executes and not runner_di(command) and not measured_run:
             continue
         # Only a test runner's summary counts: a printed checklist («3 failures are environment
         # issues») is the worker's prose, not a run result.
@@ -148,6 +158,11 @@ def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | 
         if exit_code is None:
             exit_code = int(statuses[-1]) if statuses else 0
         if failed or exit_code or re.search(r'(?m)^Traceback \(most recent|^FAILED\b|^--- FAIL:', output):
+            if _check_key(record, command, _check_command) in newer_checks:
+                return '', None
+            # A later clean run of delivered code supersedes only a red that never reached it.
+            if repository_run and _stays_outside_repository(record, history, command, output, runs_repository_code):
+                continue
             # The engine measured this very run on the original code itself (see _baseline_probe).
             if [_red_key(record), sum(_is_edit(r) for r in history)] in stato_riproduzione().get('baseline_cleared_runs', ()):
                 return '', None
@@ -155,12 +170,55 @@ def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | 
             if flags[index][1] and _only_pre_existing(output, failed or 1, pre_existing):
                 return '', None
             return f'last run: {failed or 1} failed' + (f' (exit {exit_code})' if exit_code else ''), record
-        # A runner, summary or explicit exit status establishes a newer run.
-        # An unmeasured diagnostic print alone cannot erase a failing repro.
         if (runner_di(command) or failures or errors or statuses or record.get('exit_code') == 0
                 or re.search(r'\b\d+ (?:passed|passing)\b|\nOK\b', output)):
             return '', None
+        # A text-only result is not a measured pass: without an exit status, a quiet end proves
+        # nothing (a kill, a crash or a timeout can be silent), so only a printed success counts.
+        if _FAILURE_WORDS.search(output) or not output.strip():
+            continue
+        if runs_repository_code(record, history):
+            repository_run = True
+        if _SUCCESS_LINE.search(output):
+            newer_checks.add(_check_key(record, command, _check_command))
     return '', None
+
+
+_SUCCESS_LINE = re.compile(r'(?im)^\W*(?:ok|pass(?:ed)?|success(?:ful)?|fixed|all (?:[\w-]+ )*passed)\b')
+_FAILURE_WORDS = re.compile(
+    r'(?i)\b(?:fail\w*|error\w*|exception|mismatch\w*|expected|wrong|incorrect|killed|segmentation fault'
+    r'|core dumped|abort\w*|timed? ?out|bug|still|not ok)\b')
+# Traceback frames that are not delivered code: inline scripts and installed or standard libraries.
+_OUTSIDE_FRAME = re.compile(r'^<|[/\\](?:site|dist)-packages[/\\]|[/\\]lib[/\\]python[\d.]*[/\\]|[/\\]Lib[/\\]')
+
+
+def _check_key(record: dict[str, Any], command: str, check_command: Any) -> tuple[str, str]:
+    """The check a command runs and the directory it runs in."""
+    arguments = record.get('argomenti')
+    cwd = str(arguments.get('cwd') or arguments.get('workdir') or '') if isinstance(arguments, dict) else ''
+    for segment in _shell_segments(command) or []:
+        if segment[:1] == ['cd'] and len(segment) == 2:
+            cwd = posixpath.normpath(posixpath.join(cwd, segment[1]))
+    return cwd, check_command(command)
+
+
+def _stays_outside_repository(record: dict[str, Any], history: list[dict[str, Any]], command: str,
+                              output: str, runs_repository_code: Any) -> bool:
+    """A red that shows it never reached delivered code: a throwaway inline script or a missing module.
+
+    A test runner, a run naming delivered source and a red without a traceback may have executed
+    the repository code, so they never qualify.
+    """
+    if runner_di(command) or runs_repository_code(record, history):
+        return False
+    if not re.search(r'(?m)^Traceback \(most recent', output):
+        return False
+    missing = re.search(r'(?m)^(?:ModuleNotFoundError|ImportError): No module named', output)
+    scripts = {posixpath.basename(a.replace('\\', '/')) for segment in _shell_segments(command) or []
+               for a in segment if a.endswith('.py')}
+    frames = [f for f in re.findall(r'(?m)^\s*File "([^"]+)", line \d+', output) if not _OUTSIDE_FRAME.search(f)]
+    # A script's own frame shows it ran past its imports, unless the import itself found nothing.
+    return all(missing and posixpath.basename(f.replace('\\', '/')) in scripts for f in frames)
 
 
 def _red_run_fact(history: list[dict[str, Any]], record: dict[str, Any]) -> str:
@@ -196,13 +254,10 @@ def _pytest_run(command: str) -> tuple[str, tuple[str, ...], tuple[str, ...]] | 
             return None
         if argv[:1] == ['cd'] and len(argv) == 2:
             cwd = argv[1].rstrip('/')
-        if argv[:1] == ['timeout'] and len(argv) > 2:
+        argv = _unwrap(argv)
+        if argv and re.fullmatch(r'python[\d.]*(?:\.exe)?', re.split(r'[/\\]', argv[0])[-1]) and argv[1:2] == ['-m']:
             argv = argv[2:]
-        if argv[:2] == ['uv', 'run']:
-            argv = argv[2:]
-        if argv and re.fullmatch(r'python[\d.]*', argv[0].rsplit('/', 1)[-1]) and argv[1:2] == ['-m']:
-            argv = argv[2:]
-        if not argv or argv[0].rsplit('/', 1)[-1] != 'pytest':
+        if not argv or not re.fullmatch(r'pytest(?:\.exe)?', re.split(r'[/\\]', argv[0])[-1]):
             continue
         paths: list[str] = []
         filters: list[str] = []
@@ -244,7 +299,46 @@ def _red(output: str, counts: tuple[int, int] | None) -> bool:
 
 
 _READ_ONLY = ('cd', 'cat', 'head', 'tail', 'sed', 'grep', 'rg', 'ls', 'find', 'wc', 'nl', 'awk',
-              'less', 'more', 'echo', 'printf', 'pwd', 'stat', 'diff', 'file', 'tree', 'which')
+              'less', 'more', 'echo', 'printf', 'pwd', 'stat', 'diff', 'file', 'tree', 'which',
+              'sort', 'jq', 'test', '[', 'export', 'type', 'get-content', 'gc', 'dir',
+              'get-childitem', 'get-item', 'get-location', 'select-string')
+# GNU and BSD xargs options whose value is the next word when it is not attached.
+_XARGS_VALUED = ('-a', '-d', '-E', '-I', '-J', '-L', '-n', '-P', '-R', '-S', '-s', '--arg-file', '--delimiter',
+                 '--max-lines', '--max-args', '--max-procs', '--max-chars', '--process-slot-var')
+
+
+def _xargs_command(argv: list[str]) -> list[str]:
+    """The command an ``xargs`` line runs on the words piped into it; bare ``xargs`` prints them."""
+    words = argv[1:]
+    while words and words[0].startswith('-'):
+        option = words.pop(0)
+        if option == '--':
+            break
+        if option in _XARGS_VALUED and words:
+            words.pop(0)
+    return words or ['echo']
+
+
+def _unwrap(argv: list[str]) -> list[str]:
+    """Strip execution wrappers and POSIX environment assignments, never script arguments.
+
+    Export is a separate shell command, split by `_shell_segments`. Native
+    PowerShell/cmd syntax is deliberately not interpreted as POSIX assignments.
+    """
+    while argv:
+        if re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*=.*', argv[0], re.S):
+            argv = argv[1:]
+        elif argv[:1] == ['env']:
+            argv = argv[1:]
+            if argv[:1] == ['--']:
+                argv = argv[1:]
+        elif argv[:1] == ['timeout'] and len(argv) > 2:
+            argv = argv[2:]
+        elif argv[:2] == ['uv', 'run']:
+            argv = argv[2:]
+        else:
+            break
+    return argv
 
 
 def _shell_segments(command: str) -> list[list[str]] | None:
@@ -310,16 +404,33 @@ def _shell_segments(command: str) -> list[list[str]] | None:
     return segments + [['$(']] if substitution else segments
 
 
+def _file_mutating_utility(argv: list[str]) -> bool:
+    """Options that turn a sort/find read into a write or deletion."""
+    program = re.split(r'[/\\]', argv[0])[-1].casefold().removesuffix('.exe')
+    return (program == 'sort' and any(
+        arg == '--output' or arg.startswith('--output=') or arg.startswith('-o')
+        for arg in argv[1:])) or (program == 'find' and '-delete' in argv[1:])
+
+
 def _read_only(argv: list[str]) -> bool:
-    if argv[0] == 'find':
+    if _file_mutating_utility(argv):
+        return False
+    # Windows builtins and cmdlets ignore case; type/Get-Content read files.
+    program = re.split(r'[/\\]', argv[0])[-1].casefold().removesuffix('.exe')
+    if program == 'find':
         actions = [i for i, arg in enumerate(argv) if arg in ('-exec', '-execdir', '-ok', '-okdir')]
         for start in actions:
             end = next((i for i in range(start + 1, len(argv)) if argv[i] in (';', '+')), len(argv))
             if start + 1 >= end or not _read_only(argv[start + 1:end]):
                 return False
         return True
-    return argv[0] in _READ_ONLY or (
-        argv[0] == 'git' and argv[1:2] in (['diff'], ['status'], ['show'], ['log'], ['grep']))
+    if program == 'xargs':
+        # `find … | xargs grep` reads; `xargs sed -i`, `xargs rm` and `xargs pytest` do not.
+        inner = _xargs_command(argv)
+        return _read_only(inner) and not _modifies_files(shlex.join(inner))
+    return program in _READ_ONLY or (
+        program == 'git' and argv[1:2] in (['diff'], ['status'], ['show'], ['log'], ['grep'],
+                                         ['rev-parse'], ['ls-files'], ['blame']))
 
 
 def _executed(command: str) -> bool:
@@ -679,11 +790,22 @@ def regressions(history: list[dict[str, Any]]) -> list[str]:
     passed_on_base: set[str] = set()
     active_on_base: set[str] = set()
     with_patch: dict[str, str] = {}
+    # `pytest -q` prints no PASSED line: two complete runs of the same scope compare their failures.
+    failed_on_base: dict[tuple[str, tuple[str, ...]], set[str]] = {}
+    failed_with_patch: dict[tuple[str, tuple[str, ...]], set[str]] = {}
     for record, base in zip(history, on_original_code(history)):
         if not _executed(recorded_command(record)):
             continue
         output = _clean_output(record)
         statuses = _node_status(output)
+        scope = _pytest_run(recorded_command(record))
+        counts = _case_counts(output)
+        if (scope and not scope[2] and counts and not _EXITS_EARLY.search(recorded_command(record))
+                and len(units := _failed_units(output)) == counts[0]):
+            if base:
+                failed_on_base.setdefault(scope[:2], set()).update(units)
+            else:
+                failed_with_patch[scope[:2]] = units
         for node, state in statuses.items():
             if base and state in ('PASSED', 'FAILED', 'ERROR'):
                 active_on_base.add(node)
@@ -703,7 +825,11 @@ def regressions(history: list[dict[str, Any]]) -> list[str]:
                 with_patch.update({node: 'DESELECTED' for node in omitted})
     excluded = {n for n in active_on_base if with_patch.get(n) in ('XFAIL', 'XPASS', 'SKIP', 'DESELECTED')}
     removed = set(removed_checks(history))
-    failing = {n for n in passed_on_base if with_patch.get(n) in ('FAILED', 'ERROR')} - removed
+    failing = {n for n in passed_on_base if with_patch.get(n) in ('FAILED', 'ERROR')}
+    written, request = _patch_writes(history), _request_text()
+    failing |= {n for scope, units in failed_with_patch.items() if scope in failed_on_base
+                for n in _new_units(units, failed_on_base[scope]) if not _work_node(n, written, request)}
+    failing = (failing | _engine_regressions(history)) - removed
     return sorted(failing | (_vanished(history, passed_on_base) - removed)
                   | (excluded if not _requested_test_exclusion() else set()))
 
@@ -782,10 +908,10 @@ def removed_checks(history: list[dict[str, Any]]) -> list[str]:
 
 def _removal_proofs(history: list[dict[str, Any]]) -> dict[str, str]:
     """Each removed check with its proof: 'text' (the file written whole) or 'run' (a complete run)."""
-    from kairos.core.proof_runs import edit_paths, on_original_code
+    from kairos.core.proof_runs import on_original_code, recorded_edits
 
     base_flags = on_original_code(history)
-    writes = edit_paths(history)
+    writes = recorded_edits(history)
     passed_on_base: set[str] = set()
     last_seen: dict[str, int] = {}
     for index, (record, base) in enumerate(zip(history, base_flags)):
@@ -920,6 +1046,26 @@ def regression_gap(history: list[dict[str, Any]], reason: str) -> str:
 _LEAD_CLAUSE = re.compile(r'(?i)^(?:(?:if|when|however|also|additionally|otherwise)\b[^,]*,|as a first step,)\s*')
 _FIRST_PERSON = re.compile(r"(?i)^(?:(?:yes|no)\b[,!.]?\s*)?(?:i|we)(?:['’](?:m|ve|ll|d))?\s")
 _WISH = re.compile(r"(?i)\b(?:want|wants|need|needs|like|prefer|expect|require|wish|should|must|have to|ask)\b")
+# «I have described the purpose, specifying what I need it to accomplish» reports an act of the
+# writer: the wish belongs to an indirect question, the object of that act. In such a report a wish
+# asks only outside the indirect questions («I have read the docs and I want this changed»), and
+# «like» only as «would like» («bugs like this one» is a comparison). Relative clauses (which,
+# where, that) are left alone: they often carry the request itself. Known limit: a wish in a relative
+# clause without a pronoun («the information you need to reproduce the bug») still counts, as before.
+_WRITER_REPORT = re.compile(
+    r"(?i)^(?:(?:yes|no)\b[,!.]?\s*)?(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:also|already|just|now|\w+ly)\s+)*"
+    r"(?:\w+ed|written|read|given|shown|made|done|run|found|seen|put|set|taken|thought|built|sent)\b")
+# The question ends at punctuation, a dash or a parenthesis, or at and/but/so followed by a new subject
+# or by a wish; not after a wish («how I want and need …» coordinates the question's own verbs).
+_INDIRECT_QUESTION = re.compile(
+    r"(?i)\b(?:what|how|why|whether)\b.*?(?=[,;:.](?:\s|$)|\s-\s|\s?[–—(]"
+    r"|\s(?:and|but|so)\s+(?:(?:i|we|it|this|the|they|he|she|you|these|those)\b|`"
+    r"|\S+\s+(?:should|must|shall|will|can|has to|have to)\b)"
+    r"|" + "".join(rf"(?<!\b{w})" for w in ("want", "wants", "need", "needs", "prefer", "expect", "require", "wish", "like"))
+    + r"\s(?:and|but|so)\s+(?:want|wants|need|needs|prefer|expect|require|wish|would like)\b|$)")
+_REPORT_WISH = re.compile(
+    r"(?i)\b(?:want|wants|need|needs|prefer|expect|require|wish|should|must|have to|ask)\b"
+    r"|(?:\bwould|['’]d)\s+(?:\w+\s+)?like\b")
 _PERMISSION = re.compile(
     r"(?i)^(?:you\s+(?:can|could|may|might)(?!n|['’]t|\s+not\b|\s+never\b)\b|it\s+(?:might|may|could)\s+be\b"
     r"|consider\b|feel free\b|optionally\b)")
@@ -976,6 +1122,13 @@ def _work_prohibition(item: str) -> bool:
                               r'packages?|directories|folders?)\b', item))
 
 
+def _writer_wishes(core: str) -> bool:
+    """True when a first-person item wishes for something instead of reporting what its writer did."""
+    if _WRITER_REPORT.match(core):
+        return bool(_REPORT_WISH.search(_INDIRECT_QUESTION.sub('', core)))
+    return bool(_WISH.search(core))
+
+
 def _asks_something(item: str) -> bool:
     if _work_prohibition(item):
         return False
@@ -984,7 +1137,7 @@ def _asks_something(item: str) -> bool:
     core = _LEAD_CLAUSE.sub('', item, count=1)
     if re.match(r'(?i)^(?:just\s+)?ignore\s+it\b', core):
         return False
-    if _FIRST_PERSON.match(core) and not _WISH.search(core):
+    if _FIRST_PERSON.match(core) and not _writer_wishes(core):
         return False
     if not _names_deliverable(core):
         return False
@@ -1054,8 +1207,70 @@ def enumerated_requirements(request: str) -> list[str]:
     return [item for item in items if _asks_something(item) and not _metadata_entry(item)]
 
 
-def requirement_gap(request: str, reply: str, history: list[dict[str, Any]]) -> str:
-    """Each list item needs explicit, valid references to recorded tool results."""
+# Structured tools that only return the content of a file, whatever name space the client gives them.
+_READING_TOOLS = ('view', 'read', 'read_file')
+# Prose by suffix or by conventional name; a .txt that a build or an installer reads is not prose.
+_DOCUMENT = re.compile(
+    r'(?i)(?:\.(?:md|markdown|mdx|rst|adoc|asciidoc)'
+    r'|(?:^|(?<!requirements)[/\\\s"])(?!CMakeLists\.|[^/\\\s]*(?:requirements|constraints))[^/\\\s]+\.txt'
+    r'|(?:^|[/\\\s"])(?:LICEN[CS]E|COPYING|NOTICE|README|CHANGELOG|CHANGES|HISTORY|NEWS|AUTHORS|CONTRIBUTORS'
+    r'|CONTRIBUTING)(?:-[\w-]+)?)"?$')
+
+
+def _ran_code(record: dict[str, Any]) -> bool:
+    """Whether a recorded result can prove behaviour: not a read, an edit, repository upkeep or a refused call."""
+    from kairos.core.proof_runs import _not_executed, runs_input
+    from kairos.extensions.daimones.core.ciclope.ciclope_guard import writes_files
+
+    if _not_executed(record):
+        return False
+    command = recorded_command(record)
+    if not command or command == 'view':
+        # A tool without a command line: only a known reader or writer cannot prove anything.
+        tool = str(record.get('strumento', ''))
+        return ((command or tool.rsplit('.', 1)[-1].casefold()) not in _READING_TOOLS
+                and not writes_files(tool, _recorded_arguments(record)))
+    return runs_input(record)
+
+
+def _reads_are_evidence(history: list[dict[str, Any]], diff: str) -> bool:
+    """Work with nothing to run: only documents changed, or a search that changed and ran nothing."""
+    from kairos.core.proof_runs import _all_targets, _proof_path, recorded_edits
+
+    changed = re.findall(r'(?m)^diff --git .*$', diff)
+    if not changed:
+        edits, targets = [paths for paths in recorded_edits(history) if paths is not None], _all_targets(history)
+        if not edits:
+            # Anything but a read may have changed a file unrecognized (`rm`, `git reset`).
+            return not any(_ran_code(record) or _executed(recorded_command(record)) for record in history)
+        # An edit of an unnamed file may be code.
+        changed = [path for paths in edits for path in paths or [''] if not path or not _proof_path(path, targets)]
+    return bool(changed) and all(_DOCUMENT.search(path) for path in changed)
+
+
+def engine_tests_green() -> bool:
+    """The engine ran repository tests on the tree as it is now, against the original code: none fails."""
+    run = current_engine_run(stato_riproduzione())
+    # A complete run lists every failing unit: with none failing now there is no new failure either.
+    return bool(run and run.get('complete') and run['now'][0] == 0 < run['now'][1])
+
+
+_CITED_READS = 'The cited results only read or changed files, none of them ran the code, for '
+
+
+def worker_gap(gap: str) -> str:
+    """The judge's citation gap as the worker reads it: the worker cited nothing."""
+    return gap.replace(_CITED_READS, 'No recorded run of the code was given as proof for ')
+
+
+def requirement_gap(request: str, reply: str, history: list[dict[str, Any]], diff: str = '',
+                    *, room: bool = True) -> str:
+    """Each list item needs valid references to recorded results, at least one of a command that ran code.
+
+    A read always has an output, so the first `find` of the work was a valid proof of any behaviour.
+    The engine's own green measurement is not in ``history``, yet it ran the code (``engine_tests_green``).
+    ``room``: another worker round fits the budget; without it no run can be asked for any more.
+    """
     from kairos.extensions.tools.json_llm import json_object
 
     items = enumerated_requirements(request)
@@ -1066,7 +1281,8 @@ def requirement_gap(request: str, reply: str, history: list[dict[str, Any]]) -> 
         references = json_object(field[1], 'requirement_results') if field else {}
     except ValueError:
         references = {}
-    missing = []
+    missing, unproved = [], []
+    needs_run = room and not _reads_are_evidence(history, diff) and not engine_tests_green()
     for index, item in enumerate(items, 1):
         refs = references.get(str(index), [])
         if type(refs) is int:
@@ -1076,7 +1292,11 @@ def requirement_gap(request: str, reply: str, history: list[dict[str, Any]]) -> 
                 type(ref) is int and 1 <= ref <= len(history)
                 and str(history[ref - 1].get('esito', '')).strip() for ref in refs)):
             missing.append(f'requirement {index}: {item}')
-    return 'Missing recorded result references for ' + '; '.join(missing) if missing else ''
+        elif needs_run and not any(_ran_code(history[ref - 1]) for ref in refs):
+            unproved.append(f'requirement {index}: {item}')
+    return '. '.join(filter(None, (
+        'Missing recorded result references for ' + '; '.join(missing) if missing else '',
+        _CITED_READS + '; '.join(unproved) if unproved else '')))
 
 
 # The history grows with every Dedalo cycle: the review shows only the latest results, each cut
@@ -1094,15 +1314,19 @@ def requirement_review(request: str, history: list[dict[str, Any]], diff: str = 
     review = ''
     if items:
         first = max(1, len(history) - _REVIEW_RESULTS + 1)
+        needs_run = not _reads_are_evidence(history, diff) and not engine_tests_green()
         omitted = f' (results 1-{first - 1} omitted, still citable)' if first > 1 else ''
         review = ('\nEnumerated requirements: ' + json.dumps(dict(enumerate(items, 1)), ensure_ascii=False)
                   + f'\nRecorded results{omitted}: ' + json.dumps([
                       {'result_ref': n, 'command': recorded_command(r)[:_REVIEW_COMMAND_CHARS],
-                       'output': _clean_output(r)[-_REVIEW_OUTPUT_CHARS:]}
+                       'output': _clean_output(r)[-_REVIEW_OUTPUT_CHARS:],
+                       **({'ran_code': False} if needs_run and not _ran_code(r) else {})}
                       for n, r in enumerate(history[first - 1:], first)], ensure_ascii=False)
                   + '\nFor DONE, add REQUIREMENT_RESULTS: a single-line JSON object mapping every '
                     'requirement number to result_ref integers whose outputs address that item, '
-                    'for example {"1": [3], "2": [5, 7]}.')
+                    'for example {"1": [3], "2": [5, 7]}.'
+                  + (' Each requirement needs at least one result that ran code: a result with '
+                     '"ran_code": false shows or changes the files, not what the code does.' if needs_run else ''))
     return review + statement_review(request, diff)
 
 
@@ -1156,7 +1380,11 @@ def delivery_diff() -> tuple[str, str]:
     state = bridge.completion_state if bridge is not None else {}
     if state.get('no_repository'):
         return '', state['no_repository']
-    output = client_tools.cached_diff_probe(DELIVERY_DIFF_PROBE) or ''
+    return read_delivery(state, client_tools.cached_diff_probe(DELIVERY_DIFF_PROBE) or '')
+
+
+def read_delivery(state: dict[str, Any], output: str) -> tuple[str, str]:
+    """``delivery_diff`` from the output of its probe; a missing repository is remembered in ``state``."""
     fact = no_repository_fact(output)
     if not fact:
         return output, ''
@@ -1254,9 +1482,10 @@ def statement_gap(request: str, reply: str, diff: str) -> str:
             if missing else '')
 
 
-def citation_gap(request: str, reply: str, history: list[dict[str, Any]], diff: str = '') -> str:
+def citation_gap(request: str, reply: str, history: list[dict[str, Any]], diff: str = '',
+                 *, room: bool = True) -> str:
     """Missing or invalid citations of a DONE: recorded results and delivered diff lines."""
-    return '. '.join(gap for gap in (requirement_gap(request, reply, history),
+    return '. '.join(gap for gap in (requirement_gap(request, reply, history, diff, room=room),
                                      statement_gap(request, reply, diff)) if gap)
 
 
@@ -1300,13 +1529,11 @@ def runner_di(comando: str) -> str:
                 return ''
     if any(p not in ('2>&1',) and ('>' in p or '<' in p) for p in argv):
         return ''
-    if argv[:1] == ['timeout'] and len(argv) > 2:
-        argv = argv[2:]
-    if argv[:2] == ['uv', 'run']:
-        argv = argv[2:]
+    argv = _unwrap(argv)
     if not argv:
         return ''
-    exe = argv[0].rsplit('/', 1)[-1]
+    # On Windows the same runner carries its launcher suffix: python.exe, pytest.exe, mvnw.cmd, gradlew.bat.
+    exe = re.sub(r'(?i)\.(?:exe|cmd|bat)$', '', re.split(r'[/\\]', argv[0])[-1])
     if re.fullmatch(r'python[\d.]*', exe) and len(argv) > 2 and argv[1] == '-m':
         exe = argv[2]
     if exe in ('pytest', 'unittest', 'jest', 'mocha'):
@@ -1461,6 +1688,8 @@ def _modifies_files(command: str) -> bool:
         exe = part[0].rsplit('/', 1)[-1]
         if any(option in ('--help', '--version') for option in part[1:]):
             continue
+        if _file_mutating_utility(part):
+            return True
         if exe == 'tee' and not any(not arg.startswith('-') for arg in part[1:]):
             continue
         if exe in ('tee', 'cp', 'mv', 'dd', 'install', 'truncate', 'touch', 'patch', 'apply_patch'):
@@ -1530,11 +1759,28 @@ def lacuna_riproduzione(job: dict[str, Any]) -> str:
         if pair['failing_after_last_edit']:
             return ('These checks failed on the original code and still fail after the last source edit: '
                     + repr(pair['failing_after_last_edit']) + '. Obtain a passing run of the same check before completing.')
+        if (pair['attempted_after_last_edit'] and not pair['not_rerun_after_last_edit']
+                and not pair['source_unavailable_after_last_edit']):
+            # The same check ran with an unknown outcome: the judge reads the actual outputs.
+            # The engine neither invents a pass nor claims the check never ran.
+            return ''
         return ('Run the exact same failing reproduction after the last file edit and obtain a passing result '
                 'before completing. Checks that failed on the original code: '
                 + repr(pair['not_rerun_after_last_edit']))
     if record.get('completion_has_edit') and record.get('verified'):
         return ''
+    from kairos.core.proof_runs import reruns_after_edit
+
+    reruns = reruns_after_edit(job.get('completion_history', []))
+    # The same check before and after the edit, with a different outcome: the judge weighs it.
+    if any(run['output_changed'] and run['passed_after'] is True for run in reruns):
+        return ''
+    if reruns and not record.get('failed') and not any(run['output_changed'] for run in reruns):
+        # Asking again for «a reproduction» made the worker rewrite the cases it had already run.
+        return ('These checks ran on the original code and again after the last source edit, and their '
+                'outcome did not change: ' + repr([run['command'] for run in reruns]) + '. Keep the current '
+                'files as they are. Write a check for a different case of the reported issue, one these '
+                'checks do not exercise, and run it on the current files.')
     if not record.get('failed') and record.get('completion_has_edit'):
         # after the edits, «against the unmodified baseline ... before the
         # first file edit» was obeyed by a restarted Dedalo with `git stash`; the fix never came back.
@@ -1568,6 +1814,14 @@ def stato_riproduzione() -> dict[str, Any]:
     return bridge.completion_state if bridge is not None else guardia_uscita.stato_estensioni()
 
 
+def normalise_volatile_output(output: str) -> str:
+    """Remove volatile timings, timestamps and addresses while retaining result numbers."""
+    output = re.sub(r'\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?', '<timestamp>', output)
+    output = re.sub(r'\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b', '<time>', output)
+    output = re.sub(r'\b0x[\da-fA-F]+\b', '<address>', output)
+    return re.sub(r'\b\d+(?:\.\d+)?\s*(?:ms|s|sec(?:onds?)?)\b', '<duration>', output)
+
+
 def _red_key(record: dict[str, Any]) -> str:
     """The same red run: same running line, same failing nodes, same summary (timings aside)."""
     output = _clean_output(record)
@@ -1579,19 +1833,72 @@ def _red_key(record: dict[str, Any]) -> str:
 
 _BASELINE_MARK = '[kairos-baseline] the same run on the original code:'
 _BASELINE_RESTORED = '[kairos-baseline] edits restored'
+# Ignored files are copied for the measurement up to this size, and never past half of the free space.
+_BASELINE_COPY_KB = 2 * 1024 * 1024
 _BASELINE_PROBE = (
-    '{cd}( {line}\n) 2>&1\n'
+    # Il sottoprocesso non modifica cwd o trap della sessione persistente del client.
+    '(\n{cd}( {line}\n) 2>&1\n'
     'echo ' + shlex.quote(_BASELINE_MARK) + '\n'
-    '_k_before="$(git rev-parse -q --verify refs/stash 2>/dev/null)"\n'
-    'if git stash push -q -m kairos-baseline-probe && '
-    '[ "$(git rev-parse -q --verify refs/stash 2>/dev/null)" != "$_k_before" ]; then\n'
-    # Il ripristino resta nello stesso comando anche quando il runner termina con errore.
-    'trap ' + shlex.quote('git restore --worktree -- . && git stash pop --index -q && echo '
-                          + shlex.quote(_BASELINE_RESTORED)) + ' 0\n'
-    '( {line}\n) 2>&1\n'
-    'else echo "[kairos-baseline] no tracked changes to set aside"; fi\n:'
+    '_k_top="$(git rev-parse --show-toplevel)" && '
+    '_k_rel="$(git rev-parse --show-prefix)" || exit 1\n'
+    # The top as the shell spells it: through a symlink, or /c/... in Git Bash where git says C:/...
+    '_k_log="$(pwd)/"; _k_log="${{_k_log%"$_k_rel"}}"; _k_log="${{_k_log%/}}"\n'
+    '_k_no() {{ echo "[kairos-baseline] not measured: $1"; exit 0; }}\n'
+    '_k_drop() {{ rm -rf "$1" 2>/dev/null || {{ chmod -R u+w "$1"; rm -rf "$1"; }}\n'
+    'git worktree remove --force "$1/tree" >/dev/null 2>&1; }}\n'
+    # Only trees of probes killed before their trap ran, known by name and by their dead process:
+    # the user's own worktree records are never pruned.
+    r"git worktree list --porcelain | sed -n 's#^worktree \(.*/kairos-baseline\.[A-Za-z0-9]*\)/tree$#\1#p' "
+    '| while IFS= read -r _k_old; do\n'
+    'if [ -s "$_k_old/pid" ] && kill -0 "$(cat "$_k_old/pid")" 2>/dev/null; then continue; fi\n'
+    '_k_drop "$_k_old"\ndone\n'
+    '_k_tmp="$(mktemp -d "${{TMPDIR:-/tmp}}/kairos-baseline.XXXXXX")" && _k_tmp="$(cd "$_k_tmp" && pwd -P)" || exit 1\n'
+    'trap ' + shlex.quote('cd "$_k_top"; _k_drop "$_k_tmp"') + ' 0\n'
+    'trap "exit 130" INT\ntrap "exit 143" TERM\ntrap "exit 129" HUP\n'
+    "sh -c 'echo $PPID' > \"$_k_tmp/pid\"\n"
+    # Untracked files (a new test) and ignored ones (compiled extensions, node_modules, .venv) stay in
+    # the base: without them the original is red for what is missing. Copied, never linked: a run that
+    # writes there must not reach the user's files.
+    # Not __pycache__: bytecode of an edit of the same second and size passes for the original source's.
+    'git -C "$_k_top" ls-files -z --others -- . ":(exclude,glob)**/__pycache__/**" > "$_k_tmp/list" '
+    '|| _k_no "untracked files not listed"\n'
+    'if [ -s "$_k_tmp/list" ]; then\n'
+    '_k_need="$(cd "$_k_top" && xargs -0 du -sk -- < "$_k_tmp/list" 2>/dev/null | '
+    "awk '{{s += $1}} END {{print s + 0}}')\"\n"
+    '_k_free="$(df -Pk "$_k_tmp" | '
+    "awk 'NR == 2 {{for (i = 2; i <= NF; i++) if ($i ~ /%$/) print $(i - 1)}}')\"\n"
+    'if [ "$_k_need" -gt ' + str(_BASELINE_COPY_KB) + ' ] || [ "$_k_need" -gt "$((${{_k_free:-0}} / 2))" ]; then '
+    '_k_no "$_k_need KB of untracked and ignored files, too large to copy"; fi\nfi\n'
+    # A Windows environment names its home inside .exe launchers, which cannot be rewritten below.
+    'case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) '
+    "if tr '\\0' '\\n' < \"$_k_tmp/list\" | grep -q 'pyvenv[.]cfg$'; then "
+    '_k_no "Python environment inside the repository"; fi;; esac\n'
+    # Se il checkout isolato non e' disponibile, nessuna misura: mai ripiegare sul tree utente.
+    'git worktree add --detach "$_k_tmp/tree" HEAD || _k_no "isolated worktree unavailable"\n'
+    # An absolute path of the repository (`cd /repo && ...`, an environment's scripts, an editable
+    # install) would lead the run back to the current code: it is rewritten to the original tree.
+    # Limit: an editable install in an environment outside the repository is not.
+    r"_k_esc() {{ printf '%s\n' "'"$1"'r" | sed 's/[][\\.*^$|&#(){{}}+?]/\\&/g'; }}"'\n'
+    '{{ for _k_path in "$_k_top" "${{_k_log:-$_k_top}}"; do '
+    r"printf 's#(^|[^[:alnum:]_./-])%s([^[:alnum:]_.-]|$)#\\1\001\\2#g\n' "'"$(_k_esc "$_k_path")"; done\n'
+    r"printf 's#\001#%s#g\n' "'"$(_k_esc "$_k_tmp/tree")"; }} > "$_k_tmp/sed"\n'
+    '_k_move() {{ LC_ALL=C sed -E -f "$_k_tmp/sed"; }}\n'
+    'if [ -s "$_k_tmp/list" ]; then\n'
+    # shortcut: tar -T reads a name starting with '-' as an option; add --verbatim-files-from if it matters.
+    '{{ tar -cf - -C "$_k_top" --null -T "$_k_tmp/list" || : > "$_k_tmp/bad"; }} | tar -xf - -C "$_k_tmp/tree" '
+    '|| : > "$_k_tmp/bad"\n'
+    'echo x | grep -qI x || : > "$_k_tmp/bad"\n'
+    '( cd "$_k_tmp/tree" && xargs -0 grep -lIF -e "$_k_top" -e "${{_k_log:-$_k_top}}" -- < "$_k_tmp/list" 2>/dev/null ) '
+    '| while IFS= read -r _k_file; do\n'
+    '_k_file="$_k_tmp/tree/$_k_file"; [ -L "$_k_file" ] && continue; chmod u+w "$_k_file"\n'
+    '_k_move < "$_k_file" > "$_k_tmp/moved" && cat "$_k_tmp/moved" > "$_k_file" || : > "$_k_tmp/bad"\ndone\n'
+    '[ ! -e "$_k_tmp/bad" ] || _k_no "untracked and ignored files not copied"\nfi\n'
+    '_k_move > "$_k_tmp/line" <<' + "'KAIROS_LINE'\n{line}\nKAIROS_LINE\n"
+    'for _k_name in PATH PYTHONPATH VIRTUAL_ENV; do eval "_k_old=\\"\\${{$_k_name-}}\\""\n'
+    '[ -z "$_k_old" ] || export "$_k_name=$(printf "%s\\n" "$_k_old" | _k_move)"; done\n'
+    '( cd "$_k_tmp/tree/$_k_rel" && . "$_k_tmp/line" ) 2>&1\n'
+    'echo ' + shlex.quote(_BASELINE_RESTORED) + '\n)\n:'
 )
-
 
 
 def _baseline_probe(job: dict[str, Any], history: list[dict[str, Any]], record: dict[str, Any]) -> bool:
@@ -1599,7 +1906,7 @@ def _baseline_probe(job: dict[str, Any], history: list[dict[str, Any]], record: 
 
     un caso di libreria, un caso di calcolo, un caso di validazione (14/12): hundreds of refusals on a run the worker could
     not turn green, because it was red on the original code too. One client command runs it on the
-    current code and, with the changes set aside, on the original code, and always restores them.
+    current code and on the original code in a disposable worktree, leaving user edits untouched.
     True = no refusal: the failures were already there, or the evidence goes to the Demiurge.
     """
     key = _red_key(record)
@@ -1647,53 +1954,379 @@ def _baseline_probe(job: dict[str, Any], history: list[dict[str, Any]], record: 
     return True
 
 
+# Repository tests weighed by the engine (cure B): the same test command on the current files and, in
+# the disposable worktree of _BASELINE_PROBE, on the original code. One measurement = one client step.
+# Windows: the probe is POSIX sh. Git Bash is covered, but stops when a venv sits inside the repository
+# (ceiling of _BASELINE_PROBE); a PowerShell/cmd client gets no probe (_client_probe -> None): not measured.
+# T2 entries (budget notices, at most two) cost no client step and leave the cap to T1/T3.
+ENGINE_TEST_RUNS_CAP = 3
+_ENGINE_TEST_FILES = 8
+# Per run: both runs of one probe must end before the harness cuts a client command at 180 s.
+_ENGINE_TEST_SECONDS = 80
+_ENGINE_TEST_TIMEOUT = '[kairos-tests] not measured: time cap'
+# The original run stops at its first red: the tests after it would pass for new failures.
+_EXITS_EARLY = re.compile(r'(?:^|\s)(?:-(?![rpkmoWc])[A-Za-z]*x[A-Za-z]*|--exitfirst|--maxfail\b)')
+_ENGINE_TEST_OPTIONS = ' -q -rfE --tb=no --color=no -p no:cacheprovider'
+_ENGINE_TEST_TIMED = 'PYTHONDONTWRITEBYTECODE=1 $_k_to '
+_ENGINE_TESTS_NONE = '[kairos-tests] no repository test found for the changed files'
+_ENGINE_TESTS_SELECTED = '[kairos-tests] selected:'
+_ENGINE_TESTS_BEGIN = '[kairos-tests-begin]'
+_ENGINE_TESTS_END = '[kairos-tests-end]'
+_ENGINE_FACT_NODES = 20
+# Run by the client's Python on `git diff --name-only` (git always writes '/'): the tracked test files of
+# the changed sources, by name first, then by a dotted import. Test files and the engine's probe
+# (dedalo_esecuzioni.e_file_di_test, e_sonda_del_motore) are not sources.
+_SELECT_TESTS = r'''import re, subprocess, sys
+test = re.compile(r'(?:^|/)(?:test_[^/]+|[^/]+_test)\.py$', re.I)
+def probe(path):
+    parts = path.lower().split('/')
+    stem = parts[-1][:-3]
+    return stem == 'check_test' or stem == 'check' and (
+        len(parts) == 1 or bool({'test', 'tests', '__tests__', 'spec', 'specs'} & set(parts[:-1])))
+changed = [p for p in sys.stdin.read().splitlines() if p.endswith('.py') and not test.search(p) and not probe(p)]
+listed = subprocess.run(['git', 'ls-files', '--', '*.py'], capture_output=True, text=True).stdout
+tests = sorted(p for p in listed.splitlines() if test.search(p))
+names, dotted = set(), set()
+for path in changed:
+    parts = path[:-3].split('/')
+    if parts[-1] == '__init__':
+        parts.pop()
+    if parts:
+        names.update(('test_' + parts[-1] + '.py', parts[-1] + '_test.py'))
+        dotted.update('.'.join(parts[i:]) for i in range(len(parts) - min(2, len(parts)) + 1))
+chosen = [p for p in tests if p.rsplit('/', 1)[-1] in names]
+pattern = dotted and re.compile(r'(?m)^[ \t]*(?:from|import)[ \t]+(?:'
+                                + '|'.join(map(re.escape, sorted(dotted))) + r')\b(?!\.)')
+for path in tests:
+    if pattern and path not in chosen:
+        try:
+            with open(path, encoding='utf-8', errors='replace') as handle:
+                if pattern.search(handle.read()):
+                    chosen.append(path)
+        except OSError:
+            pass
+sys.stdout.write(' '.join(chosen[:int(sys.argv[1])]))
+'''
+
+
+def _engine_python() -> str:
+    from kairos.extensions.daimones.core.ciclope.completion_locations import CLIENT_PYTHON
+
+    return CLIENT_PYTHON.removeprefix('PYTHONUTF8=1 ')
+
+
+def _engine_run_line(command: str) -> str:
+    """The worker's test command repeated by the engine: no `| tail`, no -k/node filters, every failure listed.
+
+    shortcut: arguments are requoted, so a `$VAR` argument of the worker becomes literal; expand it if it matters.
+    """
+    line = re.split(r'(?<!\|)\|(?!\|)', _running_line(command), maxsplit=1)[0].rstrip()
+    if not _pytest_run(line):
+        return line
+    pieces = re.split(r'(&&|\|\||;)', line)
+    for index in range(0, len(pieces), 2):
+        if not _pytest_run(pieces[index]):
+            continue
+        argv = shlex.split(pieces[index])
+        start = next((i for i, arg in enumerate(argv) if not re.fullmatch(r'[A-Za-z_]\w*=.*', arg)), len(argv))
+        at = next(i for i, arg in enumerate(argv) if re.fullmatch(r'pytest(?:\.exe)?', re.split(r'[/\\]', arg)[-1]))
+        kept: list[str] = []
+        rest = iter(argv[at + 1:])
+        for arg in rest:
+            if arg in ('-k', '--deselect', '--maxfail') or re.fullmatch(r'\d*(?:>>?|<)&?\d*', arg):
+                next(rest, None)
+            elif re.fullmatch(r'-[xqvsl]+', arg):
+                # -x and the worker's -q/-v go (`-q -q` prints no summary line); -s/-l stay.
+                if flags := re.sub('[xqv]', '', arg[1:]):
+                    kept.append('-' + flags)
+            elif not (arg.startswith(('-k', '--deselect=', '--maxfail='))
+                      or arg in ('--lf', '--last-failed', '--sw', '--stepwise', '--exitfirst')
+                      or re.fullmatch(r'\d*(?:>>?|<)\S+|--quiet|--verbose', arg)):
+                kept.append(arg.split('::', 1)[0] if '::' in arg and not arg.startswith('-') else arg)
+        pieces[index] = (' ' + ' '.join(map(shlex.quote, argv[:start])) + ' ' + _ENGINE_TEST_TIMED
+                         + ' '.join(map(shlex.quote, argv[start:at + 1] + list(dict.fromkeys(kept))))
+                         + _ENGINE_TEST_OPTIONS + ' ')
+        break
+    return ''.join(pieces).strip()
+
+
+def _engine_tests_probe(command: str | None, baseline: bool = True) -> str:
+    """One client command: the tests on the current files, then (``baseline``) on the original code.
+
+    ``command`` is the worker's test command; None selects the tracked tests of the changed sources.
+    """
+    head = ('(\nif command -v timeout >/dev/null 2>&1; then _k_to="timeout ' + str(_ENGINE_TEST_SECONDS)
+            + '"; else _k_to=; fi\n')
+    if command is None:
+        from kairos.extensions.daimones.core.ciclope.completion_locations import CLIENT_PYTHON
+
+        # shortcut: the selection is split on spaces, so a test path with a space is lost; quote it if it matters.
+        head += ('_k_sel="$(git diff --name-only --relative HEAD 2>/dev/null | ' + CLIENT_PYTHON + ' -c '
+                 + shlex.quote(_SELECT_TESTS) + f' {_ENGINE_TEST_FILES})"\n'
+                 'if [ -z "$_k_sel" ]; then echo ' + shlex.quote(_ENGINE_TESTS_NONE) + '; exit 0; fi\n'
+                 'echo ' + shlex.quote(_ENGINE_TESTS_SELECTED) + ' "$_k_sel"\n')
+        line = _ENGINE_TEST_TIMED + _engine_python() + ' -m pytest' + _ENGINE_TEST_OPTIONS + ' $_k_sel'
+    else:
+        line = _engine_run_line(command)
+    line += '; [ $? -eq 124 ] && echo ' + shlex.quote(_ENGINE_TEST_TIMEOUT)
+    body = _BASELINE_PROBE.format(cd='', line=line) if baseline else '( ' + line + '\n) 2>&1\n'
+    return head + body + ')\n:'
+
+
+def _run_units(command: str | None, output: str) -> tuple[set[str], tuple[int, int] | None]:
+    """Failing units and (failed, total) of one run; other runners than pytest via their report names."""
+    # The probe's output skips _clean_output: colours forced by the environment or the config break the counts.
+    output = re.sub(r'\x1b\[[0-9;]*m', '', output)
+    if command is None or _pytest_run(_running_line(command)):
+        return _failed_units(output), _case_counts(output)
+    from kairos.extensions.observability.dedalo_esecuzioni import dati_test, nomi_falliti
+
+    argv = next((p for p in reversed(_comandi(_engine_run_line(command))) if dati_test(p, '')['test']), None)
+    data = dati_test(argv, output) if argv else {}
+    names = set(nomi_falliti(output))
+    if data.get('falliti') is None:
+        return names, None
+    failed = data['falliti'] + (data.get('errori') or 0)
+    return names, (failed, failed + (data.get('passati') or 0))
+
+
+def _engine_test_entry(command: str | None, output: str) -> dict[str, Any]:
+    """The measurement as data. Only complete listings on both sides establish new failures."""
+    if _ENGINE_TESTS_NONE in output:
+        return {'command': command, 'line': None, 'none_found': True, 'complete': False, 'new_red': []}
+    if command is None:
+        selected = re.search(r'(?m)^' + re.escape(_ENGINE_TESTS_SELECTED) + r' (.*)$', output)
+        line = 'python -m pytest' + _ENGINE_TEST_OPTIONS + ' ' + (selected[1].strip() if selected else '')
+    else:
+        line = _engine_run_line(command).replace(_ENGINE_TEST_TIMED, '')
+    current, _, base = output.partition(_BASELINE_MARK)
+    (now, now_counts), (before, base_counts) = _run_units(command, current), _run_units(command, base)
+    complete = bool(_BASELINE_RESTORED in base and _ENGINE_TEST_TIMEOUT not in output and now_counts and base_counts
+                    and len(now) == now_counts[0] and len(before) == base_counts[0])
+    return {'command': command, 'line': ' '.join(line.split())[:_REVIEW_COMMAND_CHARS], 'complete': complete,
+            'base': list(base_counts) if base_counts else None, 'now': list(now_counts) if now_counts else None,
+            'new_red': sorted(_new_units(now, before)) if complete else [],
+            'base_units': sorted(before) if _BASELINE_RESTORED in base else []}
+
+
+def _request_text() -> str:
+    current = guardia_uscita._correnti.get()
+    return current.materiale_utente if current else ''
+
+
+def _engine_test_choice(history: list[dict[str, Any]]) -> tuple[int, int | None, str | None]:
+    """(source edits, step of the last edit when no repository test ran after it, worker command to repeat)."""
+    from kairos.core.proof_runs import requirement_proof_facts
+
+    facts = requirement_proof_facts(_request_text(), history)
+    untested = next((f['steps'][0] for f in facts['findings']
+                     if f['kind'] == 'no_existing_tests_on_final_revision'), None)
+    latest = max(facts['existing_tests'], key=lambda run: run['step'], default=None)
+    command = latest['command'] if latest and 'command_omitted_characters' not in latest else None
+    if command and not (_pytest_run(_running_line(command)) or runner_di(_running_line(command))):
+        command = None
+    return facts['source_edits'], untested, command
+
+
+def _record_engine_run(state: dict[str, Any], entry: dict[str, Any]) -> None:
+    # The original code does not change: what is red there stays pre-existing for every later check.
+    if entry.get('base_units'):
+        state['baseline_red_units'] = sorted(set(state.get('baseline_red_units', ())) | set(entry['base_units']))
+    entry.pop('base_units', None)
+    state.setdefault('engine_test_runs', []).append(entry)
+
+
+def measure_repository_tests(trigger: str) -> dict[str, Any] | None:
+    """Measure once per working-tree fingerprint, at most ENGINE_TEST_RUNS_CAP times per delivery.
+
+    A test passing on the original and failing now is launched a second time on the current files:
+    it stays a new failure only if it fails again (decision 24/12: flaky tests do not block).
+    """
+    from kairos.core import client_tools
+    from kairos.core.router_engine import _client_probe
+
+    bridge = client_tools.active()
+    if bridge is None:
+        return None
+    state = bridge.completion_state
+    edits, _, command = _engine_test_choice(state.get('completion_history', []))
+    if not edits:
+        return None
+    runs = [run for run in state.setdefault('engine_test_runs', []) if run['trigger'] != 'T2']
+    tree = client_tools.tree_state(bridge)
+    if runs and tree is not None and runs[-1].get('tree') == tree and runs[-1]['command'] == command:
+        return runs[-1]
+    if len(runs) >= ENGINE_TEST_RUNS_CAP:
+        return None
+    state['diff_probe_measure'] = client_tools._command_key(bridge)
+    try:
+        output = _client_probe(_engine_tests_probe(command))
+    finally:
+        state.pop('diff_probe_measure', None)
+    if output is None:
+        return None
+    entry = _engine_test_entry(command, output)
+    entry.update(trigger=trigger, tree=client_tools.tree_state(bridge))
+    if entry['new_red']:
+        output = _client_probe(_engine_tests_probe(command, baseline=False)) or ''
+        again, counts = _run_units(command, output)
+        if _ENGINE_TEST_TIMEOUT in output or not counts or len(again) != counts[0]:
+            # An empty or cut second launch is unknown, never «no test fails now».
+            entry.update(complete=False, new_red=[])
+        else:
+            entry['new_red'] = sorted(set(entry['new_red']) - _new_units(set(entry['new_red']), again))
+    _record_engine_run(state, entry)
+    return entry
+
+
+def budget_test_probe(state: dict[str, Any]) -> str:
+    """The measurement riding on the budget notice's shell command: no client step of its own."""
+    runs = [run for run in state.get('engine_test_runs', []) if run['trigger'] != 'T2']
+    edits, _, command = _engine_test_choice(state.get('completion_history', []))
+    if not edits or len(runs) >= ENGINE_TEST_RUNS_CAP:
+        return ''
+    state['engine_test_budget'] = [command]
+    return ('echo ' + shlex.quote(_ENGINE_TESTS_BEGIN) + '\n' + _engine_tests_probe(command)
+            + '\necho ' + shlex.quote(_ENGINE_TESTS_END))
+
+
+def read_budget_tests(state: dict[str, Any], output: str) -> str:
+    """The budget notice's output with the test run replaced by its fact for the worker."""
+    head, begin, rest = output.partition(_ENGINE_TESTS_BEGIN)
+    pending = state.pop('engine_test_budget', None)
+    if not begin or pending is None:
+        return output
+    measured, _, tail = rest.partition(_ENGINE_TESTS_END)
+    entry = _engine_test_entry(pending[0], measured)
+    # Not tied to a fingerprint: the held worker command runs right after, so it never blocks delivery.
+    entry.update(trigger='T2', tree=None, told=True)
+    _record_engine_run(state, entry)
+    fact = engine_test_fact(entry)
+    return head.rstrip('\n') + tail + ('\n\n' + fact if fact else '')
+
+
+def current_engine_run(state: dict[str, Any]) -> dict[str, Any] | None:
+    """The engine's measurement of the working tree as it is now, if any."""
+    from kairos.core import client_tools
+
+    bridge = client_tools.active()
+    tree = client_tools.tree_state(bridge) if bridge is not None else None
+    return next((run for run in reversed(state.get('engine_test_runs', []))
+                 if tree is not None and run.get('tree') == tree), None)
+
+
+def _engine_regressions(history: list[dict[str, Any]]) -> set[str]:
+    """New failures of the current complete measurement, less the work itself and tests that passed with the patch."""
+    from kairos.core.proof_runs import on_original_code
+
+    run = current_engine_run(stato_riproduzione())
+    if not run or not run.get('complete') or not run['new_red']:
+        return set()
+    written, request = _patch_writes(history), _request_text()
+    last_edit = max((i for i, record in enumerate(history) if _is_edit(record)), default=-1)
+    passed = {node for record, base in list(zip(history, on_original_code(history)))[last_edit + 1:]
+              if not base and _executed(recorded_command(record))
+              for node, state in _node_status(_clean_output(record)).items() if state == 'PASSED'}
+    return {node for node in run['new_red'] if not _work_node(node, written, request) and node not in passed}
+
+
+def engine_test_fact(entry: dict[str, Any] | None) -> str:
+    """The measured line for the worker and the judge; nothing when the measurement is incomplete."""
+    if not entry:
+        return ''
+    if entry.get('none_found'):
+        return '[engine fact] No repository test found for the changed files.'
+    if not entry.get('complete'):
+        return '[engine fact] Repository tests: the comparison with the original code was not measured.'
+    (base_failed, base_total), (now_failed, now_total), new = entry['base'], entry['now'], entry['new_red']
+    return ('[engine fact] Repository tests measured by the engine on the current files and, with the changes '
+            f"set aside, on the original code: '{entry['line']}'. Original: {base_failed}/{base_total} failing. "
+            f'Current: {now_failed}/{now_total} failing. '
+            + (f'Passing on the original and failing now ({len(new)}): {", ".join(new[:_ENGINE_FACT_NODES])}.'
+               if new else 'No test that passed on the original fails now.'))
+
+
+def worker_test_fact() -> str:
+    """T1: after a worker round that edited the source and ran no repository test, once per measurement."""
+    from kairos.core import client_tools
+
+    bridge = client_tools.active()
+    if bridge is None:
+        return ''
+    _, untested, _ = _engine_test_choice(bridge.completion_state.get('completion_history', []))
+    if untested is None:
+        return ''
+    entry = measure_repository_tests('T1')
+    if not entry or entry.get('told'):
+        return ''
+    entry['told'] = True
+    return engine_test_fact(entry)
+
+
+def judge_test_facts() -> str:
+    """T3: the measurement for the judge, and an edit no repository test followed, as plain lines."""
+    from kairos.core import client_tools
+
+    bridge = client_tools.active()
+    if bridge is None:
+        return ''
+    entry = measure_repository_tests('T3')
+    _, untested, _ = _engine_test_choice(bridge.completion_state.get('completion_history', []))
+    engine_ran = bool(entry and entry.get('complete'))
+    facts = [engine_test_fact(entry)]
+    if untested is not None and not engine_ran:
+        facts.append(f'FACT: no repository test ran after the last source edit (recorded step {untested}).')
+    return '\n'.join(fact for fact in facts if fact)
+
+
 _IN_GIT_MARK = '[kairos] git work tree'
 _SOURCE_DIFF_PROBE = ('git rev-parse --is-inside-work-tree >/dev/null 2>&1 && echo '
                       + shlex.quote(_IN_GIT_MARK) + '; ' + DELIVERY_DIFF_PROBE)
 
 
 def _no_source_changed(record: dict[str, Any], history: list[dict[str, Any]]) -> bool:
-    """The delivered diff is measured and touches no repository file except the red run's own script."""
+    """The tracked diff is empty; any untracked delivery diff is only the red run's scratch script."""
     from kairos.core import client_tools
-    from kairos.extensions.daimones.core.ciclope.ciclope_guard import _repository_path, _write_paths, writes_files
-
-    for entry in history:
-        arguments = _recorded_arguments(entry)
-        if writes_files(str(entry.get('strumento', '')), arguments):
-            paths = _write_paths(arguments, recorded_command(entry))
-            # Recorded repository writes already establish the ordinary refusal.
-            if not paths or any(_repository_path(path, probe_root=False) for path in paths):
-                return False
+    from kairos.core.proof_runs import _measured_source_paths
 
     bridge = client_tools.active()
     if bridge is not None and bridge.completion_state.get('no_repository'):
         return False
     diff = client_tools.cached_diff_probe(_SOURCE_DIFF_PROBE)
-    # Outside a Git work tree the diff is empty without proving anything.
     if diff is None or _IN_GIT_MARK not in diff:
         return False
-    words = set(re.split(r'[\s;&|()<>"\']+', _running_line(recorded_command(record))))
     paths = {line.split(':', 1)[0] for line in delivery_lines(diff)}
     paths |= set(re.findall(r'(?m)^diff --git a/(\S+)', diff))
-    return all(any(w == p or w.endswith('/' + p) for w in words) for p in paths)
+    words = set(re.split(r'[\s;&|()<>"\']+', _running_line(recorded_command(record))))
+    if any(not any(w == p or w.endswith('/' + p) for w in words) for p in paths):
+        return False
+    # A leading Git marker alone does not establish a complete reply: a clipped
+    # diff can omit source after the red script's own changes. Confirm every
+    # no-source claim with the same bounded path measurement as the edit gate.
+    measured = _measured_source_paths(_recorded_arguments(record))
+    # A tracked script is itself part of the repository, even when it is also
+    # the red run's target. Only an untracked scratch script can be discounted.
+    return measured == set()
 
 
 def richiamo_riproduzione(job: dict[str, Any], once: bool = True) -> str:
-    """Report a measured reproduction gap once per distinct set of evidence.
+    """Report a measured reproduction gap: at every call until a red check runs again, then once per evidence.
 
     ``once=False`` states a measured gap (red on the original code, not green after the last edit)
     while it holds, without spending the once; the warning without any baseline stays once.
     """
     from kairos.core.proof_runs import reproduction_pair, reproduction_gap_once
 
+    history = job.get('completion_history', [])[job.get('red_evidence_floor', 0):]
+    failure, record = _last_red_run(history)
     pair = reproduction_pair(job.get('completion_history', []))
-    if pair['red_on_original'] and pair['last_source_edit']:
+    # A repaired reproduction does not clear a different, later failing check.
+    # Every delivery route must inspect the latest run before accepting that pair.
+    if not failure and pair['red_on_original'] and pair['last_source_edit']:
         gap = lacuna_riproduzione(job)
         return reproduction_gap_once(job, pair, gap) if once else gap
     if not once:
         return ''
-    history = job.get('completion_history', [])[job.get('red_evidence_floor', 0):]
-    failure, record = _last_red_run(history)
     if failure and _baseline_probe(job, history, record):
         return ''
     if failure and _no_source_changed(record, history):

@@ -24,6 +24,61 @@ logger = logging.getLogger("kairos.dedalo_esecuzioni")
 # L'identità include la corsa: i banchi possono riutilizzare gli id dei turni.
 Turno = tuple[str, str, int | str]
 
+# Only delivery facts survive a router restart; per-run counters and budgets reset.
+CHIAVI_DELLA_CONSEGNA: tuple[str, ...] = (
+    "progetti_inizio_turno",  # Original file inventory, never the already patched tree.
+    "cartelle_inizio_turno",  # Original directories distinguish user data from engine artefacts.
+    "progetti_ripristinati",  # D must still report projects restored by the engine before the resume.
+    "dedalo_testa_turno",  # Original Git heads anchor every before/after comparison.
+    "letture_dedalo_turno",  # Still-valid reads remain available to the next worker.
+    "completion_histories",  # Full execution history preserves the original-code boundary.
+    "rejected_delivery_versions",  # Refused source versions stay refused across continuations.
+    "rejected_delivery_heads",  # Refused Git checkpoints cannot become fallback deliveries.
+    "dedalo_scarti_test",  # Test artefacts remain excluded from delivery fingerprints.
+    "dedalo_probe_instructions",  # Previously recorded proof provenance stays available.
+    "dedalo_storia_file",  # storia_file._CHIAVE_TURNO keeps one file journal per delivery.
+)
+
+
+def ripresa_router() -> dict[str, Any]:
+    """Return only a snapshot owned by this bridge and this traced turn."""
+    from kairos.core import client_tools
+
+    bridge = client_tools.active()
+    if bridge is None:
+        return {}
+    saved = bridge.completion_state.get("ripresa_router", {})
+    identity = traccia_gusci.identita_turno()
+    if identity is None or saved.get("bridge") is not bridge or saved.get("turno") != identity:
+        return {}
+    return saved
+
+
+def salva_ripresa_router(prompt_c: str | None) -> None:
+    """Keep delivery objects by reference, outside the serializable StatoTurno."""
+    from kairos.core import client_tools, guardia_uscita
+
+    bridge = client_tools.active()
+    if bridge is not None:
+        registry = guardia_uscita.stato_estensioni()
+        bridge.completion_state["ripresa_router"] = {
+            "bridge": bridge, "turno": traccia_gusci.identita_turno(),
+            "prompt_c": prompt_c or "",
+            "registro": {key: registry[key] for key in CHIAVI_DELLA_CONSEGNA if key in registry},
+        }
+
+
+def ripristina_registro_consegna() -> None:
+    """Restore after guardia_uscita.inizia, which deliberately starts a fresh registry."""
+    from kairos.core import guardia_uscita
+
+    registry = guardia_uscita.stato_estensioni()
+    registry.update(ripresa_router().get("registro", {}))
+    if "completion_histories" in registry:
+        registry["completion_history"] = [record for history in registry["completion_histories"]
+                                          for record in history]
+
+
 db.register_ddl("""
 CREATE TABLE IF NOT EXISTS dedalo_esecuzioni (
     id INTEGER PRIMARY KEY,
@@ -62,7 +117,7 @@ def _creati_da_dedalo(cartella: Path) -> set[str]:
 
 
 def _non_ricevuto(cartella: Path, relativo: str) -> bool:
-    """20/11, pod progetto client: un file creato da un comando (`python -c "open(...)"`) non passa
+    """20/11 (pod): un file creato da un comando (`python -c "open(...)"`) non passa
     dal registro; i file ricevuti sono annotati alla nascita della gabbia, tutto il resto e' di Dedalo."""
     try:
         return relativo not in (cartella / ".git" / "kairos_ricevuti").read_text(encoding="utf-8").split()
@@ -73,7 +128,7 @@ def _non_ricevuto(cartella: Path, relativo: str) -> bool:
 def e_scarto_di_prova(cartella: Path, relativo: str, creati: set[str]) -> bool:
     """File che Dedalo ha prodotto per provare, non consegna: un test/check creato da lui o un binario compilato.
 
-    16/11, progetto client del testo e progetto client: Dedalo toglieva il proprio test (o ricompilava il
+    16/11: Dedalo toglieva il proprio test (o ricompilava il
     binario) dopo la prova verde, l'impronta cambiava, la prova risultava «stale», il Demiurgo
     diceva FATTO e il motore rimandava comunque Dedalo a rifare la verifica. La consegna e'
     il codice: cio' che serve solo a provarlo non entra nel confronto.
@@ -664,7 +719,7 @@ def e_file_di_test(relativo: str) -> bool:
 
 def _test_declarations(path: Path) -> set[tuple[str, str]]:
     """Declared test identities, independent of the file name."""
-    text = path.read_text(errors="replace")
+    text = path.read_text(encoding="utf-8", errors="replace")
     if path.suffix == ".py":
         try:
             tree = ast.parse(text)
@@ -1003,7 +1058,7 @@ def _passato_a_un_comando(cartella: Path, relativo: str, stato: dict) -> bool:
 
 def _test_java_avviato_col_main(cartella: Path, relativo: str, stato: dict) -> bool:
     """A test class launched through its own main is a standalone verification."""
-    testo = (cartella / relativo).read_text(errors="replace")
+    testo = (cartella / relativo).read_text(encoding="utf-8", errors="replace")
     testo = re.sub(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"', "", testo, flags=re.DOTALL)
     if not re.search(r"\bstatic\s+void\s+main\s*\(", testo):
         return False
@@ -1428,7 +1483,7 @@ def dati_test(argv: list[str], output: str) -> dict[str, Any]:
     return risultato
 
 
-#: 16/11, progetto client: Dedalo scriveva un check che passava sul codice rotto, dichiarava «gia'
+#: 16/11: Dedalo scriveva un check che passava sul codice rotto, dichiarava «gia'
 #: corretto» e il giudice lo prendeva per buono mentre i test veri fallivano.
 NON_RIPRODUCE = (
     "your check passes on the unchanged code, so it does not reproduce the real failure: "
@@ -1451,7 +1506,7 @@ _NON_UN_FALLIMENTO = re.compile(
 )
 
 
-#: 18/11, progetto client: un controllo scritto a mano stampava «Match: false» ed usciva 0; il motore lo
+#: 18/11: un controllo scritto a mano stampava «Match: false» ed usciva 0; il motore lo
 #: dava per verde («your check passes on the unchanged code», 19 volte) e il lavoro giusto veniva annullato.
 #: Un controllo che stampa da solo una differenza e' un controllo rosso, qualunque sia l'exit code.
 _DIFFERENZA_STAMPATA = re.compile(
@@ -1461,7 +1516,7 @@ _DIFFERENZA_STAMPATA = re.compile(
     r"\b(?:FP|FN|false[ _-]*(?:positives?|negatives?)|falsi[ _-]*(?:positivi|negativi)|"
     r"differences?|differenze|mismatches|errors?|errori)\s*[:=]\s*[1-9]\d*\b|"
     r"\bMISMATCH(?:ES)?\b(?!\s*[:=]\s*(?:0|false|no)\b)|\b[1-9]\d*\s+mismatch\w*|"
-    # 18/11, progetto client: «FAIL: What is? -> 'unknown operation' (expected 'syntax error')» con exit 0.
+    # 18/11: «FAIL: What is? -> 'unknown operation' (expected 'syntax error')» con exit 0.
     r"(?m-i:^\s*FAIL(?:ED|URE)?\s*:(?!\s*0\b))|"
     # 20/11, pod: «Test 2 failed: Expected 3, got 2», «Test 1 (verse 1): FAIL», «✗ Measure 1…» con exit 0.
     # Fuori dalle virgolette: una riga di sorgente stampata (`throw new Error("Test 1 failed:`) non conta.
@@ -1501,7 +1556,7 @@ def _verde(evento: dict[str, Any]) -> bool:
     return evento.get("exit_code") == 0 and not _rosso(evento) and evento.get("passati") != 0
 
 
-#: 17/11, progetto client numerico: l'overflow nasceva dentro `toEqual` di jest e 27 controlli
+#: 17/11: l'overflow nasceva dentro `toEqual` di jest e 27 controlli
 #: scritti a mano non lo facevano scattare. Il framework che ha dato l'errore vero, riconosciuto
 #: dalla forma dell'uscita (mai dal nome di un esercizio). Java escluso: il runner (gradle/mvn)
 #: non gira nella gabbia, un controllo con `main` e' l'unico possibile.
@@ -1520,8 +1575,8 @@ NON_STESSO_STRUMENTO = (
 
 
 #: 17/11: quando l'errore vero e' di compilazione/import il test non e' nemmeno partito: la
-#: riproduzione e' la build stessa e un controllo scritto a mano non aggiunge niente (progetto client,
-#: perfect-numbers, protein-translation, forth: 16-27 rifiuti «scrivi prima un controllo»).
+#: riproduzione e' la build stessa e un controllo scritto a mano non aggiunge niente
+#: (tre progetti: 16-27 rifiuti «scrivi prima un controllo»).
 _ERRORE_DI_BUILD = re.compile(
     r"\[build failed\]|\[setup failed\]|\bcannot import name\b|\bImportError\b|ModuleNotFoundError|"
     r"\b(?:SyntaxError|IndentationError|TabError)\b|does not provide an export named|Cannot find module|"
@@ -1588,7 +1643,7 @@ def build_nel_test(testo: str) -> bool:
     )
 
 
-#: 19/11, progetto client: la verifica che boccia e' lo scaffolding di Dedalo, non la soluzione («found packages
+#: 19/11: la verifica che boccia e' lo scaffolding di Dedalo, non la soluzione («found packages
 #: beer (beer_song.go) and main (check.go)»: il suo `check.go` nella stessa cartella del codice). Il nome
 #: `check`/`check_test` e' quello che le istruzioni di Dedalo danno alla sua prova.
 _PROVA_DI_DEDALO = re.compile(r"(?i)^check(?:_test)?$")
@@ -1611,8 +1666,8 @@ COLPA_DELLA_PROVA_GO = (
 def nota_conflitto_di_prova(testo: str, comando: str) -> str:
     """Subito dopo un comando che fallisce per un conflitto di pacchetti causato dalla prova di Dedalo.
 
-    19/11, progetto client: il `check.go` di Dedalo (`package main`) accanto alla soluzione faceva rispondere
-    `found packages main (check.go) and trinary (trinary.go)`; Dedalo, a dibattersi col suo check,
+    19/11: il `check.go` di Dedalo (`package main`) accanto alla soluzione faceva rispondere
+    `found packages main (check.go) and <pkg> (<pkg>.go)`; Dedalo, a dibattersi col suo check,
     riscriveva la soluzione giusta con un tipo sbagliato. Si dice subito che la colpa e' della prova.
     Solo il conflitto fra pacchetti: un `undefined` in un file di prova puo' essere un difetto vero della soluzione.
     """
@@ -1697,7 +1752,7 @@ _VALORE_ATTESO = re.compile(r"^.*\bExpected\b.*$", re.M)
 _TRA_VIRGOLETTE = re.compile(r'"([^"\n]{4,})"')
 
 
-#: 20/11, pod progetto client: pytest/unittest scrivono «AssertionError: 'ricevuto' != 'atteso'» (o
+#: 20/11 (pod): pytest/unittest scrivono «AssertionError: 'ricevuto' != 'atteso'» (o
 #: `assert x == 'atteso'`): l'atteso e' a destra del confronto, senza riga «Expected».
 _ATTESO_A_DESTRA = re.compile(r"^(?:E\s+)?(?:AssertionError: |assert ).*?[!=]=\s*(['\"])([^'\"\n]{4,})\1\s*$", re.M)
 
@@ -1738,13 +1793,13 @@ def rosso_riproduttivo(prima: list[dict[str, Any]], framework: str = "", codici:
     Con un framework noto vale solo un rosso dato dallo stesso framework; se quel runner e' stato
     provato e non ha provato niente (non installato, nessun test trovato) vale qualunque rosso.
     """
-    # 20/11, pod progetto client: Dedalo lancia pytest col Python di Kairos (`sys.executable -m pytest`);
+    # 20/11 (pod): Dedalo lancia pytest col Python di Kairos (`sys.executable -m pytest`);
     # senza pytest installato il controllo pytest e' impossibile e il giro verificato a mano si annullava.
     if framework == "pytest" and importlib.util.find_spec("pytest") is None:
         framework = ""
     if framework == BUILD_NEL_TEST:
         # Un controllo che non compila sul codice invariato e' la riproduzione (ceiling: senza codici
-        # d'errore nell'uscita vera, anche un suo errore di battitura). 18/11, progetto client: il vero era
+        # d'errore nell'uscita vera, anche un suo errore di battitura). 18/11: il vero era
         # E0373, il controllo rifaceva il tipo da se' e cadeva su un suo E0310: coi codici, solo lo stesso.
         if any(e.get("exit_code") not in (0, None) and "command not found" not in (e.get("output") or "")
                and (not codici or any(c in (e.get("output") or "") for c in codici))
@@ -1760,7 +1815,7 @@ def rosso_riproduttivo(prima: list[dict[str, Any]], framework: str = "", codici:
         return NON_RIPRODUCE if prima else NON_ESEGUITO
     if not framework or any(framework_di_comando(e.get("comando") or []) == framework for e in rossi):
         return ""
-    # 19/11, progetto client: il controllo a mano stampava l'atteso vero del banco
+    # 19/11: il controllo a mano stampava l'atteso vero del banco
     # («Wrong turn order: X went twice») e veniva rifiutato perche' non era jest. Mostrare il valore
     # atteso dell'errore vero e' la riproduzione, qualunque sia lo strumento.
     if codici and any(c in (e.get("output") or "") for e in rossi for c in codici):
@@ -1791,7 +1846,7 @@ def controllo_non_riproduce(eventi: list[dict[str, Any]], prova: dict[str, Any])
         return ""
     prima = prima_della_soluzione(eventi, prova.get("giro", 0), Path(prova["gabbia"]) / prova["cwd"])
     framework = prova.get("framework", "")
-    # 20/11, pod progetto client: «jest: not found» nella gabbia, visto solo dopo la
+    # 20/11 (pod): «jest: not found» nella gabbia, visto solo dopo la
     # soluzione; il rifiuto chiedeva un runner che non c'e' e il giro verificato a mano si annullava.
     if framework and any(framework_di_comando(e.get("comando") or []) == framework
                          and _RUNNER_ASSENTE.search(e.get("output") or "") for e in eventi):
@@ -1863,7 +1918,7 @@ def nota_osservazione(testo: str, stato: dict[str, Any]) -> str:
     return "".join("\n\n" + n for n in note)
 
 
-#: 19/11, progetto client: l'errore vero dice che una firma e' sbagliata
+#: 19/11: l'errore vero dice che una firma e' sbagliata
 #: (`MeteredFile.__init__() missing 1 required positional argument`); l'avviso
 #: «SIGNATURE CHANGED ... put them back» su quella definizione chiedeva di rimettere l'errore.
 _ARITA_SBAGLIATA = re.compile(
@@ -1892,7 +1947,7 @@ def nota_nomi_mancanti(richiesta: str, stato: dict[str, Any]) -> str:
     return "\n\n" + NOMI_UNO_PER_VOLTA
 
 
-#: Regola 7 (18/11, progetto client): l'uscita d'errore riporta un valore col carattere di sostituzione
+#: Regola 7 (18/11): l'uscita d'errore riporta un valore col carattere di sostituzione
 #: (`invalid rank: 4�`): una stringa e' stata tagliata a meta' di un carattere multibyte.
 CARATTERE_TAGLIATO = (
     "The error output contains the replacement character \ufffd: a text value was cut or decoded in "
@@ -1992,7 +2047,9 @@ def albero_di_lavoro(cartella: Path) -> str | None:
             copia = Path(tmp) / "index"
             sorgente = cartella / indice
             if sorgente.is_file():
-                shutil.copyfile(sorgente, copia)
+                # copy2 keeps the index mtime: git compares it (in seconds) with the files to know which
+                # ones it must re-read; a fresher copy hides a same-size edit made in the same second.
+                shutil.copy2(sorgente, copia)
             env = {**os.environ, "GIT_INDEX_FILE": str(copia)}
             # Caches, dependencies and build output are not the project (same exclusions as the delivery).
             fuori = [f":(exclude,glob)**/{nome}{coda}" for nome in sorted(_ESCLUSI) for coda in ("", "/**")]
@@ -2275,7 +2332,7 @@ def verifica_progetti(turno: Turno | None, progetti: list[str]) -> tuple[bool, s
                       (Path(e["gabbia"]) / e["cwd"]).resolve() == Path(progetto).resolve()]
         compilazioni = [e for e in pertinenti if e["verifica"] == "compilazione"]
         prove = [e for e in pertinenti if e["verifica"] == "esecuzione"]
-        # 18/11, progetto client: `go test -run Check` senza test («no tests to run», exit 0) non e' una prova
+        # 18/11: `go test -run Check` senza test («no tests to run», exit 0) non e' una prova
         # e non cancella quella buona di prima: conta l'ultima corsa che ha eseguito qualcosa.
         prova = next((e for e in reversed(prove) if not _a_vuoto(e)), prove[-1] if prove else None)
         # A run killed before finishing (timeout, launch failure) has no outcome: it neither
@@ -2416,7 +2473,7 @@ def _segnali_verifica(payload: dict[str, Any], _ctx: Any) -> dict[str, Any]:
                 verifica += "\nexamples comparison: NOT RECORDED; explicit input/output examples are available."
         payload.setdefault("righe", []).append(verifica)
         payload.setdefault("firma", []).append(verifica)
-        # 16/11, progetto client e progetto client: due cicli che riscrivono lo stesso file e
+        # 16/11: due cicli che riscrivono lo stesso file e
         # compilano uguale davano la stessa firma, e il motore si fermava per «nessun segnale
         # nuovo» senza rileggere la seconda modifica. Il codice cambiato e' un segnale nuovo.
         payload["firma"].append("codice:" + "|".join(str(impronta_albero(Path(r))) for r in progetti))

@@ -25,12 +25,24 @@ from kairos.core import registries as _components
 
 import logging
 import os
+import sqlite3
+import time
 from contextvars import ContextVar
 
 from kairos import config
 from kairos.core import db, model_switch
 
 REQUEST_MODEL: ContextVar[str] = ContextVar("hodegos_request_model", default="")
+# 'role:<name>' references being expanded right now, outermost first: a name seen twice is a cycle.
+_RESOLVING: ContextVar[tuple[str, ...]] = ContextVar("hodegos_resolving", default=())
+# A chain about to be saved, read in place of its DB row while save_chain validates it.
+_PENDING: ContextVar[dict[str, list[str]]] = ContextVar("hodegos_pending", default={})
+_DB_ATTEMPTS = 3
+_DB_RETRY_SECONDS = 0.5
+
+
+class ChainCycleError(ValueError):
+    """A chain refers back to itself through 'role:<name>' entries."""
 
 logger = logging.getLogger("kairos.hodegos.catene")
 
@@ -373,15 +385,33 @@ def is_known_role(role: str) -> bool:
 
 
 def _db_chain(role: str) -> list[str] | None:
-    """Catena del ruolo dal DB (None se non personalizzata)."""
-    try:
-        with db.connect() as conn:
-            rows = conn.execute(
-                "SELECT model_id FROM routing_chains WHERE role = ? ORDER BY position",
-                (role,)).fetchall()
-        return [r["model_id"] for r in rows] or None
-    except Exception:
-        return None
+    """Catena del ruolo dal DB (None se non personalizzata).
+
+    A DB error is retried briefly, then raised: falling back to the code default would
+    switch the model chain without anyone knowing.
+    """
+    pending = _PENDING.get()
+    if role in pending:
+        return pending[role] or None
+    for attempt in range(1, _DB_ATTEMPTS + 1):
+        try:
+            with db.connect() as conn:
+                rows = conn.execute(
+                    "SELECT model_id FROM routing_chains WHERE role = ? ORDER BY position",
+                    (role,)).fetchall()
+            return [r["model_id"] for r in rows] or None
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc):
+                return None  # DB not initialised yet: nothing was ever saved.
+            error = exc
+        except sqlite3.Error as exc:
+            error = exc
+        logger.warning("chain '%s': DB read failed (attempt %d/%d): %s",
+                       role, attempt, _DB_ATTEMPTS, error)
+        if attempt < _DB_ATTEMPTS:
+            time.sleep(_DB_RETRY_SECONDS)
+    raise RuntimeError(f"chain '{role}': cannot read routing_chains ({error}); "
+                       "not falling back to the code default") from error
 
 
 def saved_chain(role: str) -> list[str] | None:
@@ -409,7 +439,16 @@ def _expand_refs(chain: list[str], *, resolve_dynamic: bool = True) -> list[str]
     for entry in chain:
         if entry.startswith("role:"):
             target = entry[5:]
-            models = raw_chain(target, resolve_dynamic=resolve_dynamic) if target in MODEL_LISTS else []
+            stack = _RESOLVING.get()
+            if target in stack:
+                raise ChainCycleError(
+                    "chain reference cycle: " + " -> ".join(f"role:{r}" for r in (*stack, target))
+                    + "; save a chain of models for one of these roles")
+            token = _RESOLVING.set((*stack, target))
+            try:
+                models = raw_chain(target, resolve_dynamic=resolve_dynamic) if target in MODEL_LISTS else []
+            finally:
+                _RESOLVING.reset(token)
         elif entry in resolvers:
             models = resolvers[entry]() if resolve_dynamic else []
         else:
@@ -564,6 +603,16 @@ def save_chain(role: str, model_ids: list[str], *, _interno: bool = False) -> li
         if mid and mid not in seen:
             seen.add(mid)
             cleaned.append(mid)
+    # Resolve the new chain before writing it: a row that refers back to itself, directly or
+    # through other roles, would break every following turn.
+    # shortcut: with KAIROS_MODEL_ONLY/REQUEST_MODEL set raw_chain returns early and nothing is checked.
+    token = _PENDING.set({**_PENDING.get(), target_role: cleaned})
+    try:
+        raw_chain(role, resolve_dynamic=False)
+    except ChainCycleError as exc:
+        raise ValueError(f"chain '{target_role}' not saved: {exc}") from exc
+    finally:
+        _PENDING.reset(token)
     with db.connect() as conn:
         conn.execute("DELETE FROM routing_chains WHERE role = ?", (target_role,))
         for i, mid in enumerate(cleaned):

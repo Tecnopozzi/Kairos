@@ -7,6 +7,7 @@ stand-in: it runs every command in a temporary directory.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
@@ -220,7 +221,12 @@ def test_untracked_change_after_broken_symlink_invalidates_cached_probe(tmp_path
     from kairos.core.client_tools import cached_diff_probe
 
     repo = _repo(tmp_path / 'repo', {'README.md': 'base\n'})
-    (repo / 'a_link').symlink_to(repo / 'missing-target')
+    try:
+        (repo / 'a_link').symlink_to(repo / 'missing-target')
+    except OSError as exc:
+        if os.name != 'nt':
+            raise
+        pytest.skip(f'Windows without the symlink privilege: {exc}')
     (repo / 'z.txt').write_text('first\n', encoding='utf-8')
     with _client(repo) as (bridge, _calls):
         assert 'first' in (cached_diff_probe('cat z.txt') or '')

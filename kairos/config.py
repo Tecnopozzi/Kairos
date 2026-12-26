@@ -418,7 +418,7 @@ STRADE_V2_N = max(1, int(os.environ.get("KAIROS_STRADE_V2_N", "3")))
 DEDALO_RIPRODUCI = os.environ.get("KAIROS_DEDALO_RIPRODUCI", "0").strip().lower() in {
     "1", "true", "yes", "on",
 }
-# 17/11, progetto client: Dedalo scriveva i file con `cat > f << EOF` in esegui_comando (4 volte),
+# 17/11: Dedalo scriveva i file con `cat > f << EOF` in esegui_comando (4 volte),
 # aggirando registro dei creati, controllo rosso-prima e diff. 1 = ogni scrittura passa da esegui_task.
 DEDALO_NO_SCRITTURA_SHELL = os.environ.get(
     "KAIROS_DEDALO_NO_SCRITTURA_SHELL", "1"
@@ -797,6 +797,11 @@ USO = os.environ.get("KAIROS_USO", "modello").strip().lower()
 OPENAI_PORT = int(os.environ.get("KAIROS_OPENAI_PORT", "9201"))
 OPENAI_HOST = os.environ.get("KAIROS_OPENAI_HOST", "127.0.0.1")
 OPENAI_API_KEY_INBOUND = os.environ.get("KAIROS_OPENAI_API_KEY", "").strip()
+# Model ids served beside the LocalRouter catalog, comma-separated (e.g. openrouter:vendor/model);
+# `kairos-engine --serve-model ID` adds to them. Each id needs a provider prefix known to resolve_model_provider.
+# Empty pieces stay in, so `a,,b` or a trailing comma is refused at start like `--serve-model ''`.
+_serve_models = os.environ.get("KAIROS_SERVE_MODELS", "")
+OPENAI_SERVE_MODELS = tuple(dict.fromkeys(m.strip() for m in _serve_models.split(","))) if _serve_models.strip() else ()
 OPENAI_QUEUE_CAP = int(os.environ.get("KAIROS_OPENAI_QUEUE_CAP", "32"))
 OPENAI_CONVERSATION_CACHE_SIZE = int(os.environ.get("KAIROS_OPENAI_CONVERSATION_CACHE_SIZE", "256"))
 OPENAI_MAX_BODY_BYTES = int(os.environ.get("KAIROS_OPENAI_MAX_BODY_BYTES", str(8 * 1024 * 1024)))

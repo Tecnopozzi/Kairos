@@ -24,6 +24,7 @@ import json
 import logging
 import math
 import os
+import posixpath
 import re
 import shlex
 import time
@@ -177,7 +178,7 @@ _STAMPA_SED = re.compile(
 )
 
 
-def percorsi_letti(comando: str, directory: Path | None = None) -> list[str]:
+def percorsi_letti(comando: str, directory: Path | str | None = None, *, remoto: bool = False) -> list[str]:
     """Estrae i file dai lettori semplici; scritture e shell restano sconosciute."""
     try:
         lexer = shlex.shlex(comando, posix=True, punctuation_chars=';&|<>')
@@ -242,7 +243,14 @@ def percorsi_letti(comando: str, directory: Path | None = None) -> list[str]:
             programma = False
             continue
         if p != '-':
-            percorsi.append(os.path.abspath(os.path.join(directory or Path.cwd(), p)))
+            if remoto:
+                # Remote paths are lexical client data, never relative to the engine's cwd.
+                if any(c in p for c in '$*?[~'):
+                    return []
+                percorsi.append(posixpath.normpath(posixpath.join(
+                    str(directory or '').replace('\\', '/'), p.replace('\\', '/'))))
+            else:
+                percorsi.append(os.path.abspath(os.path.join(directory or Path.cwd(), p)))
     return list(dict.fromkeys(percorsi))
 
 
@@ -368,24 +376,31 @@ def _registra_lettura(comando: str, directory: Path | None, out: str) -> None:
 
 
 def letture_per_dedalo_nuovo(gia_nel_compito: str = "") -> str:
-    """Le letture dei Dedalo precedenti del turno ancora vere, per il compito di quello nuovo.
+    """Give a fresh worker bounded observations, refreshing remote files through the client.
 
-    il Dedalo nuovo ha una conversazione vuota e fino
-    al 100% delle sue letture erano di file gia' letti; intanto la guardia gli contava le letture
-    degli altri e lo fermava al primo comando con «use only the observations already available».
-    Qui riceve le osservazioni e il conteggio riparte; l'annuncio resta del turno.
-    Un file cambiato dopo la lettura esce. Se lo spazio non basta restano le letture piu' recenti.
+    Local observations retain their fingerprint check. Remote contents are always re-read;
+    missing or unreadable files carry a status instead. Recent reads take priority.
     """
     stato = guardia_uscita.stato_estensioni()
     stato.get("riletture_annunciate_turno", {}).get("riletture_annunciate", {}).clear()
     blocchi: list[str] = []
     tenuti: list[str] = []
     spazio = TETTO_FINESTRA_NUDO // 3
-    for (_, comando), (impronta, out) in reversed(stato.get("letture_dedalo_turno", {}).items()):
-        if (_impronta_file([p for p, _ in impronta]) != impronta
-                or out in gia_nel_compito or any(out in altro for altro in tenuti)):
+    bridge = client_tools.active()
+    if bridge is not None:
+        from kairos.core.client_reads import refresh
+
+        letture_valide = refresh(bridge, TETTO_RISULTATO_NUDO, spazio)
+    else:
+        letture_valide = [(command, out) for (_, command), (fingerprint, out)
+                         in stato.get('letture_dedalo_turno', {}).items()
+                         if _impronta_file([p for p, _ in fingerprint]) == fingerprint]
+    for comando, out in reversed(letture_valide):
+        unavailable = bridge is not None and out.startswith('[unavailable:')
+        if not unavailable and (out in gia_nel_compito or any(out in altro for altro in tenuti)):
             continue
-        blocco = f"$ {limita_argomenti(comando)}\n{out}"
+        label = f"File: {comando}" if bridge is not None else f"$ {limita_argomenti(comando)}"
+        blocco = f"{label}\n{out}"
         if len(blocco) > spazio:
             continue
         spazio -= len(blocco)
@@ -394,8 +409,11 @@ def letture_per_dedalo_nuovo(gia_nel_compito: str = "") -> str:
     if not blocchi:
         return ""
     letture = "\n\n".join((
-        "[engine] files already read in this turn by the previous Dedalo: command and full output. "
-        "These files have not changed since.", *reversed(blocchi),
+        ("[engine] File refresh at resume. Content below was re-read at resume through the client. "
+         "Unavailable entries contain no file content."
+         if bridge is not None else
+         "[engine] files already read in this turn by the previous Dedalo: command and output. "
+         "These files have not changed since."), *reversed(blocchi),
     ))
     _registra_riepilogo(letture)
     return letture
@@ -631,9 +649,9 @@ def _chiudi_senza_strumenti(agent: Any, result: Any, *, stesura: bool | None = N
 
 
 _RICHIAMO_OGNI = 5
-# 10/10 TOKEN_NOTTE C: dopo write/PASS il blocco [istruzioni] (HOW «fix until
-# pass» / «return file in full») faceva riscrivere lo stesso file 8× (pov T2
-# 20261009-235638-3 riga 28; trinary T2 riga 20).
+# 10/10 TOKEN_NOTTE C: after write/PASS the [istruzioni] block (HOW «fix until
+# pass» / «return file in full») made Dedalo rewrite the same file 8 times
+# (black box 20261009-235638-3 line 28, and a second task at line 20).
 _RICHIAMO_DOPO_OK = re.compile(
     r"(?is)(?:file\s+(?:scritt|written)|files\s+written|PROPOSED CHANGES|MODIFICHE PROPOSTE|"
     r"(?:^|\n)PASS\b|(?:^|\n)ok\t|\bPASSED\b|tests?\s+pass)",
@@ -845,7 +863,7 @@ def _con_tetto(
         if not client_tools.protected():
             return _esegui_libero(fn, speso, args, kwargs, inietta_contesto, giudica)
 
-        # 08/10, progetto client: Agno passa run_context, che cambia a ogni
+        # 08/10: Agno passa run_context, che cambia a ogni
         # giro; dentro la firma rendeva cieca la guardia (33 `ls` identici di fila).
         # la stessa porcheria in `storia_chiamate` faceva vedere al
         # Ciclope chiamate tutte «nuove» e rispondeva «ancora in lettura» su tre
@@ -938,7 +956,7 @@ def _con_tetto(
         if (not save_at_cap and max_chiamate is not None
                 and chiamate >= max_chiamate + speso.get("proroga", 0)):
             raise StopAgentRun(_FERMATA + MOTIVO_TETTO)
-        # 09/10 notte, progetto client: il Dedalo fresco ha una conversazione sua e corta,
+        # 09/10 notte: il Dedalo fresco ha una conversazione sua e corta,
         # e il regime stretto (40 righe, 1.000 caratteri dopo 6.000 letti) gli faceva
         # leggere un file di 149 righe a pezzi con sed, pezzi tagliati anch'essi: tre
         # giri da 21 chiamate. Per lui un tetto per risultato largo e nessun taglio a righe.
@@ -979,7 +997,7 @@ def _con_tetto(
 
         # 10/10 TOKEN_NOTTE: stesso body gia' consegnato (harness/cat/ls) non
         # rientra intero; alla seconda volta chiama il Ciclope subito.
-        # 11/10 progetto client: dopo una scrittura lo stesso risultato e' una prova
+        # 11/10: dopo una scrittura lo stesso risultato e' una prova
         # nuova («(exit 0, nessun output)» a ogni g++), non un giro a vuoto: 22 Ciclope
         # su 27 rispondevano «avanza» a ~10k token l'uno.
         digest = hashlib.sha256(out.encode("utf-8", errors="replace")).hexdigest()
@@ -1117,10 +1135,10 @@ def _con_tetto(
 
         consegnato += observe(speso, dict(argomenti), out, False,
                               lambda rule: _chiedi_al_ciclope(speso, giudica, rule))
-        # 12/10, gara sul server GPU: il 26% dei token di Dedalo va in chiamate dopo la prima
-        # prova passata pulita (word-search 410k, simple-linked-list 375k). Una prova
-        # passata chiude la corsa: giudica il Demiurgo, e se non basta riparte un Dedalo
-        # nuovo con l'errore in testa (giro nudo, l'admin 11/10).
+        # 12/10, GPU server run: 26% of Dedalo's tokens went to calls after the first
+        # clean passing check (410k and 375k tokens on two tasks). A passing check
+        # ends the run: the Demiurge judges, and if it is not enough a fresh Dedalo
+        # starts with the error on top (bare run, admin 11/10).
         if (getattr(config, "DEDALO_FERMA_AL_PASS", False) and gusci.TESTA_NUDA.get()
                 and fn.__name__ == "run_command" and _prova_passata(out)):
             raise StopAgentRun(f"{_FERMATA}{MOTIVO_PROVA_PASSATA}\n{out}")
@@ -1535,7 +1553,7 @@ def _tool_narrati_senza_chiamata(
     dichiarati = {m.group(1) for m in _TOOL_DICHIARATO.finditer(testo)}
     # «Ho letto il file» e' vero anche con un altro strumento (Dedalo legge con
     # `esegui_comando cat`): la lettura narrata conta solo se la run non ha
-    # chiamato niente. 02/10, progetto client: la run si rifaceva e poi
+    # chiamato niente. 02/10: la run si rifaceva e poi
     # abortiva prima della scrittura (R8: il codice sa cosa e' stato chiamato).
     if _LETTURA_FILE_NARRATA.search(testo) and not getattr(risultato, "tools", None):
         dichiarati.add("leggi_file")

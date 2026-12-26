@@ -11,9 +11,11 @@ Prefix model_id: "google:<model>", es. "google:gemini-2.5-flash".
 from __future__ import annotations
 
 from agno.models.openai.like import OpenAILike
+from openai import DefaultHttpxClient
 
 from kairos import config
 from kairos.core.registries import ProviderSpec, register_provider
+from kairos.extensions.providers.api_http import client_api
 
 _BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 
@@ -23,6 +25,7 @@ def _build_model(model_name: str) -> OpenAILike:
 
     return OpenAILike(
         id=model_name, api_key=_cliduco.chiave("google"), base_url=_BASE_URL,
+        http_client=client_api(client_class=DefaultHttpxClient),
     )
 
 

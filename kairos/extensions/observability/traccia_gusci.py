@@ -225,8 +225,13 @@ def _token_inferenza(voce: dict[str, Any] | None) -> dict[str, int] | None:
     }
 
 
+def enabled() -> bool:
+    """Whether file tracing is on for this thread's turn (the switch judge snapshots follow too)."""
+    return bool(getattr(_locale, "abilitata", config.TRACCIA_GUSCI))
+
+
 def _pulisci_vecchie(radice: Path) -> None:
-    """Elimina le sole tracce JSONL oltre la conservazione configurata."""
+    """Elimina le tracce JSONL e le copie del giudice oltre la conservazione configurata."""
     global _ultimo_cleanup
     oggi = datetime.now(timezone.utc).date().isoformat()
     chiave = (str(radice.resolve()), oggi)
@@ -234,7 +239,7 @@ def _pulisci_vecchie(radice: Path) -> None:
         return
     giorni = max(1, int(config.TRACCIA_GUSCI_GIORNI))
     soglia = datetime.now(timezone.utc) - timedelta(days=giorni)
-    for path in radice.glob("*/*.jsonl"):
+    for path in (*radice.glob("*/*.jsonl"), *radice.glob("*/judge-work-*.json")):
         modificato = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
         if modificato < soglia:
             path.unlink()
@@ -250,7 +255,7 @@ def _scrivi(riga: dict[str, Any], *, vuole_fase: bool = True, tipo_registro: str
         story.append({"fase": phase, "ciclo_n": cycle,
                       **{k: riga[k] for k in keys if k in riga}})
     registro.registra({**riga, "tipo": tipo_registro} if tipo_registro else riga)
-    if not bool(getattr(_locale, "abilitata", config.TRACCIA_GUSCI)):
+    if not enabled():
         return
     fase, ciclo_n = inferenze.corrente()
     scope = str(getattr(_locale, "scope", "") or "")
@@ -510,7 +515,7 @@ def _registra_scatola(
         registro.registra({"tipo": "modello", **evento})
     if not config.SCATOLA_NERA:
         return
-    if not bool(getattr(_locale, "abilitata", config.TRACCIA_GUSCI)):
+    if not enabled():
         return
     fase, ciclo_n = inferenze.corrente()
     scope = str(getattr(_locale, "scope", "") or "")

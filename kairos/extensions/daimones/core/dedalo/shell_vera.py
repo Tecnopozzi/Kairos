@@ -37,15 +37,20 @@ if cmd == "create":
     if os.path.exists(path): err(f"{path} already exists: use str_replace to edit it")
     d = os.path.dirname(path)
     if d: os.makedirs(d, exist_ok=True)
-    open(path, "w", encoding="utf-8").write(a.get("file_text", ""))
+    open(path, "w", encoding="utf-8", newline="\n").write(a.get("file_text", ""))
     out(f"File created: {path}")
-try:
-    text = open(path, encoding="utf-8").read()
-except IsADirectoryError:
-    import os
+import os
+if os.path.isdir(path):  # Windows answers open() on a directory with a permission error
     out("\n".join(sorted(os.listdir(path))))
+try:
+    raw = open(path, encoding="utf-8", newline="").read()
 except OSError as e:
     err(str(e))
+text = raw.replace("\r\n", "\n").replace("\r", "\n")
+# Text mode would write the platform's line ending: an edit keeps the file's own on any system.
+ending = "\r\n" if "\r\n" in raw and raw.count("\n") == raw.count("\r\n") else "\n"
+if ending == "\r\n":
+    a = {k: v.replace("\r\n", "\n") if isinstance(v, str) else v for k, v in a.items()}
 lines = text.split("\n")
 if cmd == "view":
     r = a.get("view_range") or []
@@ -57,14 +62,14 @@ if cmd == "str_replace":
     n = text.count(old) if old else 0
     if n != 1: err(f"old_str found {n} times in {path}: it must match exactly once")
     i = text.index(old); text = text.replace(old, new, 1)
-    open(path, "w", encoding="utf-8").write(text)
+    open(path, "w", encoding="utf-8", newline=ending).write(text)
     first = text[:i].count("\n") + 1; nl = text.split("\n")
     out(f"Edited {path}. Snippet:\n" + numbered(nl[max(0, first - 5):first + new.count("\n") + 4], max(1, first - 4)))
 if cmd == "insert":
     k = int(a.get("insert_line", 0))
     if not 0 <= k <= len(lines): err(f"insert_line {k} outside 0..{len(lines)}")
     lines[k:k] = a.get("new_str", "").split("\n")
-    open(path, "w", encoding="utf-8").write("\n".join(lines))
+    open(path, "w", encoding="utf-8", newline=ending).write("\n".join(lines))
     out(f"Inserted after line {k} of {path}")
 err(f"unknown command {cmd}: use view, create, str_replace or insert")
 '''

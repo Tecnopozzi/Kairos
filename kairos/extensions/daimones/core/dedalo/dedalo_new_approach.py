@@ -98,7 +98,7 @@ class NewApproach:
                 read_paths = percorsi_letti(command)
                 for value in read_paths:
                     path = Path(value)
-                    read_files.add(str(path.relative_to(Path.cwd())) if path.is_relative_to(Path.cwd()) else value)
+                    read_files.add(path.relative_to(Path.cwd()).as_posix() if path.is_relative_to(Path.cwd()) else value)
             if name in {"leggi_file", "read_file"}:
                 path = args.get("file", args.get("percorso", args.get("path", "")))
                 if path:

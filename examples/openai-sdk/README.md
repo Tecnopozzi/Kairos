@@ -4,7 +4,7 @@
 answer. The `openai` package is already installed with the engine.
 
 ```sh
-KAIROS_OPENAI_API_KEY=choose-a-secret MODEL=localrouter:my-model uv run python examples/openai-sdk/chat.py
+KAIROS_OPENAI_API_KEY=choose-a-long-secret MODEL=localrouter:my-model uv run python examples/openai-sdk/chat.py
 ```
 
 `KAIROS_BASE_URL` overrides the default `http://127.0.0.1:9201/v1`. The

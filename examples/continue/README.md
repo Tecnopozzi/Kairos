@@ -6,7 +6,7 @@ Copy it to `~/.continue/config.yaml` (Windows:
 file, and replace `my-model`. Put the key in `~/.continue/.env`:
 
 ```text
-KAIROS_OPENAI_API_KEY=choose-a-secret
+KAIROS_OPENAI_API_KEY=choose-a-long-secret
 ```
 
 - `provider: openai` with `apiBase` is Continue's way to reach any

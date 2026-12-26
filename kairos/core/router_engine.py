@@ -7,6 +7,7 @@ from kairos.core import registries as _components
 import logging
 import dataclasses
 import contextvars
+import itertools
 import json
 import re
 import shlex
@@ -65,15 +66,41 @@ _BUDGET_CONTESTO = re.compile(
 )
 
 
+def _catena_eccezioni(causa: BaseException):
+    """Walk __cause__/__context__ once per link: a cyclic chain must not spin forever."""
+    visti: set[int] = set()
+    corrente: BaseException | None = causa
+    while corrente is not None and id(corrente) not in visti:
+        visti.add(id(corrente))
+        yield corrente
+        corrente = corrente.__cause__ or corrente.__context__
+
+
+# A rejected max_tokens value ("max_tokens must be <= 8192", "invalid max_tokens") is a
+# parameter error: the output cap is wrong, the prompt fits. Agno's patterns include the
+# bare word "max_tokens", so without this check the work was cut for a window that was fine.
+_MAX_TOKENS_PARAMETRO = re.compile(
+    r"max_(?:completion_)?tokens\b.{0,60}?(?:must|should|cannot|can't|invalid|not (?:supported|allowed|valid)"
+    r"|out of range|<=?|greater than|less than|exceeds?|too (?:large|high|big))"
+    r"|invalid.{0,40}?max_(?:completion_)?tokens",
+    re.DOTALL,
+)
+_FINESTRA_ESPLICITA = (
+    "context length", "context_length", "context window", "context size", "context_overflow",
+    "prompt is too long", "prompt too long", "input too long",
+)
+
+
 def _sforamento_contesto(causa: BaseException) -> bool:
     """Riconosce l'errore Agno e le forme equivalenti restituite dai provider."""
     from agno.exceptions import ContextWindowExceededError, ModelProviderError
 
-    corrente: BaseException | None = causa
-    while corrente is not None:
+    for corrente in _catena_eccezioni(causa):
+        testo = str(corrente).casefold()
+        if _MAX_TOKENS_PARAMETRO.search(testo) and not any(f in testo for f in _FINESTRA_ESPLICITA):
+            continue
         if isinstance(corrente, ContextWindowExceededError):
             return True
-        testo = str(corrente).casefold()
         # La forma vera di LM Studio (banco 26/09, M3): «request (17758 tokens)
         # exceeds the available context size (16384 tokens)». Non e' fra i
         # pattern di Agno: senza questa riga il ritentativo non scattava mai.
@@ -81,7 +108,6 @@ def _sforamento_contesto(causa: BaseException) -> bool:
             forma in testo for forma in ModelProviderError.CONTEXT_WINDOW_PATTERNS
         ):
             return True
-        corrente = corrente.__cause__ or corrente.__context__
     return False
 _FINESTRA_ERRORE = re.compile(
     r"request \((\d+) tokens\).{0,80}?context size \((\d+) tokens\)", re.DOTALL,
@@ -91,7 +117,7 @@ _FINESTRA_ERRORE = re.compile(
 def _istruzione_nella_finestra(system: str, istruzione: str, causa: BaseException) -> str | None:
     """Accorcia l'ingresso che il server ha rifiutato, usando la finestra che il server dichiara.
 
-    Scatola nera 27/10 (progetto client): l'output di un compilatore da 440.000
+    Scatola nera 27/10: l'output di un compilatore da 440.000
     caratteri andava intero a una stesura senza strumenti, il server rispondeva
     `context_overflow` e i ripieghi lo rimandavano uguale (anche raddoppiato).
     Il gateway non espone la finestra: la dice l'errore. Si tiene meta' finestra,
@@ -99,13 +125,11 @@ def _istruzione_nella_finestra(system: str, istruzione: str, causa: BaseExceptio
     intere (la richiesta sta in testa, i file correnti in coda) e il taglio e'
     dichiarato nel testo. None se l'errore non e' di contesto o non c'e' nulla da tagliare.
     """
-    corrente: BaseException | None = causa
-    while corrente is not None:
+    for corrente in _catena_eccezioni(causa):
         trovato = _FINESTRA_ERRORE.search(str(corrente))
         if trovato:
             richiesti, disponibili = int(trovato[1]), int(trovato[2])
             break
-        corrente = corrente.__cause__ or corrente.__context__
     else:
         return None
     totale = len(system) + len(istruzione)
@@ -200,9 +224,9 @@ _CHIEDE_CODICE = re.compile(
     r"|\b(?:script|codice|programma)\b.{0,40}\b(?:python|bash|shell)\b",
     re.IGNORECASE | re.DOTALL,
 )
-# Scatola nera 05/10, external-task C++ (queen-attack, perfect-numbers): dopo i test rossi la
-# richiesta e' «Fix the code in x.cpp…» e l'orientamento alzava la mano (RISPONDI:
-# «devo ispezionare i file…»): D scriveva il codice in chat, i file restavano com'erano.
+# Black box 05/10, two external C++ tasks: after red tests the request is
+# «Fix the code in x.cpp…» and the orientation raised its hand (RISPONDI:
+# «I must inspect the files…»): D wrote the code in chat and the files stayed unchanged.
 # Non basta «file»: le domande e i file non sorgenti restano a D.
 _DOMANDA_INIZIO = re.compile(r"^\s*(?:come|cosa|perche|perché|how|what|why)\b", re.IGNORECASE)
 _MODIFICA_CODICE = re.compile(
@@ -268,7 +292,7 @@ _REGOLE_VOCE = (
     "only sees you. If something was left incomplete, say so frankly."
 )
 _ISTRUZIONE_DAIMON = "Carry out what is asked above, tersely."
-# Scatola nera 04/10, progetto client e progetto client del problema: il turno precedente nella storia
+# Scatola nera 04/10: il turno precedente nella storia
 # (`Solution solution();`) pesava piu' dell'errore `'solve' is not a member` (3 riprove su 3
 # sbagliate; tolta la storia, 3 su 3 giuste). Accanto alla richiesta funziona (3 su 3); fra le
 # istruzioni di Dedalo no, e con una seconda frase accodata nemmeno (3 su 3 sbagliate): una sola.
@@ -348,7 +372,6 @@ _ISTRUZIONE_FILONE_INCERTO = (
     "Use ASK only if the message is not enough to choose. After THREAD or "
     "NEW THREAD, carry on normally with the request."
 )
-_ISTRUZIONE_RIPESCA = gusci.ISTRUZIONE_RIPESCA
 _RITORNO_FINALE = "\x00ritorno-finale-del-ciclo"
 _STORIA_TAGLIATA = "[older turns not visible]\n"
 _MARGINE_STIMA_TOKEN = 128
@@ -359,17 +382,20 @@ _NOME_RICORDATO = re.compile(
 
 
 def _assicura_identita_ricordata(
-    richiesta: str, contesto: str, risposta: str, lang: str,
+    richiesta: str, contesto: str, risposta: str,
 ) -> str:
-    """Risponde dal ricordo esplicito se l'orientamento lo ignora."""
+    """Render the explicit memory in the request language without translating names."""
     if not _DOMANDA_NOME.fullmatch(richiesta.strip()):
         return risposta
     nome = _NOME_RICORDATO.search(contesto)
     if not nome:
         return risposta
     guardia_uscita.scatto("router.identita_ricordata_risposta")
-    prefisso = "Ti chiami" if lang == "it" else "Your name is"
-    return f"{prefisso} {nome.group(1).strip()}."
+    from kairos.core.messaggi import __ as msg
+
+    # Language detection returns English names; message catalogs use locale codes.
+    lingua = {"English": "en", "Italian": "it"}.get(_lingua_richiesta(richiesta), "en")
+    return msg("router.identita_ricordata", lingua, name=nome.group(1).strip())
 
 
 def _limita_storia(storia: str | None, caratteri: int) -> str | None:
@@ -433,9 +459,9 @@ class _StradaDedalo:
 # 08/10 (l'admin): il prompt di Dedalo lo scrive il Demiurgo, sintetico e preciso,
 # con le sole regole che riguardano il compito. Il tetto di token sulla
 # chiamata impedisce i trattati (34.068 caratteri con l'esercizio risolto).
-# 08/10, riprove book-store a temperatura 0: col compito in italiano il Demiurgo
-# riassumeva l'esercizio e imponeva la strategia; in inglese, con la biblioteca
-# in inglese, sceglie le regole del compito e non riassume (v8 contro v9).
+# 08/10, replays of one task at temperature 0: with the prompt in Italian the Demiurge
+# summarised the exercise and imposed a strategy; in English, with the library
+# in English, it picks the task's rules and does not summarise (v8 vs v9).
 # 08/10 (l'admin): il Demiurgo in due passi. Banco del solo Demiurgo (7 richieste, qwen3.6,
 # temperatura 0): con la richiesta davanti il
 # prompt di Dedalo ripeteva il compito in ogni formulazione provata (2/7 validi); scritto
@@ -576,6 +602,9 @@ _CAMPI_VERDETTO = (
     "MOTIVO",
     "REGOLA",
     "QUANDO",
+    # Citation lines end the field before them: a DEDALO_TASK is never read with them.
+    "REQUIREMENT_RESULTS",
+    "REQUIREMENT_DIFF",
 )
 
 _ALIAS_CAMPI_VERDETTO = {
@@ -623,6 +652,22 @@ def _etichetta_esito(testo: str) -> str:
     return testo
 
 
+# After a dash only a closed statement that the work is over counts as the marker's tail; any other
+# text ("None - but add a guard in src/p.py") may be a real task and is kept whole.
+_NESSUN_COMPITO = re.compile(
+    r"[\W_]*(?:none|nothing|n/a)(?:\s+(?:required|needed|to do)|\s*\([^)]*\))?"
+    r"(?:(?:\s+-+|\s*[\u2013\u2014])\s*"
+    # A word that limits the statement ("all cases except empty are covered") names a missing case.
+    r"(?!.*\b(?:but|except|excluding|besides|without|not|never|almost|\w+ly)\b)(?:"
+    r"(?:(?:all|every\w*|both|it|the)(?: \w+){0,3} (?:is|are) )?(?:already )?"
+    r"(?:done|met|complete|completed|satisfied|covered|verified)"
+    r"|(?:all|both) \w+ (?:pass|passed)"
+    r"|no(?:thing)?(?: \w+){0,2} (?:required|needed|to do)))?[\W_]*",
+    re.IGNORECASE,
+)
+_COMPITO_ASSENTE = "Recheck the requested cases against the current diff."
+
+
 def _leggi_verdetto_dedalo(testo: str) -> _VerdettoDedalo:
     from kairos.extensions.observability.dedalo_esecuzioni import correggi_fatti_modifiche
 
@@ -635,14 +680,55 @@ def _leggi_verdetto_dedalo(testo: str) -> _VerdettoDedalo:
     esito = _normalizza_esito(match[1]) if match else ""
     # Normalize decorated field labels while preserving their multiline bodies.
     fields = "|".join(re.escape(v) for v in _ALIAS_CAMPI_VERDETTO.values())
-    testo = re.sub(rf"(?m)^[ \t]*\*\*({fields}):(.*)$",
+    testo = re.sub(rf"(?m)^[ \t]*\*\*({fields})(?:\*\*)?:(.*)$",
                    lambda m: m[1] + ":" + m[2].removeprefix("**").removesuffix("**"), testo)
+    compito = _campo_verdetto(testo, "COMPITO_DEDALO")
+    # "None.", "Nothing to do.", "None - all checks pass." mean no task: the worker never reads them.
+    # A marker on a verdict that is not DONE keeps the Dedalo round alive with the engine's fallback.
+    if _NESSUN_COMPITO.fullmatch(compito):
+        compito = _COMPITO_ASSENTE if esito != "FATTO" else ""
+    ipotesi = _campo_verdetto(testo, "IPOTESI")
     return _VerdettoDedalo(
         esito=esito,
         segnale=_campo_verdetto(testo, "SEGNALE"),
-        ipotesi=_campo_verdetto(testo, "IPOTESI") or _campo_verdetto(testo, "MOTIVO"),
-        compito=_campo_verdetto(testo, "COMPITO_DEDALO"),
+        ipotesi=("" if _NESSUN_COMPITO.fullmatch(ipotesi) else ipotesi) or _campo_verdetto(testo, "MOTIVO"),
+        compito=compito,
     )
+
+
+def _verdict_for_material(raw: str, outcome: str) -> str:
+    """The judgment as the worker reads it in C: the outcome the engine acts on, never the raw text.
+
+    The reason and the correction are in the worker's instruction: here the reason is not repeated,
+    and an empty field leaves no line. The whole judgment stays in the record.
+    """
+    if outcome not in _ESITI_VERDETTO:
+        return raw.strip()
+    read = _leggi_verdetto_dedalo(raw)
+    reason, signal, task = (" ".join(t.split()) for t in (read.ipotesi, read.segnale, read.compito))
+    rows = ["OUTCOME: " + ("DONE" if outcome == "FATTO" else "NOT DONE")]
+    if signal not in ("", reason) and not _NESSUN_COMPITO.fullmatch(signal):
+        rows.append("SIGNAL: " + read.segnale)
+    if task not in ("", _COMPITO_ASSENTE) and not (reason and reason in task):
+        rows.append("DEDALO_TASK: " + read.compito)
+    return "\n".join(rows)
+
+
+def _merge_citation_recall(previous: str, reply: str) -> str:
+    """Overlay recalled fields; only citation-only replies may inherit DONE."""
+    reply = _etichetta_esito(reply or '')
+    verdict = _leggi_verdetto_dedalo(reply).esito
+    citations_only = bool(reply.strip()) and all(
+        re.fullmatch(r'REQUIREMENT_(?:RESULTS|DIFF):\s*\{.*\}\s*', line)
+        for line in reply.splitlines() if line.strip())
+    if (verdict == 'NON FATTO' or not previous
+            or not (verdict or citations_only)):
+        return reply
+    fields = re.compile(r'(?m)^[A-Z_]+:')
+    supplied = set(fields.findall(reply))
+    inherited = [part.rstrip() for part in re.split(r'(?m)(?=^[A-Z_]+:)', previous)
+                 if part.strip() and not ((field := fields.match(part)) and field[0] in supplied)]
+    return '\n'.join([*inherited, reply])
 
 
 def _normalizza_esito(valore: str) -> str:
@@ -652,7 +738,7 @@ def _normalizza_esito(valore: str) -> str:
 
 
 _MOTIVO_VERDETTO_MANCANTE = (
-    "[engine] demiurgo verdict missing: no valid OUTCOME line."
+    "[engine] verdict missing: no valid OUTCOME line."
 )
 
 
@@ -766,7 +852,7 @@ def _leggi_risposta_prompt_dedalo(testo: str, daimon: str = "dedalo") -> _Prompt
 
 _SEGNAPOSTO_PROMPT = re.compile(r"<[^>\n]+>")
 _MAX_TOKENS_DEMIURGO_PREPARA = config.MAX_TOKENS_DEMIURGO_PREPARA
-# 08/10 sera, progetto client (484 volte i token del nudo): Dedalo scriveva bozze su bozze
+# 08/10 sera (484 volte i token del nudo): Dedalo scriveva bozze su bozze
 # nella stessa risposta fino agli 8.000 token, due volte. Un file d'esercizio sta di
 # solito sotto i 1.500; una risposta lunga e legittima prosegue (R14), una che gira
 # in tondo si ferma alla meta' del costo.
@@ -803,12 +889,12 @@ def _bozza_fresca_certa(
 ) -> bool:
     """Una bozza che compila ma butta nomi o firme gia' esistenti non e' certa.
 
-    20/10, progetto client: la bozza fresca riscriveva la struct senza il costruttore;
+    20/10: la bozza fresca riscriveva la struct senza il costruttore;
     l'avviso NAMES REMOVED nasceva nell'esito ma la verifica guardava solo i CHECK, e il
     giro pesante partiva dalla bozza mutilata senza vederlo mai. Respinta, si riparte
     dallo snapshot, dove ogni scrittura mostra l'avviso.
 
-    16/11, progetto client del testo: lo stub aveva `class crypto_square::encode`, i test volevano
+    16/11: lo stub aveva `class crypto_square::encode`, i test volevano
     `crypto_square::cipher`. L'errore dei test nominava `cipher`, la bozza lo definiva, ma
     l'avviso sulle firme la respingeva e il progetto tornava allo stub. Gli errori vincono
     sullo stub: se la bozza contiene (parola intera) un nome che gli errori danno per
@@ -847,7 +933,7 @@ def _dedalo_fresco_prima(
         return False
     if not _uscita_di_errori(richiesta):
         return False
-    # 31/10, progetto client: 19 test rossi su 49, la bozza riscrisse la gestione delle
+    # 31/10: 19 test rossi su 49, la bozza riscrisse la gestione delle
     # definizioni (ne ruppe 10 che passavano) e passo' perche' `node --check` compila e
     # basta. Contro test falliti la compilazione non certifica nulla: si va al giro con
     # strumenti, che la bozza puo' provarla davvero.
@@ -864,7 +950,10 @@ def _dedalo_fresco_prima(
             ripristina()
             return False
         return True
-    except BaseException:
+    except annullo.TurnoAnnullato:
+        ripristina()
+        raise
+    except Exception:
         logger.debug("dedalo fresco prima non disponibile", exc_info=True)
         guardia_uscita.scatto("router.fresco_prima_eccezione_ripristina")
         ripristina()
@@ -874,7 +963,7 @@ def _dedalo_fresco_prima(
 # l'output di pytest (`E   assert ...`, FAILURES) invece si'.
 _USCITA_DI_ERRORI = re.compile(
     r"(?m)(\berror(?:\[E\d+\])?:|^FAIL\b|--- FAIL|Traceback \(most recent|panic:|"
-    # 12/10 progetto client: «FoodChainTest > cat() FAILED» e AssertionFailedError non
+    # 12/10: «FoodChainTest > cat() FAILED» e AssertionFailedError non
     # contavano: il secondo tentativo Java finiva come il primo, senza Dedalo con strumenti.
     r"undefined reference|Assertion\w*Error|\bFAILED\b|\b[1-9]\d* failed\b|^=+ FAILURES =+|^E\s{2,}\S|"
     r"\*\*\* \[[^\]]*\] Error \d+|expected .* got)",
@@ -892,7 +981,7 @@ _TEST_NON_VERIFICABILE_LOCALE = re.compile(
     r"\b0 tests?\b|:test\s+NO-SOURCE|NO TESTS RUN"
     r")"
 )
-# 09/10, giro automatico (progetto client): nella prima stesura Dedalo scriveva anche
+# 09/10, giro automatico: nella prima stesura Dedalo scriveva anche
 # il check e ci girava in tondo (52 volte lo stesso caso) fino al tetto; il check tronco
 # non compilava. Rimandate 10 stesure tagliate: col «solo la soluzione» al tetto 2 su 10
 # invece di 4, piu' corte in 7. Il check lo scrive al passo dopo, con gli strumenti.
@@ -947,7 +1036,7 @@ def _test_veri_non_disponibili(testo: str) -> bool:
         if not _TEST_CHE_NON_SI_VEDONO.search(testo, inizio, m.end()):
             return True
     return False
-#: 18/11, progetto client: con la build rotta alle righe del test non ci sono valori attesi da copiare,
+#: 18/11: con la build rotta alle righe del test non ci sono valori attesi da copiare,
 #: ci sono le chiamate. Stesso passo (controllo rosso prima della correzione), sulla build.
 _RIPRODUCI_LA_BUILD = (
     "Before you change the solution: the real error is a build error at the lines of the test that "
@@ -955,7 +1044,7 @@ _RIPRODUCI_LA_BUILD = (
     "above (the same arguments, closures and types), and build it on the unchanged code: it must fail "
     "to build with the same error. Only then fix the solution, until that check builds and runs."
 )
-#: 17/11, progetto client: rifare codice che gia' funziona. Dedalo si scrisse un runner con stringhe attese
+#: 17/11: rifare codice che gia' funziona. Dedalo si scrisse un runner con stringhe attese
 #: inventate (spazi sbagliati) e corresse il test invece del codice. Il riferimento e' l'uscita del codice di prima.
 _PARTI_DAL_CODICE_ORIGINALE = (
     "Before you change the existing code: run it and save its current output on the inputs the request "
@@ -1011,8 +1100,8 @@ def _richiesta_codice_o_file(richiesta: str) -> bool:
     return bool(_RICHIESTA_CODICE_FILE.search(richiesta or ""))
 
 
-# 08/10, riprove book-store: il Demiurgo traduceva external-task in italiano, ricopiava
-# prezzi e sconti dell'esercizio e suggeriva la strategia (una volta sbagliata).
+# 08/10, replays of one task: the Demiurge translated the external task into Italian,
+# copied the exercise's prices and discounts and suggested a strategy (once a wrong one).
 _PAROLE_ITALIANE = re.compile(
     r"\b(?:il|che|non|della|sono|una|del|nel|questo|devi|ogni|quando)\b", re.IGNORECASE,
 )
@@ -1041,7 +1130,7 @@ def _nomi_di_codice(testo: str) -> set[str]:
     for m in _NOME_DI_CODICE.finditer(testo or ""):
         trovato = next(g for g in m.groups() if g)
         if m.group(1) and " " in trovato:
-            # 08/10, progetto client: «`g++ -o check check.cpp example.cpp`» era un nome
+            # 08/10: «`g++ -o check check.cpp example.cpp`» era un nome
             # solo e example.cpp passava; dentro gli apici contano le singole parole.
             nomi |= {p for p in trovato.split() if _NOME_DI_CODICE.fullmatch(p) or "." in p.strip("-./")}
         else:
@@ -1049,7 +1138,7 @@ def _nomi_di_codice(testo: str) -> set[str]:
     return nomi
 
 
-# 08/10, progetto client: il Demiurgo scriveva «Implement the `ExampleClass` class» e Dedalo
+# 08/10: il Demiurgo scriveva «Implement the `ExampleClass` class» e Dedalo
 # lo seguiva; i test volevano space_age. I nomi del codice li danno richiesta e file.
 # Solo fra apici: «JavaScript», «TypeScript» in chiaro sono parole, non nomi di codice.
 _NOME_INVENTATO = re.compile(r"`([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+)`")
@@ -1193,7 +1282,7 @@ def _strumenti_dedalo(scelti: Sequence[str], richiesta: str) -> tuple[str, ...]:
     base = set(manifest) if modo == "tutti" else set(scelti)
     if _richiesta_codice_o_file(richiesta) and "run_command" in manifest:
         base.add("run_command")
-        # 09/10, giro automatico (progetto client, conversione, calcolo numerico): nel secondo
+        # 09/10, giro automatico: nel secondo
         # tentativo Dedalo chiamava diario_progetto/stato_progetto col nome sbagliato del
         # progetto, 2-3 chiamate perse. Sul codice il progetto e' gia' allegato.
         base -= {"project_journal", "project_status", "list_projects"}
@@ -1205,7 +1294,7 @@ def _strumenti_dedalo(scelti: Sequence[str], richiesta: str) -> tuple[str, ...]:
     # str_replace_editor only inside an isolated sandbox; then they replace the guarded pair.
     if "bash" in manifest and "str_replace_editor" in manifest:
         base = (base - {"run_command", "execute_task"}) | {"bash", "str_replace_editor"}
-    # 08/10, progetto client: Dedalo chiamava conferma_lavoro col nome del file. Commit e
+    # 08/10: Dedalo chiamava conferma_lavoro col nome del file. Commit e
     # annullamento li decide l'utente, e Dedalo con l'utente non parla.
     return tuple(sorted((base & set(manifest)) - {"confirm_work", "undo_last"}))
 
@@ -1515,7 +1604,7 @@ class _StradeV2:
         if dedalo_esecuzioni.controllo_non_valido(esito):
             return False
         misura = _strade_v2_misura(esito)
-        # 16/11, progetto client: un giro senza nessuna esecuzione registrata dava [0, 0] e «resta».
+        # 16/11: un giro senza nessuna esecuzione registrata dava [0, 0] e «resta».
         # Nel segnale del motore, «nessun errore» vale solo se una prova valida l'ha eseguito.
         if (misura == (0, 0) and ("SIGNAL for" in esito or "SEGNALE for" in esito)
                 and "execution verification: VERIFIED" not in esito):
@@ -1560,7 +1649,7 @@ class _StradeV2:
             + f": {_strade_v2_prima_riga(esito)[:200]}",
         ))
         self.attiva = None
-        # 19/11, progetto client: senza un fallimento misurato né prima né dopo lo snapshot
+        # 19/11: senza un fallimento misurato né prima né dopo lo snapshot
         # non e' «lo stato migliore noto»: tornarci buttava la soluzione che il controllo di Dedalo dava verde.
         if prima != (0, 0) or dopo != (0, 0):
             guardia_uscita.scatto("router.strade_v2_ripristino_snapshot")
@@ -1597,17 +1686,26 @@ def _strade_v2_dedalo() -> Any:
 
 
 def _strade_v2_snapshot() -> dict[str, str]:
-    """La testa di ogni progetto della gabbia di Dedalo, prima della strada."""
+    """The current head of each project this turn has written, before the strategy starts.
+
+    The cage is shared by every user and turn: other projects are neither checkpointed nor restored.
+    """
     dedalo_mod = _strade_v2_dedalo()
-    radice = dedalo_mod.DEDALO_ROOT
-    if not radice.is_dir():
-        return {}
-    return {d.name: dedalo_mod.testa_progetto(d.name) for d in radice.iterdir() if d.is_dir()}
+    radice, destinazione = dedalo_mod.DEDALO_ROOT, dedalo_mod._destinazione_canonica()
+    presenti = {d.name for d in radice.iterdir() if d.is_dir()} if radice.is_dir() else set()
+    if destinazione is not None and destinazione.is_dir():
+        presenti.add(destinazione.name)
+    # Names only: a project first written during the strategy goes back to its turn-start head,
+    # but one created by the strategy has no earlier state (its first head is half a draft).
+    guardia_uscita.stato_estensioni()["strade_v2_presenti"] = presenti
+    return {n: dedalo_mod.testa_progetto(n) for n in dedalo_mod.teste_di_inizio_turno() if n in presenti}
 
 
 def _strade_v2_ripristina(snapshot: Mapping[str, str]) -> None:
     dedalo_mod = _strade_v2_dedalo()
-    for nome, testa in snapshot.items():
+    presenti = guardia_uscita.stato_estensioni().get("strade_v2_presenti", set())
+    iniziali = {n: t for n, t in dedalo_mod.teste_di_inizio_turno().items() if n in presenti}
+    for nome, testa in {**iniziali, **snapshot}.items():
         dedalo_mod.riporta_a_testa(nome, testa)
 
 
@@ -1657,9 +1755,9 @@ def _resa_pulita() -> list[str]:
     turno = traccia_gusci.identita_turno()
     percorsi = {n: str(dedalo_mod._safe_path(n)) for n in cambiati}
     _, motivo = dedalo_esecuzioni.verifica_progetti(turno, list(percorsi.values()))
-    # 19/11, progetto client: se a non compilare e' il `check.go` che Dedalo si e' scritto accanto al codice,
+    # 19/11: se a non compilare e' il `check.go` che Dedalo si e' scritto accanto al codice,
     # la verifica non boccia la soluzione: il ripristino butterebbe un lavoro che nessuno ha provato sbagliato.
-    # 20/11, progetto client: un progetto con `go test` verde in traccia e' tornato allo stub e nessun file diceva perche'.
+    # 20/11: un progetto con `go test` verde in traccia e' tornato allo stub e nessun file diceva perche'.
     riportati = []
     for nome in cambiati:
         # Un checkpoint precedente non e' migliore di una correzione che l'impianto
@@ -1667,31 +1765,25 @@ def _resa_pulita() -> list[str]:
         if _prova_fermata_dalla_rete(dedalo_esecuzioni.verifica_progetti(turno, [percorsi[nome]])[1]):
             continue
         versione = dedalo_esecuzioni.migliore_versione(turno, percorsi[nome])
-        if versione is not None:
-            if dedalo_esecuzioni.impronta_albero(dedalo_mod._safe_path(nome)) == versione["impronta"]:
-                continue
-            testa = versione["testa"]
-        else:
-            if dedalo_esecuzioni.prova_in_colpa(turno, percorsi[nome]):
-                continue
-            # Compatibilita' con registrazioni prive di checkpoint.
-            if dedalo_esecuzioni.verifica_progetti(turno, [percorsi[nome]])[0]:
-                continue
-            # La base non e' un ripiego migliore senza una misura che lo provi.
-            # I ripristini fra tentativi restano responsabilita' delle strade.
+        # Without a measured version the turn-start code is not a better fallback;
+        # restores between attempts belong to the strategies.
+        if versione is None:
             continue
+        if dedalo_esecuzioni.impronta_albero(dedalo_mod._safe_path(nome)) == versione["impronta"]:
+            continue
+        testa = versione["testa"]
         if dedalo_mod.testa_progetto(nome) == testa:
             continue
         dedalo_mod.riporta_a_testa(nome, testa)
         riportati.append(nome)
         guardia_uscita.scatto("router.resa_pulita_ripristino", nome)
         motivo += (f"\nrestored project: {percorsi[nome]}\ncheckpoint: {testa}\n"
-                   + (f"verified at: {versione.get('quando', '')}; "
-                      f"checks passed: {dedalo_esecuzioni.misura_verificata(versione)}; "
-                      f"checks failed: {versione.get('falliti')}; "
-                      f"fingerprint: {versione['impronta']}" if versione else "initial version"))
+                   f"verified at: {versione.get('quando', '')}; "
+                   f"checks passed: {dedalo_esecuzioni.misura_verificata(versione)}; "
+                   f"checks failed: {versione.get('falliti')}; "
+                   f"fingerprint: {versione['impronta']}")
         # I fatti del turno devono dire lo stato di adesso: senza, D legge «nothing was
-        # changed» e «Files changed: <progetto>» insieme (progetto client 18/11) e dichiara il lavoro fatto.
+        # changed» e «Files changed: <progetto>» insieme (18/11) e dichiara il lavoro fatto.
         dedalo_mod._registra_stato_lavoro(dedalo_mod._safe_path(nome))
     if riportati:
         # il checkpoint ripristinato conteneva check.py e semi_repro.py,
@@ -1718,8 +1810,8 @@ def _metodo_e5_segnali(segnale: str, risposta: str, dubbi_rimandati: bool, lungo
     )
 
 
-# 08/10, book-store: 13 chiamate perse fra heredoc, cd, python -c e printf
-# prima di un `node -e` che passava. esegui_comando non e' una shell.
+# 08/10: 13 calls lost on heredoc, cd, python -c and printf
+# before a `node -e` that passed. esegui_comando is not a shell.
 #: 17/11, E5 (Opus su un compito di induzione): consegna con «weak spots», «assumption», «not verified»
 #: dopo 8 minuti su 8 ore, risposta scritta a mano, controllo con 0,765 di precisione e exit 0.
 #: Il motore non sa niente del compito: legge solo che il lavoro si dichiara non verificato.
@@ -1820,6 +1912,14 @@ def _tetto_cicli_dedalo(richiesta: str, *, correzione_libera: bool = False) -> i
     return _historical_dedalo_round_cap(richiesta)
 
 
+def _numero_durata(numero: str) -> float:
+    """Read "0,5" as 0.5 and "1,000" or "1,000.5" as thousands: the comma is decimal unless it groups three digits."""
+    numero = numero.rstrip(",.")
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", numero):
+        return float(numero.replace(",", ""))
+    return float(numero.replace(",", "."))
+
+
 def _historical_dedalo_round_cap(request: str) -> int:
     """Bound consecutive client rounds that make no tool progress."""
     if not getattr(config, "METODO_E5", False):
@@ -1827,7 +1927,7 @@ def _historical_dedalo_round_cap(request: str) -> int:
     secondi = 0.0
     for numero, unita in _TEMPO_CONCESSO.findall(request or ""):
         try:
-            n = float(numero.replace(",", ""))
+            n = _numero_durata(numero)
         except ValueError:
             continue
         u = unita.lower()
@@ -1855,9 +1955,9 @@ _CONTRATTO_PROVA = (
 # file intero solo se nuovo o piccolo. Testo fisso: il prompt di sistema resta uguale fra le
 # chiamate (cache).
 _CONTRATTO_ESEGUI_TASK = (
-    "When execute_task is among your tools, write every change with it: `nome` (the project name), "
-    "`file`, `cerca` (the current lines, copied exactly) and `contenuto` (the new lines) replace one "
-    "block of an existing file; put the whole file in `contenuto` only for a new file or a small one. "
+    "When execute_task is among your tools, write every change with it: `name` (the project name), "
+    "`file`, `search` (the current lines, copied exactly) and `content` (the new lines) replace one "
+    "block of an existing file; put the whole file in `content` only for a new file or a small one. "
     "Each file goes one way only: with execute_task or in the reply."
 )
 _CONTRATTO_FILE_INTERI = (
@@ -1890,7 +1990,7 @@ def _prompt_dedalo_con_contratto(
         approccio_separato=approccio_separato
     )
     if prova:
-        # 08/10 sera, progetto client: il Demiurgo riscrive le regole a parole sue e
+        # 08/10 sera: il Demiurgo riscrive le regole a parole sue e
         # perde come si prova in ogni linguaggio (check_test.go in Go, ./check in C++).
         # Provare il codice e' una garanzia del motore: la voce «prove» va alla lettera.
         from kairos.extensions.daimones.core.demiurgo import biblioteca
@@ -1937,7 +2037,7 @@ def _materiale_demiurgo_prompt_dedalo(lavoro: str) -> str:
 def _con_richiesta_precedente(richiesta: str, precedente: str | None) -> str:
     """La richiesta in corso preceduta da quella prima, senza i vecchi listati.
 
-    11/10 progetto client: al ritento Dedalo fresco aveva errori e file ma non il
+    11/10: al ritento Dedalo fresco aveva errori e file ma non il
     testo dell'esercizio, che il nudo ha nella conversazione; cercava i test nascosti
     3 volte su 3 (282k token contro 6k del nudo). Solo i listati dei file sono vecchi:
     esempi e risultati attesi nei fence restano parte della richiesta.
@@ -2024,7 +2124,7 @@ def _uscita_di_errori(testo: str, tetto: int = 4000) -> str:
 
 
 def _errore_di_build_nella_richiesta(testo: str) -> bool:
-    """18/11, progetto client: senza tetto. Dopo l'errore gcc stampa migliaia di `note:` e la coda
+    """18/11: senza tetto. Dopo l'errore gcc stampa migliaia di `note:` e la coda
     di 4000 caratteri non conteneva piu' la riga `file:N:M: error:`."""
     from kairos.extensions.observability import dedalo_esecuzioni
 
@@ -2168,7 +2268,7 @@ _TETTO_MOTIVO_RIAVVIO = 3000
 _TETTO_RIGHE_DIFF_RIAVVIO = 150
 
 
-def _fatti_del_riavvio(motivo: str | None) -> str:
+def _fatti_del_riavvio(motivo: str | None, *, con_motivo: bool = True) -> str:
     """Per-cycle facts for a Dedalo restarted by a verdict: its reason verbatim and the turn's diff.
 
     the reason reached only the Demiurgo, which rewrote it as a
@@ -2181,7 +2281,10 @@ def _fatti_del_riavvio(motivo: str | None) -> str:
     motivo = motivo.strip() or "no reason given"
     if len(motivo) > _TETTO_MOTIVO_RIAVVIO:
         motivo = motivo[:_TETTO_MOTIVO_RIAVVIO] + f" ... ({len(motivo) - _TETTO_MOTIVO_RIAVVIO} more characters)"
-    fatti = f"[engine] previous verdict: NOT DONE — reason, verbatim:\n<verdict_reason>\n{motivo}\n</verdict_reason>"
+    fatti = (
+        f"[engine] previous verdict: NOT DONE — reason, verbatim:\n<verdict_reason>\n{motivo}\n</verdict_reason>"
+        if con_motivo else ""
+    )
     diff = dedalo_esecuzioni.diff_dall_inizio_turno(_TETTO_RIGHE_DIFF_RIAVVIO)
     if diff:
         fatti += (
@@ -2201,14 +2304,26 @@ def _con_verdetto_aperto(nome: str, motivo_riavvio: str | None, compito: str) ->
     restart already carries its reason (`_fatti_del_riavvio`), and a task that already quotes the
     reason is left as it is.
     """
-    if nome.casefold() != "dedalo" or motivo_riavvio is not None:
+    if nome.casefold() != "dedalo":
+        return compito
+    if motivo_riavvio is not None:
+        # Fresh tasks already carry these facts; resumed tasks need the diff
+        # before the daimon prompt, with the closing objection quoted only once.
+        if "<verdict_reason>" not in compito:
+            motivo_presente = bool(motivo_riavvio.strip()) and (
+                " ".join(motivo_riavvio.split()) in " ".join(compito.split())
+            )
+            return _unisci(_fatti_del_riavvio(motivo_riavvio, con_motivo=not motivo_presente), compito, "\n\n")
         return compito
     from kairos.extensions.observability import dedalo_esecuzioni
 
     motivo = dedalo_esecuzioni.verdetto_non_fatto()
     if not (motivo or "").strip() or " ".join(motivo.split()) in " ".join(compito.split()):
         return compito
-    return _unisci(compito, _fatti_del_riavvio(motivo), "\n\n")
+    # The correction that closes this instruction may already state the reason.
+    correzione = guardia_uscita.stato_estensioni().get("completion_gap", "")
+    return _unisci(compito, _fatti_del_riavvio(
+        motivo, con_motivo=" ".join(motivo.split()) not in " ".join(correzione.split())), "\n\n")
 
 
 def _file_nominati_per_dedalo(richiesta: str) -> str:
@@ -2246,7 +2361,7 @@ def _stesura_richiede_lettura(richiesta: str, materiale: str) -> bool:
     ))
 
 
-# 18/11, progetto client, progetto client, progetto client (gara 33875886): l'errore vero sta DENTRO la
+# 18/11 (gara 33875886): l'errore vero sta DENTRO la
 # richiesta, quindi e' di prima del lavoro di Dedalo. Il Demiurgo lo leggeva come lo stato di adesso
 # («the build of the actual project failed because X is not declared») e bocciava un lavoro con la
 # verifica riuscita; la bocciatura riporta il progetto allo snapshot e il fix giusto andava perso.
@@ -2519,7 +2634,8 @@ def _missing_deliverable(notes: str, answer: str) -> str:
     """The notes' deliverable units missing from the answer, verbatim.
 
     A fenced block is one unit, kept whole with its fences and indentation (code stripped of
-    either no longer runs); a JSON line or table row is a unit on its own.
+    either no longer runs); a JSON line or table row is a unit on its own. Notes cut off inside a
+    block still deliver what they contain, with the fence closed so the text after it stays readable.
     """
     units, block = [], None
     for raw in (notes or "").splitlines():
@@ -2534,8 +2650,10 @@ def _missing_deliverable(notes: str, answer: str) -> str:
             block.append(raw)
         elif _structured_lines(raw):
             units.append(raw.strip())
-    return "\n".join(u for u in units
-                     if any(r not in (answer or "") for r in _structured_lines(u)) or u not in (answer or ""))
+    missing = [u for u in units if u not in (answer or "")]
+    if block is not None and _structured_lines("\n".join(block)) and "\n".join(block) not in (answer or ""):
+        missing.append("\n".join([*block, "```"]))
+    return "\n".join(missing)
 
 
 def _appunti_per_d(risposta: str) -> str:
@@ -2605,12 +2723,6 @@ _FUNZIONALI_EN = frozenset(
 _FUNZIONALI_IT = frozenset(
     "il lo la gli le un una uno di da del della dei delle che chi come cosa per con su tra fra non sono era mi ti "
     "ci si ho hai ha questo questa quello quella perche quando dove quanto quanti".split())
-
-
-def _in_inglese(testo: str) -> bool:
-    """True se le parole funzionali inglesi superano quelle italiane."""
-    parole = re.findall(r"[a-zà-ù']+", _NON_PROSA.sub(" ", testo).lower())
-    return sum(p in _FUNZIONALI_EN for p in parole) > sum(p in _FUNZIONALI_IT for p in parole)
 
 
 #: Codice e citazioni non dicono in che lingua parla chi scrive.
@@ -2725,10 +2837,20 @@ def _client_probe(command: str) -> str | None:
     return str(output)
 
 
+def _test_del_repo_misurati() -> str:
+    """T1 (cure B): the engine's repository test measurement after a round that edited the source without running them."""
+    if client_tools.active() is None:
+        return ""
+    from kairos.core.verifica_completamento import worker_test_fact
+
+    return worker_test_fact()
+
+
 def _completion_facts() -> str:
     """Recorded facts for the completion judge: changed pre-existing test lines and regressions."""
+    from kairos.core.executed_lines import unexecuted_change_fact
     from kairos.core.verifica_completamento import (
-        TEST_DIFF_PROBE, regression_fact, removed_check_fact, stato_riproduzione, test_edit_fact)
+        TEST_DIFF_PROBE, judge_test_facts, regression_fact, removed_check_fact, stato_riproduzione, test_edit_fact)
 
     turn = guardia_uscita.stato_estensioni()
     bridge = client_tools.active()
@@ -2736,7 +2858,10 @@ def _completion_facts() -> str:
     turn['completion_test_diff'] = ('' if bridge is not None and bridge.completion_state.get('no_repository')
                                     else client_tools.cached_diff_probe(TEST_DIFF_PROBE) or '')
     history = turn.get('completion_history', [])
-    facts = [test_edit_fact(turn['completion_test_diff']), regression_fact(history),
+    # After the test diff probe: an unchanged tree reuses the engine's test measurement.
+    # A check that executes no changed line (cure C) is stated there too, so it is not cited as proof.
+    turn['engine_test_facts'] = '\n'.join(filter(None, (judge_test_facts(), unexecuted_change_fact(history))))
+    facts = [turn['engine_test_facts'], test_edit_fact(turn['completion_test_diff']), regression_fact(history),
              removed_check_fact(history, turn['completion_test_diff']), stato_riproduzione().get('red_run_evidence', '')]
     return ''.join('\n' + fact.strip() for fact in facts if fact)
 
@@ -2744,12 +2869,14 @@ def _completion_facts() -> str:
 def _requirement_review(request: str) -> str:
     """Requirements, recorded results and the delivered diff for the completion judge."""
     from kairos.core.proof_runs import requirement_proof_review
-    from kairos.core.verifica_completamento import delivery_diff, requirement_review
+    from kairos.core.verifica_completamento import delivery_diff, measure_repository_tests, requirement_review
 
     turn = guardia_uscita.stato_estensioni()
     # _completion_gap reads this same diff: its D numbers are the ones the judge was shown.
     turn['delivery_diff'] = delivery_diff()[0]
     history = turn.get('completion_history', [])
+    # Measured before the review is written: the same tree is not measured twice.
+    measure_repository_tests('T3')
     # The proofs on the final revision, measured against the request and the base (instabili1612).
     return (requirement_review(request, history, turn['delivery_diff'])
             + requirement_proof_review(request, history, turn['delivery_diff']))
@@ -2760,8 +2887,8 @@ def _solo_citazioni_mancanti(request: str, reply: str, gap: str) -> bool:
     from kairos.core.verifica_completamento import citation_gap
 
     turn = guardia_uscita.stato_estensioni()
-    return bool(gap) and gap == citation_gap(request, reply, turn.get('completion_history', []),
-                                             turn.get('delivery_diff', ''))
+    return bool(gap) and gap in [citation_gap(request, reply, turn.get('completion_history', []),
+                                              turn.get('delivery_diff', ''), room=room) for room in (True, False)]
 
 
 # Reviews the engine opens because its own run guards could not settle the work: the Demiurge
@@ -2771,7 +2898,7 @@ _JUDGE_DECIDES = ('red_run_refusals', 'client_step_budget', 'source_recovery_ref
 
 
 def _reproduction_gap(turn: dict, history: list[dict]) -> str:
-    """Expose missing reproduction evidence once, preserving the judge's later decision."""
+    """Expose missing reproduction evidence; once a red check ran again, the judge's later decision stands."""
     from kairos.core.proof_runs import reproduction_pair, reproduction_gap_once
     from kairos.core.verifica_completamento import stato_riproduzione
 
@@ -2785,6 +2912,15 @@ def _reproduction_gap(turn: dict, history: list[dict]) -> str:
             'DONE rejected: checks that failed on the original code lack a passing run of the same '
             'recorded source after the last source edit. Still failing: '
             + repr(failing) + '; not rerun with the same source: ' + repr(missing) + '.'))
+
+
+def _unexecuted_change_gap(history: list[dict]) -> str:
+    """The delivery rests on checks that execute none of the changed lines: refused once per source revision."""
+    from kairos.core.executed_lines import unexecuted_change_refusal
+
+    # Said once: the judge keeps reading the fact and its later decision stands.
+    fact = unexecuted_change_refusal(history)
+    return 'DONE rejected: ' + fact if fact else ''
 
 
 _REQUEST_COMMAND_UNRUN = (
@@ -2919,6 +3055,105 @@ def _request_command_gap(request: str, history: list[dict], room: bool = True, n
     return _REQUEST_COMMAND_FINAL_RUN.format(rows='\n'.join(f'- `{command}`' for command in shown))
 
 
+# A changed condition decides which inputs the code accepts; a passing run covers only the inputs it ran.
+# conan-19735: the judge answered «all cases covered» in 5/5 runs, 4 of them wrong on an input never run.
+_CONDITION = re.compile(r'\b(?:if|elif|while|unless|when|case|switch|match|filter|where|and|or)\b|&&|\|\|')
+_CONDITION_ROWS = 12
+_UNTESTED_INPUT_RECALL = (
+    "FACT: your DONE is not accepted yet. The diff changes conditions that decide which inputs the code "
+    "accepts:\n{rows}\nA passing run covers only the inputs it ran. Name one input that the client request "
+    "allows and that these conditions could handle wrongly, different from the inputs in the recorded runs. "
+    "Answer with OUTCOME: NOT DONE and put in DEDALO_TASK that input and how to run it against the current code."
+)
+_UNTESTED_INPUT_FALLBACK = (
+    "Choose one input that the client request allows and that these conditions could handle wrongly, "
+    "different from the inputs already run."
+)
+_UNTESTED_INPUT_ORDER = (
+    "Before delivery, one more input must run. The diff changes conditions that decide which inputs the "
+    "code accepts:\n{rows}\n{task}\nRun it against the current code and show its output. If the code "
+    "handles it wrongly, fix the code and run it again; then propose delivery."
+)
+
+
+_CONDITION_SOURCE = frozenset((
+    'py', 'pyi', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'c', 'h', 'cpp', 'hpp', 'cc', 'hh',
+    'rs', 'go', 'java', 'kt', 'rb', 'php', 'cs', 'swift', 'scala', 'sh', 'vue', 'svelte',
+))
+
+
+def _changed_conditions(diff: str) -> list[str]:
+    """Conditions added or removed in source files, excluding strings, comments and tests."""
+    from kairos.core.verifica_completamento import _TEST_PATH, delivery_lines
+    from kairos.core.condition_diff import condition_code, has_condition
+
+    groups: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for row in delivery_lines(diff):
+        match = re.match(r'^(.*):(\d+) ([+-])(.*)$', row)
+        if not match:
+            continue
+        path, _, side, code = match.groups()
+        if path.rsplit('.', 1)[-1].lower() not in _CONDITION_SOURCE or _TEST_PATH.search(path):
+            continue
+        groups.setdefault((path, side), []).append((row, code))
+    rows = []
+    for (path, _), lines in groups.items():
+        suffix = path.rsplit('.', 1)[-1].lower()
+        source = '\n'.join(code for _, code in lines)
+        rows.extend(row for (row, _), code in zip(lines, condition_code(source, suffix))
+                    if has_condition(code, suffix))
+    return rows
+
+
+def _untested_input(room: bool) -> tuple[str, str]:
+    """At most two rerun rounds within the same local budget of four calls."""
+    from kairos.core.proof_runs import runs_input, _check_command
+    from kairos.core.verifica_completamento import recorded_command
+
+    bridge = client_tools.active()
+    if bridge is None:
+        return '', ''
+    state = bridge.completion_state
+    turn = guardia_uscita.stato_estensioni()
+    rows = _changed_conditions(turn.get('delivery_diff', ''))
+    if 'untested_input_ordered' in state:
+        start, _ = state['untested_input_ordered']
+        history = turn.get('completion_history', [])
+        previous = {_check_command(recorded_command(r)) for r in history[:start] if runs_input(r)}
+        ran = any(runs_input(r) and _check_command(recorded_command(r)) not in previous
+                  for r in history[start:])
+        budget = state.get('untested_input_budget')
+        if (not ran and rows and room and state.get('untested_input_rounds', 1) < 2 and budget
+                and len(history) - start < budget['calls']
+                and bridge.completed_calls - budget['start'] < budget['calls']
+                and (bridge.remaining_steps is None or bridge.remaining_steps >= 8)):
+            state['untested_input_rounds'] = 2
+            return 'open', state['untested_input_ordered'][1]
+        state['untested_input_status'] = 'run observed' if ran else 'expired' if rows else 'conditions absent'
+        state.pop('untested_input_budget', None)
+        return '', ''
+    # Four steps for preparation and checks, four reserved for final checks and delivery.
+    if not room or (bridge.remaining_steps is not None and bridge.remaining_steps < 8):
+        return '', ''
+    return ('new', '\n'.join(rows[:_CONDITION_ROWS])) if rows else ('', '')
+
+
+def _order_untested_input(rows: str, named: _VerdettoDedalo) -> str:
+    """Record the order once per task: the judge's named input, or the generic ask when it named none."""
+    task = named.compito if named.esito == 'NON FATTO' and named.compito.strip() not in ('', _COMPITO_ASSENTE) else (
+        _UNTESTED_INPUT_FALLBACK)
+    order = _UNTESTED_INPUT_ORDER.format(rows=rows, task=task.strip())
+    history = guardia_uscita.stato_estensioni().get('completion_history', [])
+    bridge = client_tools.active()
+    bridge.completion_state['untested_input_ordered'] = (len(history), order)
+    bridge.completion_state['untested_input_status'] = 'pending'
+    bridge.completion_state['untested_input_rounds'] = 1
+    bridge.completion_state['untested_input_budget'] = {
+        'start': bridge.completed_calls, 'calls': 4, 'reserve': 4,
+    }
+    return order
+
+
 def _request_command_order_open(request: str) -> bool:
     """The send-back order was given and the record since then lacks a run, as written, of a command it named."""
     from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
@@ -2944,6 +3179,7 @@ def _completion_gap(request: str, reply: str, *, judge_decides: bool = False, ro
         weakened_evidence, stato_riproduzione, open_completion_objection)
 
     turn = guardia_uscita.stato_estensioni()
+    bridge = client_tools.active()
     history = turn.get('completion_history', [])
     failure = ((regression_fact(history) or weakened_evidence(history, narrowed_only=True)) if judge_decides
                else completion_failure(history, reply))
@@ -2952,11 +3188,12 @@ def _completion_gap(request: str, reply: str, *, judge_decides: bool = False, ro
                 or open_completion_objection(failure))
     gap = (test_edit_gap(turn.get('completion_test_diff', ''), history)
            or _reproduction_gap(turn, history)
+           or _unexecuted_change_gap(history)
            or _request_command_gap(request, history, room)
-           or citation_gap(request, reply, history, turn.get('delivery_diff', '')))
+           or citation_gap(request, reply, history, turn.get('delivery_diff', ''), room=room and not (
+               bridge is not None and bridge.remaining_steps is not None and bridge.remaining_steps <= 0)))
     if gap:
         return gap
-    bridge = client_tools.active()
     if bridge is not None and bridge.completion_state.get('no_repository'):
         return ''
     output = _client_probe("if git rev-parse --verify HEAD >/dev/null 2>&1; then "
@@ -3207,8 +3444,8 @@ _BLOCCO_DI_CODICE = re.compile(r"```[^\n]*\n(?:[^\n]*\n){5,}?```")
 def _codice_solo_a_parole(nome: str, risposta: str) -> bool:
     """Ha risposto con del codice senza usare gli strumenti con cui scrive (R8b).
 
-    02/10, progetto client: Dedalo «implementazione scritta in alphametics.go» col
-    codice in markdown e nessun esegui_task; il file restava lo stub. Gli strumenti
+    02/10: Dedalo said «implementation written in <file>.go» with the
+    code in markdown and no esegui_task; the file stayed the stub. Gli strumenti
     che scrivono li dichiara il manifest del daimon, non il core.
     """
     from kairos.core import registries
@@ -3500,7 +3737,7 @@ _CORREZIONE_D_SENZA_TESTO = (
 )
 
 
-# 20/11, pod progetto client: D non ha strumenti ma ha scritto una chiamata grezza
+# 20/11 (pod): D non ha strumenti ma ha scritto una chiamata grezza
 # in formato qwen, consegnata all'utente come risposta.
 _CHIAMATA_GREZZA = re.compile(
     r"<tool_call>.*?(?:</tool_call>|\Z)|<function=[^>]*>.*?(?:</function>|\Z)", re.DOTALL
@@ -3686,6 +3923,15 @@ _NEGA_CIFRE_RIPESCA = re.compile(
 )
 
 
+#: Stems (first five letters) that name no subject: function words and words for "number".
+_PAROLE_VUOTE_RIPESCA = frozenset({
+    "dati", "data", "nume", "numer", "cifre", "cifra", "figur", "valor", "value",
+    "della", "delle", "dello", "degli", "nella", "nelle", "nello", "negli", "sono",
+    "quest", "quell", "anche", "ancor", "come", "perch", "there", "their", "this",
+    "that", "these", "those", "with", "from", "which", "have",
+})
+
+
 def _nega_cifre_del_ripesca(risposta: str, recuperato: str) -> bool:
     """True se la risposta nega cifre presenti nel grezzo ripescato."""
     if not risposta or not recuperato:
@@ -3695,13 +3941,30 @@ def _nega_cifre_del_ripesca(risposta: str, recuperato: str) -> bool:
     def _norm(c: str) -> str:
         return c.replace(",", ".")
 
-    nel_grezzo = {_norm(c) for c in re.findall(r"\d+(?:[.,]\d+)?", recuperato)}
+    def _radici(testo: str) -> set[str]:
+        return {p[:5] for p in re.findall(r"[^\W\d_]{4,}", testo.casefold())}
+
+    # The denied subject: words of the denying sentences, minus the denial phrase itself.
+    # A recovered number only counts if its line talks about that subject: otherwise a date
+    # or an unrelated amount made the engine claim a figure that is really missing.
+    soggetto: set[str] = set()
+    for frase in re.split(r"(?<=[.!?\n])\s+", risposta):
+        negazione = _NEGA_CIFRE_RIPESCA.search(frase)
+        if negazione:
+            soggetto |= _radici(frase) - _radici(negazione.group(0))
+    soggetto -= _PAROLE_VUOTE_RIPESCA
+    if not soggetto:  # «Non compaiono.» alone: the subject sits in another sentence of the answer
+        negazioni = set().union(*(_radici(m.group(0)) for m in _NEGA_CIFRE_RIPESCA.finditer(risposta)))
+        soggetto = _radici(risposta) - negazioni - _PAROLE_VUOTE_RIPESCA
     nella_risposta = {_norm(c) for c in re.findall(r"\d+(?:[.,]\d+)?", risposta)}
-    mancanti = {
-        c for c in (nel_grezzo - nella_risposta)
-        if len(c.replace(".", "")) >= 2
-    }
-    return bool(mancanti)
+    for riga in recuperato.splitlines():
+        mancanti = {
+            c for c in (_norm(c) for c in re.findall(r"\d+(?:[.,]\d+)?", riga))
+            if c not in nella_risposta and len(c.replace(".", "")) >= 2
+        }
+        if mancanti and soggetto & _radici(riga):
+            return True
+    return False
 
 
 CHIEDI_DI_COSA = (
@@ -3761,7 +4024,6 @@ _SPORCIZIA = str.maketrans({
 })
 _ARTICOLI = ("il ", "lo ", "la ", "l'", "l’", "i ", "gli ", "le ",
              "daimon ", "daimon_")
-_ALIAS_DAIMON = {}
 
 
 def _pulisci_nome(nome: str) -> str:
@@ -3788,9 +4050,6 @@ def _risolvi_daimon(nome: str, indice: Mapping[str, str]) -> str | None:
         return None
     if pulito in indice:
         return indice[pulito]
-    alias = _ALIAS_DAIMON.get(pulito)
-    if alias in indice:
-        return indice[alias]
     # Nome dentro una frase: «archiviatore (posta)», «l'archiviatore per favore».
     # Si confrontano PAROLE INTERE, non sottostringhe: con la sottostringa un
     # daimon di nome «a» rispondeva a «fantasma» (preso dal test del 30/08).
@@ -3836,7 +4095,7 @@ _INDIRIZZO = re.compile(r"0x[0-9a-fA-F]+")
 def _senza_frame_ripetuti(testo: str, minimo: int = 8) -> str:
     """Nell'uscita di errori, toglie i frame di pila identici a parte gli indirizzi.
 
-    19/10 progetto client: un overflow di pila incollava centinaia di volte lo stesso frame
+    19/10: un overflow di pila incollava centinaia di volte lo stesso frame
     (25 KB). La richiesta conta due volte nel budget della storia: la storia, cioe' l'unica
     copia dell'enunciato, usciva dal prompt. Vale solo se il testo e' un'uscita di errori, e
     solo per righe che differiscono negli indirizzi esadecimali: i numeri decimali restano
@@ -3859,7 +4118,8 @@ def _senza_frame_ripetuti(testo: str, minimo: int = 8) -> str:
             if n >= minimo:
                 guardia_uscita.scatto("router.frame_ripetuti_omessi")
                 fuori += righe[i:i + 2 * periodo]
-                fuori.append(f"[... {n - 2} more identical frames omitted]")
+                # Two blocks are kept: the omitted count is in lines, blocks may span 1-3 lines.
+                fuori.append(f"[... {(n - 2) * periodo} more identical lines omitted]")
                 i += n * periodo
                 break
         else:
@@ -3874,7 +4134,7 @@ _FRAME_DI_PILA = re.compile(r"^\s+at \S.*\)\s*$")
 def _senza_frame_gia_visti(righe: list[str]) -> str:
     """Un frame di pila identico a uno gia' scritto sopra non porta niente di nuovo.
 
-    28/10 progetto client: ogni test fallito di Gradle ripete le stesse ~100 righe di
+    28/10: ogni test fallito di Gradle ripete le stesse ~100 righe di
     JUnit, 72 KB in tutto. Oltre i 24 KB l'ingresso veniva paginato (testa e coda) e le
     righe che dicevano QUALI test erano falliti restavano nel mezzo, mai lette. Tolti i
     frame ripetuti il log sta intero sotto la soglia. Le righe tolte sono sostituite da
@@ -3898,6 +4158,20 @@ def _senza_frame_gia_visti(righe: list[str]) -> str:
     return "\n".join(fuori)
 
 
+def _con_ripresa_client(funzione: Callable[..., str]) -> Callable[..., str]:
+    """Keep the delivery checkpoint on every interrupted router exit."""
+    @wraps(funzione)
+    def esegui(**kwargs: Any) -> str:
+        try:
+            return funzione(**kwargs)
+        except TurnoInterrotto as exc:
+            from kairos.extensions.observability.dedalo_esecuzioni import salva_ripresa_router
+
+            salva_ripresa_router(exc.stato.prompt_c)
+            raise
+    return esegui
+
+
 def _con_richiesta_compatta(funzione: Callable[..., str]) -> Callable[..., str]:
     """Compatta le uscite di errori PRIMA che l'ingresso sia misurato e paginato."""
     @wraps(funzione)
@@ -3911,6 +4185,7 @@ def _con_richiesta_compatta(funzione: Callable[..., str]) -> Callable[..., str]:
 
 @_con_richiesta_compatta
 @ingresso.del_turno
+@_con_ripresa_client
 def esegui_turno(
     *,
     guscio_a: str,
@@ -3973,6 +4248,10 @@ def esegui_turno(
     if storia_recente is not None:
         contesto_guardia = with_system_tail(contesto_guardia, storia_recente)
     guardia_uscita.inizia(richiesta, contesto_guardia)
+    if stato is not None:
+        from kairos.extensions.observability.dedalo_esecuzioni import ripristina_registro_consegna
+
+        ripristina_registro_consegna()
     # Anche dentro un ciclo di Dedalo serve sapere da quando corre il turno (daimon.py).
     guardia_uscita.stato_estensioni()["tempo_turno_inizio"] = tempo_dedalo.inizio
     if tetto_token is None:
@@ -4115,11 +4394,13 @@ def esegui_turno(
     appunti_esauriti = ""
     riassunto_ripresa: str | None = None
     prompt_dedalo_corrente = ""
-    # R6b, 08/10 (progetto client): l'appunto del Ciclope che ha fermato un Dedalo
+    # R6b, 08/10: l'appunto del Ciclope che ha fermato un Dedalo
     # arriva al Dedalo fresco successivo; passando dal Demiurgo si perdeva.
     appunto_ciclope_dedalo = ""
     # The reason of the verdict that restarted Dedalo, for its task (None = not a verdict restart).
-    motivo_riavvio_dedalo: str | None = None
+    from kairos.extensions.observability import dedalo_esecuzioni
+
+    motivo_riavvio_dedalo: str | None = dedalo_esecuzioni.verdetto_non_fatto() if stato is not None else None
     analisi_demiurgo = ""
     # La correzione data a un Dedalo dopo un «non fatto»: se il ciclo dopo e' «fatto»
     # il Demiurgo valuta se impararla (biblioteca.impara).
@@ -4170,6 +4451,7 @@ def esegui_turno(
         sola_verifica: bool = False,
         decision_format: str = "",
         material_shells: Sequence[tuple[str, str]] | None = None,
+        decision_base: str = "",
     ) -> str:
         """Esegue una fase esponendo al thread nome e numero del ciclo."""
         annullo.controlla()  # fermo morbido: ogni fase, D compresa, parte solo se il turno non e' fermato
@@ -4237,18 +4519,40 @@ def esegui_turno(
                 esegui_fase, system, order, nome, ciclo_n, strumenti, testa_nuda,
                 max_tokens, temperatura,
             )
+
+        def take_handoff(reply: Any) -> str:
+            """The handoff left by the call just made, taken once; empty when it left none."""
+            if bridge is None or not bridge.pending_handoff:
+                return ""
+            # Agno keeps StopAgentRun's payload in the tool result only.
+            # The engine owns this handoff; no further inference is needed.
+            handoff, bridge.pending_handoff = bridge.pending_handoff, ""
+            # The prose written with the denied call is the planner's reading: it travels
+            # with the handoff instead of being replaced by it.
+            reading = reply.strip() if isinstance(reply, str) else ""
+            if reading and handoff not in reading:
+                return f"{handoff}\nThe planner's reading before this call: {reading}"
+            return handoff
+
         def finish_decision(reply: str, task: str, previous: tuple[tuple[str, str], ...] = ()) -> str:
             """Repair the decision contract once, with only the format instruction last."""
             from kairos.extensions.daimones.core.demiurgo.demiurgo_giudice import RESPONSE
 
+            if decision_base and not _leggi_verdetto_dedalo(reply).esito:
+                reply = _merge_citation_recall(decision_base, reply)
+            # An unreadable first answer may be a refusal: a later citation-only answer cannot inherit DONE.
+            inherit = decision_base if _leggi_verdetto_dedalo(reply).esito else ''
             short_decision = RESPONSE.get() is not None
             def valid(text: str) -> bool:
                 if short_decision and _leggi_verdetto_dedalo(text or '').esito:
                     return True
                 if not short_decision and _PRIMA_RIGA_ESITO.search(text or ''):
                     return True
-                return bool('HANDOFF' in decision_format and any(
-                    _CONSEGNA.fullmatch(line.strip()) for line in (text or '').splitlines()))
+                # A plan with readable steps is a planner decision too: the cycle runs its steps, and
+                # an unknown executor has its own correction. A verdict never accepts one.
+                return 'HANDOFF' in decision_format and bool(
+                    any(_CONSEGNA.fullmatch(line.strip()) for line in (text or '').splitlines())
+                    or ciclo.passi(ciclo.leggi_piano(text or '')))
 
             if not decision_format:
                 return reply
@@ -4268,8 +4572,12 @@ def esegui_turno(
                 # The bare text judge does not consume RISPOSTA_PRECEDENTE.
                 retry_task = with_system_tail(task, decision_format) if short_decision else decision_format
                 raw_repeated = esecutore(system, retry_task, nome)
+                if handoff := take_handoff(raw_repeated):
+                    return handoff
                 repeated = (raw_repeated if short_decision and valid(raw_repeated)
                             else _etichetta_esito(raw_repeated))
+                if inherit and not _leggi_verdetto_dedalo(repeated).esito:
+                    repeated = _merge_citation_recall(inherit, repeated)
             finally:
                 gusci.RISPOSTA_PRECEDENTE.reset(token)
             if valid(repeated):
@@ -4298,16 +4606,7 @@ def esegui_turno(
                     istruzione = ridotta
                     nota_pensiero.clear()
                     risposta = esecutore(system, istruzione, nome)
-                bridge = client_tools.active()
-                if bridge is not None and bridge.pending_handoff:
-                    # Agno keeps StopAgentRun's payload in the tool result only.
-                    # The engine owns this handoff; no further inference is needed.
-                    handoff, bridge.pending_handoff = bridge.pending_handoff, ""
-                    # The prose written with the denied call is the planner's reading: it travels
-                    # with the handoff instead of being replaced by it.
-                    reading = risposta.strip() if isinstance(risposta, str) else ""
-                    if reading and handoff not in reading:
-                        return f"{handoff}\nThe planner's reading before this call: {reading}"
+                if handoff := take_handoff(risposta):
                     return handoff
                 from kairos.core import llm
                 risposta = llm.riprova_pensiero_troncato(
@@ -4315,6 +4614,8 @@ def esegui_turno(
                     lambda _tetto: esecutore(system, istruzione, nome), nome,
                     forza_tetto_fase=True,
                 )
+                if handoff := take_handoff(risposta):
+                    return handoff
                 if not nome.startswith("C:"):
                     return risposta
                 from kairos.core import registries
@@ -4363,6 +4664,9 @@ def esegui_turno(
                         risposta = esecutore(system, compito_taglia, nome)
                     finally:
                         gusci.RISPOSTA_PRECEDENTE.reset(segno_risposta)
+                    if handoff := take_handoff(risposta):
+                        # The step glued to the marker line is not in the handoff: it follows it.
+                        return with_system_tail(handoff, passo_incollato)
                     if passo_incollato:
                         risposta = with_system_tail(risposta, passo_incollato)
                     compito = compito_taglia
@@ -4395,7 +4699,7 @@ def esegui_turno(
         from kairos.extensions.daimones.core.demiurgo import biblioteca
 
         # 11/10 sera, l'admin: spente mentre si tolgono le regole nate per vincere i test
-        # (progetto client: «Always verify fixes with a dedicated test file»).
+        # («Always verify fixes with a dedicated test file»).
         if not getattr(config, "DEMIURGO_IMPARA", False):
             return
 
@@ -4428,7 +4732,7 @@ def esegui_turno(
         nonlocal prompt_c, prompt_dedalo_corrente, strumenti_dedalo_correnti
         nonlocal codice_non_verificato, analisi_demiurgo, correzione_in_prova
         nonlocal domanda_demiurgo, chiarimento_utente_dedalo, risposta_ripresa
-        nonlocal risposta_demiurgo_prompt_fallback
+        nonlocal risposta_demiurgo_prompt_fallback, judge_calls
         risposta_demiurgo_prompt_fallback = ""
 
         def demiurgo(materiale: str, max_tokens: int, format_line: str = "") -> str:
@@ -4443,6 +4747,8 @@ def esegui_turno(
         letto = _PromptDedalo(esito="", prompt="", strumenti=())
         try:
             if risultato_dedalo:
+                # This check is a judgment too: without it DEDALO_RESTART_CAP never fires here.
+                judge_calls += 1
                 # La verifica giudica con la richiesta intera e i segnali veri; il prompt
                 # nuovo, se serve, lo scrive il passo 2 come la prima volta.
                 materiale_v = _materiale_demiurgo_verifica(richiesta, prompt_precedente, risultato_dedalo)
@@ -4501,7 +4807,7 @@ def esegui_turno(
                     domanda_demiurgo = chiede.group(1).strip()
                     return None
                 analisi_demiurgo = re.sub(r"(?im)^(?-i:ASK):.*$", "", analisi or "").strip()
-        except BaseException:
+        except Exception:
             logger.debug("preparazione prompt Dedalo non disponibile: fallback R13", exc_info=True)
             return None
         fatto_invalidita = ""
@@ -4529,7 +4835,7 @@ def esegui_turno(
                     materiale_t = materiale
                 try:
                     risposta = demiurgo(materiale_t, _MAX_TOKENS_DEMIURGO_PREPARA)
-                except BaseException:
+                except Exception:
                     logger.debug("preparazione prompt Dedalo non disponibile: fallback R13", exc_info=True)
                     return None
                 guardia_uscita.registra_daimon("demiurgo", risposta)
@@ -4638,7 +4944,7 @@ def esegui_turno(
                 return None
             prompt_c = _unisci(
                 prompt_c or _REGOLE_FASE_C,
-                f"[demiurgo] {risposta.strip()}",
+                f"[demiurgo] {_verdict_for_material(risposta, letto.esito)}",
                 separatore,
             )
             turno.pota("C", prompt_c)
@@ -5132,7 +5438,7 @@ def esegui_turno(
                 risposta_orientamento.strip()
                 or _estrai_riassunto(risposta_grezza)
                 or CHIEDI_DI_COSA
-            ), lang)
+            ))
         else:
             destinatario_grezzo, istruzione = consegna
             destinatario = _risolvi_daimon(destinatario_grezzo, indice)
@@ -5159,6 +5465,7 @@ def esegui_turno(
         """Esegue D con le sue guardie, anche nel tentativo prima di C."""
         from kairos.extensions.observability import dedalo_esecuzioni
 
+        dedalo_esecuzioni.salva_ripresa_router(prompt_c)
         run_hooks("before_delivery", None, gusci.CTX_TURNO.get())
 
         reason = dedalo_esecuzioni.verdetto_non_fatto()
@@ -5211,7 +5518,7 @@ def esegui_turno(
             if prima_di_c and gusci.RIMANDI.get():
                 guardia_uscita.scatto("router.d_rimanda_a_daimon")
                 return _assicura_identita_ricordata(
-                    richiesta, contesto, risposta_finale, lang
+                    richiesta, contesto, risposta_finale
                 )
             if not _testo_utente_d(risposta_finale):
                 guardia_uscita.scatto("router.d_senza_testo_rifa")
@@ -5275,7 +5582,7 @@ def esegui_turno(
                 lingua="it" if lingua_d == "Italian" else "en",
             )
             return _assicura_identita_ricordata(
-                richiesta, contesto, risposta_finale, lang
+                richiesta, contesto, risposta_finale
             )
         except BaseException as causa:
             raise TurnoInterrotto(
@@ -5390,6 +5697,11 @@ def esegui_turno(
         bridge = client_tools.active()
         client_steps = (bridge.completed_calls - bridge.completion_state.get('completion_probe_calls', 0)
                         if bridge is not None else None)
+        if bridge is not None:
+            from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice
+
+            # One client command measures what every check below reads.
+            demiurgo_giudice.measure_locations(guardia_uscita.stato_estensioni().get('completion_history', []))
         reproduction_gap = reproduction_fact = ''
         if ((client_tools.active() is not None or not client_tools.protected())
                 and review_reason not in _JUDGE_DECIDES):
@@ -5397,8 +5709,8 @@ def esegui_turno(
 
             # Missing evidence goes to the judge too; it can still invalidate a proposed DONE.
             reproduction_gap = richiamo_riproduzione(stato_riproduzione())
-            # Only the overturn is once: the judge reads the gap while it holds, so unchanged evidence
-            # makes an identical request and reuses the verdict.
+            # Once a red check ran again the overturn is given once: the judge still reads the gap while
+            # it holds, so unchanged evidence makes an identical request and reuses the verdict.
             reproduction_fact = reproduction_gap or richiamo_riproduzione(stato_riproduzione(), once=False)
         short_judge = client_tools.active() is not None
         if short_judge:
@@ -5409,15 +5721,23 @@ def esegui_turno(
             turn_facts = guardia_uscita.stato_estensioni()
             diff, no_repository = delivery_diff()
             turn_facts['delivery_diff'] = diff
+            # The first review after the order closes its single round even without new evidence.
+            input_review = bridge.completion_state.get('untested_input_status') == 'pending'
+            if input_review:
+                pending_input = _untested_input(worker_round_affordable())
             # Refusals and submit summaries change the prompt without changing the work.
             if (client_review_cache is not None and client_steps == client_review_cache[0]
-                    and diff == client_review_diff):
+                    and diff == client_review_diff and not input_review):
                 guardia_uscita.scatto('router.judge_reused_without_client_step')
                 return client_review_cache[1], client_review_cache[2]
             client_review_diff = diff
             history = turn_facts.get('completion_history', [])
             _completion_facts()  # Refresh the existing test-diff observations, without copying output.
             facts = judge.recorded_facts(history, diff, turn_facts.get('completion_test_diff', ''))
+            if turn_facts.get('engine_test_facts'):
+                facts += '\n' + turn_facts['engine_test_facts']
+            if status := bridge.completion_state.get('untested_input_status'):
+                facts += '\nAdditional input round: ' + status + '.'
             judge_diff, measured = judge.judge_evidence(richiesta, diff, no_repository, history,
                                                         bool(reproduction_fact))
             if measured:
@@ -5438,14 +5758,14 @@ def esegui_turno(
             client_review_request = (system, prompt)
             parti = ()
             response: dict = {}
-            def call_judge(task: str) -> str:
+            def call_judge(task: str, decision_base: str = '') -> str:
                 response.clear()
                 token = judge.RESPONSE.set(response)
                 previous = prosecuzioni.pop('C:demiurgo', None)
                 try:
                     return esegui_fase(system, task, 'C:demiurgo', sola_verifica=True,
                                        testa_nuda=True, max_tokens=judge.MAX_TOKENS, material_shells=shells,
-                                       decision_format=_RICHIAMO_FORMATO_VERDETTO)
+                                       decision_format=_RICHIAMO_FORMATO_VERDETTO, decision_base=decision_base)
                 finally:
                     prosecuzioni.pop('C:demiurgo', None)
                     if previous is not None:
@@ -5470,16 +5790,13 @@ def esegui_turno(
         if short_judge and p_done is not None:
             verdict = 'FATTO' if decision == 'DONE' else 'NON FATTO'
             verdetto = _VerdettoDedalo(verdict, verdetto.segnale, verdetto.ipotesi,
-                                      verdetto.compito if verdict == 'FATTO' else (
-                                          verdetto.compito if verdetto.compito not in ('', 'none') else
-                                          'Recheck the requested cases against the current diff; completion confidence is insufficient.'))
+                                      verdetto.compito or ('' if verdict == 'FATTO' else _COMPITO_ASSENTE))
         overturned = False
         if verdetto.esito not in _ESITI_VERDETTO and client_tools.active() is not None:
             gap = _MOTIVO_VERDETTO_MANCANTE
             if verdetto.compito:
                 guardia_uscita.scatto("router.verdetto_illeggibile_compito_tenuto")
-            verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, gap, verdetto.compito or (
-                gap + ' Continue the existing work and report concrete verification results.'))
+            verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, gap, verdetto.compito or _COMPITO_ASSENTE)
         elif verdetto.esito == 'FATTO' and (gap := reproduction_gap or _completion_gap(
                 richiesta, grezzo, judge_decides=review_reason in _JUDGE_DECIDES, room=worker_round_affordable())):
             if _solo_citazioni_mancanti(richiesta, grezzo, gap):
@@ -5490,17 +5807,20 @@ def esegui_turno(
                     # The short judge's evidence has no result or diff-line numbers: the recall
                     # shows the numbered items it must cite, after its unchanged request.
                     ripetuto = call_judge(_compito(prompt, _requirement_review(richiesta),
-                                                   _RICHIAMO_CITAZIONI.format(gap=gap)))
+                                                   _RICHIAMO_CITAZIONI.format(gap=gap)), decision_base=grezzo)
                     p_done, decision = judge.decision(response, ripetuto)
                 else:
                     ripetuto = esegui_fase(
                         system, _compito(prompt, *parti, _RICHIAMO_CITAZIONI.format(gap=gap)),
                         "C:demiurgo", sola_verifica=completamento,
+                        decision_base=grezzo,
                     )
+                ripetuto = _merge_citation_recall(grezzo, ripetuto)
                 secondo = _leggi_verdetto_dedalo(ripetuto)
                 if short_judge and p_done is not None:
                     secondo = _VerdettoDedalo('FATTO' if decision == 'DONE' else 'NON FATTO',
-                                              secondo.segnale, secondo.ipotesi, secondo.compito)
+                                              secondo.segnale, secondo.ipotesi,
+                                              secondo.compito or ('' if decision == 'DONE' else _COMPITO_ASSENTE))
                 if secondo.esito in _ESITI_VERDETTO:
                     grezzo, verdetto = ripetuto, secondo
                     gap = _completion_gap(
@@ -5508,14 +5828,34 @@ def esegui_turno(
                         room=worker_round_affordable(),
                     ) if secondo.esito == 'FATTO' else ''
             if gap:
+                from kairos.core.verifica_completamento import worker_gap
+
                 # The overturned DONE is stated in the trace and in the record, never left standing.
                 guardia_uscita.scatto("router.fatto_del_giudice_rifiutato", gap[:300])
                 # The worker must receive the effective verdict and its executable correction,
                 # not a standing DONE with an appendix that contradicts it.
+                gap = worker_gap(gap)
                 grezzo = ('OUTCOME: NOT DONE\nSIGNAL: The proposed completion was refused.\n'
                           f'HYPOTHESIS: {gap}\nDEDALO_TASK: {gap}')
                 verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, gap, gap)
                 overturned = True
+        input_deferred = False
+        if verdetto.esito == 'FATTO' and short_judge:
+            kind, order = pending_input if input_review else _untested_input(worker_round_affordable())
+            if kind == 'new':
+                # The judge names the input; the code later checks that a command ran after the order.
+                order = _order_untested_input(order, _leggi_verdetto_dedalo(
+                    call_judge(_compito(prompt, _UNTESTED_INPUT_RECALL.format(rows=order)))))
+            if kind:
+                input_deferred = True
+                guardia_uscita.scatto("router.untested_input_" + kind, order[:300])
+                grezzo = ('OUTCOME: NOT DONE\nSIGNAL: The proposed completion was refused.\n'
+                          f'HYPOTHESIS: {order}\nDEDALO_TASK: {order}')
+                verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, order, order)
+                overturned = True
+        if short_judge and not input_deferred:
+            # A judge correction uses the ordinary budget even while a rerun was pending.
+            bridge.completion_state.pop('untested_input_budget', None)
         if verdetto.esito == 'NON FATTO' and not overturned and (order := _request_command_gap(
                 richiesta, guardia_uscita.stato_estensioni().get('completion_history', []),
                 worker_round_affordable(), not_done=True)):
@@ -5542,8 +5882,11 @@ def esegui_turno(
     cicli_dedalo = 0
     idle_client_rounds = 0
     previous_client_calls: int | None = None
-    dedalo_restarts = 0
-    judge_calls_at_last_round = 0
+    # The OpenAI channel reopens the router on a held delivery: the restart cap counts the whole client turn.
+    turn_bridge = client_tools.active()
+    turn_restarts = turn_bridge.completion_state if turn_bridge is not None else {}
+    # A reopened router starts after the delivery was judged, so its first worker round is a restart too.
+    judge_calls_at_last_round = -1 if 'dedalo_restarts' in turn_restarts else 0
     new_approach = NewApproach()
     segnali_dedalo_visti: set[str] = set()
     segnale_fine_ciclo_dedalo = ""
@@ -5608,18 +5951,27 @@ def esegui_turno(
                 break
         if nome.casefold() == "dedalo" and not client_tools.protected():
             # A restart is a new round after a judgment; redoes inside one round do not count.
+            dedalo_restarts = turn_restarts.setdefault('dedalo_restarts', 0)
             if judge_calls != judge_calls_at_last_round:
-                dedalo_restarts += 1
+                dedalo_restarts = turn_restarts['dedalo_restarts'] = dedalo_restarts + 1
                 judge_calls_at_last_round = judge_calls
             # Only with neither a client step budget nor a deadline: both already end the loop.
             if (dedalo_restarts > config.DEDALO_RESTART_CAP and not tempo_dedalo.secondi
                     and (bridge is None or bridge.remaining_steps is None)):
                 guardia_uscita.scatto("router.dedalo_restart_cap")
+                if bridge is not None:
+                    bridge.completion_state['restart_cap_spent'] = True
                 # The delivery adds "could not be confirmed complete" itself: the reason only names the cap.
                 reason = f"{config.DEDALO_RESTART_CAP} corrective restarts without an accepted check."
                 _ricorda_verdetto("NON FATTO", reason)
-                prompt_c = _unisci(prompt_c, f"[engine] {reason} Work incomplete/unverified.", separatore)
-                turno.pota("C", prompt_c)
+                note = f"[engine] {reason} Work incomplete/unverified."
+                # A router reopened on a held delivery can reach the cap before its first result in C.
+                if prompt_c is None:
+                    prompt_c = note
+                    turno.accoda("C", prompt_c, potabile=True)
+                else:
+                    prompt_c = _unisci(prompt_c, note, separatore)
+                    turno.pota("C", prompt_c)
                 coda.clear()
                 break
         inizio_ciclo_dedalo = time.monotonic()
@@ -5639,11 +5991,11 @@ def esegui_turno(
                 )
                 if spec is not None else (nome, istruzione)
             )
-            # Scatola nera 02/10, external-task meetup e killer-sudoku: la parafrasi
-            # dell'orientamento inventava firma e tipo di ritorno («stringa
-            # YYYY-MM-DD», campi `target`), il tramite la ricopiava e Dedalo
-            # la eseguiva. Il tramite ha gia' la richiesta alla lettera (R8):
-            # senza parafrasi la passa intera, 6 riprove su 6.
+            # Black box 02/10, two external tasks: the orientation's paraphrase
+            # invented signature and return type («YYYY-MM-DD string», `target`
+            # fields), the relay copied it and Dedalo carried it out. The relay
+            # already has the literal request (R8): without paraphrase it passes
+            # it whole, 6 replays out of 6.
             if mittente == "Kairos" and nome_instradato != nome:
                 guardia_uscita.scatto("router.tramite_instrada_richiesta", nome_instradato)
                 istruzione = f"{daimon.RICHIESTA_ARRIVATA_PER}{nome}"
@@ -5849,9 +6201,11 @@ def esegui_turno(
                 cambi_strada += 1
                 logger.warning("ciclope: strada scartata (%d) — %s",
                                cambi_strada, verdetto.motivo)
-                if dopo_demiurgo is None:
+                potata = dopo_demiurgo is not None
+                if not potata:
                     # Senza il confine richiesto non si puo' potare in modo
                     # sicuro: equivale a un giro a vuoto, senza inventarlo.
+                    # Nothing was pruned, so the current daimon still runs (no silent drop).
                     giri_a_vuoto += 1
                 else:
                     guardia_uscita.scatto("router.ciclope_strada_potata")
@@ -5881,8 +6235,10 @@ def esegui_turno(
                 if cambi_strada >= 2:
                     guardia_uscita.scatto("router.ciclope_cambi_strada_tetto")
                     giri_a_vuoto = 2
+                    if not potata:
+                        coda.appendleft((nome, provenienza))
                     break
-                if coda:
+                if potata and coda:
                     continue
             elif verdetto is not None and verdetto.uscita == ciclo.GIRA_A_VUOTO:
                 guardia_uscita.scatto("router.ciclope_gira_a_vuoto")
@@ -6273,7 +6629,7 @@ def esegui_turno(
                     getattr(config, "DEDALO_RIPRODUCI", False)
                     and nome.casefold() == "dedalo"
                     # Solo gli errori VERI nella richiesta: l'uscita di una prova di Dedalo non ha
-                    # niente da riprodurre (progetto client, primo tentativo: tre strade scartate a vuoto).
+                    # niente da riprodurre (primo tentativo: tre strade scartate a vuoto).
                     and _uscita_di_errori(richiesta_per_dedalo())
                     # Errore di build/import: la riproduzione e' la build stessa (17/11), salvo che
                     # l'errore stia alle righe del test (18/11): li' la build della soluzione e' verde.
@@ -6326,7 +6682,7 @@ def esegui_turno(
                 risposta = fase_dedalo(
                     prompt_daimon,
                     _con_verdetto_aperto(nome, motivo_riavvio_dedalo,
-                    # Scatola nera 31/10, progetto client: l'ordine del Demiurgo parafrasava i
+                    # Scatola nera 31/10: l'ordine del Demiurgo parafrasava i
                     # messaggi dei test e Dedalo vede solo testa e coda del log. Le righe vere
                     # (attesi/ricevuti, test che passavano) le estrae il codice, in fondo al compito.
                     _unisci((
@@ -6359,6 +6715,11 @@ def esegui_turno(
                         )
                         if dedalo_prompt_fresco else
                         _compito(
+                            # A channel verdict resumes the ordinary task path, not
+                            # the fresh-worker path that already attaches valid reads.
+                            _con_letture_precedenti("")
+                            if nome.casefold() == "dedalo" and stato is not None
+                            and motivo_riavvio_dedalo is not None else "",
                             ruolo_daimon,
                             # R11: la richiesta sta gia' nel suo guscio. Dedalo e' la sola
                             # eccezione, e solo nel suo primo compito del turno: la copia
@@ -6397,7 +6758,8 @@ def esegui_turno(
                             ),
                         )
                     ), _unisci(
-                        fatti_dai_test(richiesta) if nome.casefold() == "dedalo" else "",
+                        _unisci(fatti_dai_test(richiesta), _test_del_repo_misurati(), "\n\n")
+                        if nome.casefold() == "dedalo" else "",
                         (_RIPRODUCI_LA_BUILD if guardia_uscita.stato_estensioni().get("dedalo_framework")
                          == dedalo_esecuzioni.BUILD_NEL_TEST else _RIPRODUCI_IL_GUASTO) if riproduci_ora
                         else _PARTI_DAL_CODICE_ORIGINALE if riferimento_ora
@@ -6407,7 +6769,7 @@ def esegui_turno(
                     ciclo_n=ciclo_n_fase,
                     strumenti=strumenti_fresco if dedalo_prompt_fresco else (),
                     testa_nuda=dedalo_prompt_fresco,
-                    # 17/11, progetto client: senza il prompt del Demiurgo Dedalo non aveva tetto e la prosa
+                    # 17/11: senza il prompt del Demiurgo Dedalo non aveva tetto e la prosa
                     # arrivava agli 8.000 (length, 4 volte su 38 chiamate a prosa nel pod). La scrittura piu'
                     # lunga vista nelle corse 16-17/11 e' 5.521 token: 6.000 non la taglia.
                     max_tokens=_MAX_TOKENS_DEDALO_FRESCO if nome.casefold() == "dedalo" else None,
@@ -6496,7 +6858,7 @@ def esegui_turno(
             grezzo, verdetto = verifica_con_demiurgo(
                 system_verifica, segnale, completamento=True, review_reason=proposta.get("reason", ""))
             guardia_uscita.registra_daimon("demiurgo", grezzo)
-            prompt_c = _unisci(prompt_c, f"[demiurgo] {grezzo.strip()}", separatore)
+            prompt_c = _unisci(prompt_c, f"[demiurgo] {_verdict_for_material(grezzo, verdetto.esito)}", separatore)
             turno.pota("C", prompt_c)
             _ricorda_verdetto(verdetto.esito or "NON FATTO", verdetto.ipotesi)
             if verdetto.esito == "FATTO":
@@ -6509,14 +6871,17 @@ def esegui_turno(
                 break
             if ((client_task or not ripetuta) and revisioni_completamento < _tetto_cicli_dedalo(
                     richiesta, correzione_libera=True)):
-                lacuna = verdetto.compito or verdetto.ipotesi or _MOTIVO_VERDETTO_MANCANTE
+                # The reason, when there is one, is already in the instruction as the open verdict.
+                lacuna = verdetto.compito or (_COMPITO_ASSENTE if verdetto.esito == "NON FATTO"
+                                              else verdetto.ipotesi or _MOTIVO_VERDETTO_MANCANTE)
                 guardia_uscita.stato_estensioni()["completion_gap"] = lacuna
                 da_rifare.add(nome)
                 coda.appendleft((nome, ("demiurgo", "")))
                 continue
             # Past the cap the next worker round reads only the stored verdict: keep the judge's task in it.
-            _ricorda_verdetto("NON FATTO", "\n".join(
-                p for p in (verdetto.ipotesi, verdetto.compito and _COMPITO_NEL_VERDETTO + verdetto.compito) if p))
+            _ricorda_verdetto("NON FATTO", "\n".join(p for p in (
+                verdetto.ipotesi, verdetto.compito and verdetto.compito != verdetto.ipotesi
+                and _COMPITO_NEL_VERDETTO + verdetto.compito) if p))
             prompt_c = _unisci(prompt_c,
                 "[engine] Corrective-cycle budget exhausted or no new evidence: work incomplete/unverified.",
                 separatore)
@@ -7140,12 +7505,6 @@ def esegui_turno(
                 if verdetto.esito not in _ESITI_VERDETTO:
                     verdetto = _VerdettoDedalo("", segnale, "", "")
                 guardia_uscita.registra_daimon("demiurgo", verdetto_grezzo)
-                prompt_c = _unisci(
-                    prompt_c,
-                    f"[demiurgo] {verdetto_grezzo.strip()}",
-                    separatore,
-                )
-                turno.pota("C", prompt_c)
                 if verdetto.esito == "FATTO" and "execution verification: UNVERIFIED" in segnale:
                     guardia_uscita.scatto("router.verdetto_fatto_respinto_non_verificato")
                     verdetto = _VerdettoDedalo(
@@ -7237,6 +7596,13 @@ def esegui_turno(
                                 + segnale
                             ),
                         )
+                # Publish only after every engine gate has settled the verdict.
+                prompt_c = _unisci(
+                    prompt_c,
+                    f"[demiurgo] {_verdict_for_material(verdetto_grezzo, verdetto.esito)}",
+                    separatore,
+                )
+                turno.pota("C", prompt_c)
                 _ricorda_verdetto(verdetto.esito, verdetto.ipotesi)
                 if (
                     verdetto.esito != "FATTO"
@@ -7282,7 +7648,7 @@ def esegui_turno(
         # riga «NON e' stato fatto» davanti nel registro. Non conta come passo
         # eseguito, o il piano salterebbe il passo dopo. Due rifacimenti: a
         # temperatura 0.7 la risposta a parole torna in circa 1 caso su 4, quindi
-        # due di fila (progetto client 19/10: Dedalo a parole due volte, il file
+        # due di fila (19/10: Dedalo a parole due volte, il file
         # restava lo stub) sono rari ma non un limite del modello.
         if fatto_a_parole and rifatti_a_parole.get(nome, 0) < RIFACIMENTI_A_PAROLE:
             guardia_uscita.scatto("router.fatto_a_parole_rifa", nome)
@@ -7425,6 +7791,18 @@ def esegui_turno(
                             _RITORNO_FINALE,
                             "Receive the complete result, check it and close the work.",
                         )))
+        elif not giudica_ciclo and not ritorno_finale:
+            # Without the Ciclope no plan is followed step by step: a plan with no HANDOFF would end
+            # the turn with nobody at work. It is a handoff to its executors, one for each run of
+            # steps of the same executor; the checks after the work stay those of any handoff.
+            steps = [(_risolvi_daimon(who, indice), f"{step} (done when: {criterion})")
+                     for step, who, criterion in ciclo.passi(
+                         ciclo.leggi_piano(risposta), (*daimon_disponibili, "me"))
+                     if not ciclo.e_autore_piano(who)]
+            for executor, group in itertools.groupby(steps, key=lambda step: step[0]):
+                if executor not in (None, nome):
+                    guardia_uscita.scatto("router.piano_senza_ciclope_consegna", executor)
+                    coda.append((executor, (nome, "\n".join(text for _, text in group))))
 
     # ⭐ La coda puo' finire senza un altro passaggio: il `while` esce e il
     # controllo prima del PROSSIMO daimon non scatta per l'ultimo risultato.

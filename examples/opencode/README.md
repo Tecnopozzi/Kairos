@@ -5,7 +5,7 @@ Put it in your project root (or merge it into
 `~/.config/opencode/opencode.json`), replace `my-model` in both places, then:
 
 ```sh
-export KAIROS_OPENAI_API_KEY=choose-a-secret
+export KAIROS_OPENAI_API_KEY=choose-a-long-secret
 opencode
 ```
 

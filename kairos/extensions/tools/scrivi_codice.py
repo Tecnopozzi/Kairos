@@ -91,7 +91,7 @@ _SOLO_FILE = (
 def _senza_recinto(corpo: str) -> str:
     """Toglie il recinto ```lingua … ``` che il modello mette dentro il file.
 
-    external-task del 30/09: «alphametics.go:1:1: expected 'package', found ``».
+    External task, 30/09: «<file>.go:1:1: expected 'package', found ``».
     Solo se il recinto avvolge TUTTO: un markdown che apre e chiude con due
     blocchi diversi ha altri recinti dentro, e va lasciato com'e'.
     """
@@ -306,9 +306,9 @@ def risolvi_percorso_file(
     # e quello vero restava lo stub (scatola nera, external-task 01/10).
     if rel.startswith(f"{p.name}/") and not (p / p.name).is_dir():
         rel = rel[len(p.name) + 1:]
-    # 08/10, giro dei 225 (progetto client): «perfect-numbers/check.cpp», col nome
-    # dell'ESERCIZIO davanti (solo una parte del nome del progetto): il file finiva in
-    # una sottocartella nuova e Dedalo ricompilava 5 volte quello vecchio nella radice.
+    # 08/10, run of 225: «<exercise>/check.cpp», with the EXERCISE name in front
+    # (only part of the project name): the file landed in a new subfolder and
+    # Dedalo recompiled the old one in the root 5 times.
     primo, _, resto = rel.partition("/")
     parole_progetto = "-" + "-".join(re.split(r"[-_]", p.name.casefold())) + "-"
     parole_primo = "-" + "-".join(re.split(r"[-_]", primo.casefold())) + "-"
@@ -332,7 +332,7 @@ def risolvi_percorso_file(
         logger.warning("dedalo: path refused from the model: %r", rel)
         return None
     # Solo il nome, e nel progetto c'e' UN file con quel nome altrove: e' quello
-    # (scatola nera 02/10, progetto client: «Transpose.java» nella radice, lo stub
+    # (scatola nera 02/10: «Transpose.java» nella radice, lo stub
     # in src/main/java restava intatto). Un fatto che il codice sa (R8).
     if "/" not in rel and not (p / rel).exists():
         # ponytail: rglob su tutto il progetto, lento con node_modules enormi; potare le cartelle se pesa.

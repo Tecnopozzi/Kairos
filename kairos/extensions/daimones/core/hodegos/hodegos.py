@@ -80,6 +80,9 @@ _GOOGLE_NOTI = (
 
 # TTL piu' corto fra quelli di oggi (model_catalog e llm._lr_models = 300 s).
 CATALOGO_TTL = 300.0
+# A failed read is not a catalog: remembered only long enough that one turn asking about many
+# models does not wait for the same dead server at each of them.
+CATALOG_FAILURE_TTL = 10.0
 
 
 @dataclass(frozen=True)
@@ -93,7 +96,8 @@ class ModelloCatalogo:
     raw: dict[str, Any] = field(default_factory=dict)
 
 
-_catalogo_cache: dict[tuple[str, str | None], tuple[float, list[ModelloCatalogo]]] = {}
+# (expiry, models, whether the service answered)
+_catalogo_cache: dict[tuple[str, str | None], tuple[float, list[ModelloCatalogo], bool]] = {}
 _catalogo_lock = threading.Lock()
 
 
@@ -503,7 +507,7 @@ def _valori_locale() -> dict[str, Any]:
     corpo = {k: campionamento[k] for k in ("top_k", "min_p", "cache_prompt") if k in campionamento}
     # O3 16/11: senza, il template di qwen3.6 toglie <think></think> agli assistant
     # prima dell'ultimo user; i token cambiano e il server ibrido torna al checkpoint
-    # di A o del COMPITO (progetto client: cache da 25k a 10k). Gli altri template lo ignorano.
+    # di A o del COMPITO (cache da 25k a 10k). Gli altri template lo ignorano.
     corpo["chat_template_kwargs"] = {"preserve_thinking": True}
     return {
         "max_tokens": _LOCALE_MAX_TOKENS,
@@ -719,6 +723,22 @@ def invalida_catalogo() -> None:
         _catalogo_cache.clear()
 
 
+def _cached_catalog(key: tuple[str, str | None]) -> tuple[list[ModelloCatalogo], bool] | None:
+    with _catalogo_lock:
+        hit = _catalogo_cache.get(key)
+        return (list(hit[1]), hit[2]) if hit and time.monotonic() < hit[0] else None
+
+
+def _store_catalog(key: tuple[str, str | None], models: list[ModelloCatalogo], answered: bool) -> None:
+    """Keep a read; a failed one lasts briefly and never replaces a catalog that is still valid."""
+    now = time.monotonic()
+    with _catalogo_lock:
+        hit = _catalogo_cache.get(key)
+        if not answered and hit and hit[2] and now < hit[0]:
+            return
+        _catalogo_cache[key] = (now + (CATALOGO_TTL if answered else CATALOG_FAILURE_TTL), list(models), answered)
+
+
 def _modelli_noti(servizio: str, prefissi: tuple[str, ...]) -> list[ModelloCatalogo]:
     out: list[ModelloCatalogo] = []
     for model_id in prefissi:
@@ -728,7 +748,8 @@ def _modelli_noti(servizio: str, prefissi: tuple[str, ...]) -> list[ModelloCatal
     return out
 
 
-def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo]:
+def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo] | None:
+    """Models served by one server; None when it gave no readable catalog."""
     headers = dict(config.client_headers_locale())
     key = (key or "").strip()
     if key:
@@ -743,10 +764,10 @@ def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo
         righe = r.json().get("data", [])
     except Exception:
         logger.warning("localrouter catalog '%s' unavailable", server)
-        return []
+        return None
     out: list[ModelloCatalogo] = []
     if not isinstance(righe, list):
-        return out
+        return None
     for riga in righe:
         if not isinstance(riga, dict):
             continue
@@ -762,8 +783,8 @@ def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo
     return out
 
 
-def _fetch_groq() -> list[ModelloCatalogo]:
-    """Catalogo vivo della stessa chiave usata per l'inferenza."""
+def _fetch_groq() -> list[ModelloCatalogo] | None:
+    """Live catalog of the key used for inference; None when it could not be read."""
     try:
         r = httpx.get(
             config.GROQ_API_BASE + "/models",
@@ -777,7 +798,7 @@ def _fetch_groq() -> list[ModelloCatalogo]:
                 for riga in righe if isinstance(riga, dict) and riga.get("id")]
     except Exception:
         logger.warning("groq catalog unavailable")
-        return []
+        return None
 
 
 def modello_capace(model_id: str, capacita: str = "vision") -> bool:
@@ -847,7 +868,8 @@ def risposta_capacita_assente(ruolo: str, lingua: str = "it") -> str:
     return t("motore.generazione_assente" if ruolo == "image" else "motore.vista_assente", lingua)
 
 
-def _fetch_openrouter() -> list[ModelloCatalogo]:
+def _fetch_openrouter() -> list[ModelloCatalogo] | None:
+    """Live OpenRouter catalog; None when it could not be read."""
     headers: dict[str, str] = {}
     # Stessa porta dei consumatori (tappa 2): Cliduco via accesso(), non solo env.
     key = (accesso("openrouter").chiave() or "").strip()
@@ -863,10 +885,10 @@ def _fetch_openrouter() -> list[ModelloCatalogo]:
         righe = r.json().get("data", [])
     except Exception as exc:
         logger.warning("openrouter catalog unavailable: %s", exc)
-        return []
+        return None
     out: list[ModelloCatalogo] = []
     if not isinstance(righe, list):
-        return out
+        return None
     for riga in righe:
         if not isinstance(riga, dict):
             continue
@@ -882,47 +904,45 @@ def _fetch_openrouter() -> list[ModelloCatalogo]:
 
 
 def _pezzo_localrouter(
-    nome: str, base: str, key: str, *, now: float, force: bool,
-) -> list[ModelloCatalogo]:
-    """Un server del pool: riusa la cache per-server se ancora valida."""
+    nome: str, base: str, key: str, *, force: bool,
+) -> tuple[list[ModelloCatalogo], bool]:
+    """One server of the pool and whether it answered; reuses its own cache while valid."""
     chiave = ("localrouter", nome)
-    if not force:
-        with _catalogo_lock:
-            hit = _catalogo_cache.get(chiave)
-            if hit and now - hit[0] < CATALOGO_TTL:
-                return list(hit[1])
+    if not force and (hit := _cached_catalog(chiave)) is not None:
+        return hit
     pezzo = _fetch_localrouter(nome, base, key)
-    with _catalogo_lock:
-        _catalogo_cache[chiave] = (now, pezzo)
-    return list(pezzo)
+    _store_catalog(chiave, pezzo or [], pezzo is not None)
+    return pezzo or [], pezzo is not None
 
 
 def _leggi_catalogo(
     servizio: str, server: str | None, *, force: bool = False,
-) -> list[ModelloCatalogo]:
+) -> tuple[list[ModelloCatalogo], bool]:
+    """The models read and whether every source answered."""
     catalog = _components.component("provider_catalogs", {}).get(servizio)
     if catalog is not None:
-        return _modelli_noti(servizio, catalog())
+        return _modelli_noti(servizio, catalog()), True
     if servizio == "google":
-        return _modelli_noti("google", _GOOGLE_NOTI)
-    if servizio == "openrouter":
-        return _fetch_openrouter()
-    if servizio == "groq":
-        return _fetch_groq()
+        return _modelli_noti("google", _GOOGLE_NOTI), True
+    if servizio in ("openrouter", "groq"):
+        letto = _fetch_openrouter() if servizio == "openrouter" else _fetch_groq()
+        return letto or [], letto is not None
     if servizio != "localrouter":
         raise KeyError(servizio)
     pool = config.localrouter_servers()
-    now = time.monotonic()
     if server is not None:
         if server not in pool:
             logger.warning("localrouter catalog: server '%s' not in the pool", server)
-            return []
+            return [], True
         cfg = pool[server]
-        return _pezzo_localrouter(server, cfg["base"], cfg["key"], now=now, force=force)
+        return _pezzo_localrouter(server, cfg["base"], cfg["key"], force=force)
     out: list[ModelloCatalogo] = []
+    answered = True
     for nome, cfg in pool.items():
-        out.extend(_pezzo_localrouter(nome, cfg["base"], cfg["key"], now=now, force=force))
-    return out
+        pezzo, ok = _pezzo_localrouter(nome, cfg["base"], cfg["key"], force=force)
+        out.extend(pezzo)
+        answered = answered and ok
+    return out, answered
 
 
 def catalogo(
@@ -935,18 +955,16 @@ def catalogo(
 
     ``localrouter``: ``GET {base}/v1/models`` (un server, o tutti se ``server``
     e' None). ``openrouter``/``groq``: ``GET {base}/models``. ``codex``/``google``: liste
-    note unificate. Cache per ``(servizio, server)`` con ``CATALOGO_TTL``.
+    note unificate. Cache per ``(servizio, server)`` con ``CATALOGO_TTL``;
+    a failed read lasts only ``CATALOG_FAILURE_TTL``.
     Un giro su tutti i server riusa i pezzi gia' in cache per singolo server
     (e viceversa): stessa chiave di servizio/server, stessa richiesta HTTP.
     """
     chiave = (servizio, server)
-    now = time.monotonic()
-    if not force:
-        with _catalogo_lock:
-            hit = _catalogo_cache.get(chiave)
-            if hit and now - hit[0] < CATALOGO_TTL:
-                return list(hit[1])
-    letto = _leggi_catalogo(servizio, server, force=force)
-    with _catalogo_lock:
-        _catalogo_cache[chiave] = (now, letto)
+    if not force and (hit := _cached_catalog(chiave)) is not None:
+        return hit[0]
+    letto, answered = _leggi_catalogo(servizio, server, force=force)
+    # A failed server of the pool already has its own brief entry: a second one would add to its wait.
+    if answered or servizio != "localrouter":
+        _store_catalog(chiave, letto, answered)
     return list(letto)

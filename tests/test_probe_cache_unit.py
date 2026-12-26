@@ -127,11 +127,11 @@ def test_location_scan_is_reused_while_the_tree_is_unchanged(client):
         state['storia_chiamate'].append({'strumento': 'bash_terminal',
                                          'argomenti': repr({'command': 'python3 helper.py'})})
         assert review_locations(state)['location_facts'] == []
-        assert len(client.calls) == scanned + 2  # the worker step and the new diff measurement
+        assert len(client.calls) == scanned + 2  # the worker step and the new measurement
         (client.repo / 'mod.py').write_text('value = 5\n')
         client.bridge.call('bash_terminal', {'command': 'python3 -c pass'})
         assert 'reused' not in review_locations(state)['location_measurement']
-        assert len(client.calls) == scanned + 5
+        assert len(client.calls) == scanned + 4
     finally:
         guardia_uscita._correnti.reset(token)
 

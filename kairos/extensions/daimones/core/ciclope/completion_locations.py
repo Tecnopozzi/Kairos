@@ -25,17 +25,26 @@ REASONS_LIMIT = 3000
 # The interpreter word for client-side sh probes. On Windows (Git Bash) `python3` is often the
 # Microsoft Store alias, which exits 9009 without running anything, while `python` is the real
 # one: the probe runs whichever answers. Limit: a client with neither still gets no measurement.
-CLIENT_PYTHON = '"$(python3 -c pass >/dev/null 2>&1 && echo python3 || echo python)"'
+# PYTHONUTF8: on Windows a piped stdout is cp1252, and printing a file name outside it kills the probe.
+CLIENT_PYTHON = 'PYTHONUTF8=1 "$(python3 -c pass >/dev/null 2>&1 && echo python3 || echo python)"'
 # A native Windows program starting Git Bash (`sh.exe -c <command>`) cuts the command at 8191
 # characters (measured on the 5060, 22/12/2026): a longer probe reaches sh truncated and fails with
 # «unexpected EOF». Engine files reach the client compressed, in pieces below this ceiling.
 CLIENT_COMMAND_LIMIT = 7000
 # Without a ceiling a command is still one argument of `sh -c`: Linux caps one at 128 KiB.
 _ARGUMENT_LIMIT = 120_000
+# Ogni comando, anche dopo la cache, verifica proprietario e directory privata.
+CLIENT_PRIVATE_DIR = '"${TMPDIR:-/tmp}/kairos-$(id -u)"'
+# A subshell: the umask must not reach the worker's command on the same line, nor a persistent shell.
+CLIENT_PRIVATE_GUARD = (
+    '( umask 077 && mkdir -p -m 700 ' + CLIENT_PRIVATE_DIR
+    + ' && [ ! -L ' + CLIENT_PRIVATE_DIR + ' ] && [ -O ' + CLIENT_PRIVATE_DIR
+    + ' ] && chmod 700 ' + CLIENT_PRIVATE_DIR + ' )'
+)
 _DECODE = ('import base64, os, sys, zlib\n'
            'data = zlib.decompress(base64.b64decode(open(sys.argv[1]).read()))\n'
            'part = sys.argv[2] + "." + str(os.getpid())\n'
-           'open(part, "wb").write(data)\n'
+           'with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f: f.write(data)\n'
            'os.replace(part, sys.argv[2])\n'
            'os.remove(sys.argv[1])\n')
 
@@ -47,6 +56,22 @@ def client_command_limit(bridge: Any) -> int:
     if config.OPENAI_CLIENT_COMMAND_LIMIT >= 0:
         return config.OPENAI_CLIENT_COMMAND_LIMIT
     return CLIENT_COMMAND_LIMIT if bridge is not None and bridge.windows_client else 0
+
+
+def _came_back_cut(command: str, output: str) -> bool:
+    """Whether a file-writing engine command reached the client's shell truncated (see above).
+
+    The cut falls inside the encoded file: its redirection is lost, so the shell prints the data
+    instead of storing it, or finds a quote or a block left open. No complete command of the engine does either.
+    """
+    # Diffs are user data: even a partial section is not a shell error.
+    output = re.sub(r'\n\[engine-section \w+\]\n.*?(?:\n\[/engine-section \w+ \d+\]\n|\Z)',
+                    '\n', output, flags=re.DOTALL)
+    # A client keeping only the tail may have lost the first section opening.
+    output = re.sub(r'\A.*\n\[/engine-section \w+ \d+\]\n', '\n', output, flags=re.DOTALL)
+    return len(command) > CLIENT_COMMAND_LIMIT and bool(
+        re.search(r'[A-Za-z0-9+/=]{1000}|unexpected EOF while looking for matching'
+                  r'|unexpected end of file|end of file unexpected', output))
 
 
 def client_write(path: str, text: str, unique: str = '', limit: int = CLIENT_COMMAND_LIMIT) -> list[str]:
@@ -221,7 +246,9 @@ def scan(request: str, reasons: str, commands: list[str]) -> list[dict[str, Any]
                               'scope': '.'.join(scope), 'named_by': origins, 'in_diff': False,
                               'execution': 'no recorded execution command named this location'})
     unique = {json.dumps(f, sort_keys=True): f for f in facts}
-    return list(unique.values())[:128]
+    # Apply the output limit after deriving each view: Ciclope's reasons
+    # must not discard facts named only by the judge's request.
+    return list(unique.values())
 
 
 def _still_unmeasured(facts: list[dict[str, Any]], commands: list[str]) -> list[dict[str, Any]]:
@@ -230,8 +257,36 @@ def _still_unmeasured(facts: list[dict[str, Any]], commands: list[str]) -> list[
         _named(c, fact.get('path', '')) or (fact.get('name') and _named(c, fact['name'])) for c in commands)]
 
 
+def _request_view(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The facts `scan` returns without judge reasons: those the request names or the diff yields."""
+    return [{**fact, 'named_by': ['request']} if fact.get('kind') == 'named_unmeasured' else fact
+            for fact in facts if fact.get('kind') != 'named_unmeasured' or 'request' in fact['named_by']]
+
+
+def _bounded(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    kept: list[dict[str, Any]] = []
+    for fact in facts:
+        if len(json.dumps(kept + [fact], ensure_ascii=False)) > OUTPUT_LIMIT:
+            break
+        kept.append(fact)
+    return kept
+
+
+def _printed(output: str, label: str) -> list[dict[str, Any]] | None:
+    """The facts on the scanner's line ``label``, or None when it did not come back whole."""
+    try:
+        return json.loads(output.split(label + ': ', 1)[1].splitlines()[0])
+    except (ValueError, IndexError):
+        return None
+
+
 def review_locations(state: dict[str, Any]) -> dict[str, Any]:
-    """Use the real client shell. The returned facts enter only the review's tail."""
+    """Use the real client shell. The returned facts enter only the review's tail.
+
+    The client counts every engine command as one of its steps: the diffs a judgment reads (delivery
+    and test files) travel in the scanner's own command, and the scan made for the Ciclope's reasons
+    also answers the judge, who has none.
+    """
     from kairos.core import client_tools, guardia_uscita
     from kairos.core.verifica_completamento import _comandi
     from .ciclope_guard import writes_files
@@ -259,7 +314,7 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
                 and any(part[0] in {'python', 'python3', 'pytest', 'uv', 'unittest', 'node',
                                     'npm', 'cargo', 'go', 'java', 'ruby', 'bash', 'sh'}
                         or part[0].startswith('./') for part in parts)):
-            inline = [part[2] for part in parts if re.fullmatch(r'python[\d.]*', part[0])
+            inline = [part[2] for part in parts if re.fullmatch(r'python[\d.]*(?:\.exe)?', part[0])
                       and part[1:2] == ['-c'] and len(part) > 2]
             if inline:
                 # A Python source reader is not execution of the file it prints.
@@ -282,20 +337,33 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
             executed.append(command)
     # The scan depends on the working tree: while its fingerprint is the one of the last scan, the
     # facts are the same and only commands run since then can make a named location measured.
-    # The diff measurement is the one this review reads next, so it costs no extra client step.
-    # Other judge reasons name other locations: the scan is reused only for the same reasons.
-    from kairos.core.verifica_completamento import delivery_diff
+    # Other judge reasons name other locations: the scan is reused for the same reasons or for none.
+    from kairos.core.verifica_completamento import (
+        _SOURCE_DIFF_PROBE, _IN_GIT_MARK, DELIVERY_DIFF_PROBE, TEST_DIFF_PROBE, delivery_diff, read_delivery)
 
-    if delivery_diff()[1]:
-        return {'location_facts': [], 'location_measurement': 'unavailable: the client has no git repository'}
+    no_repository = {'location_facts': [],
+                     'location_measurement': 'unavailable: the client has no git repository'}
+    # Repository absence survives steps; the lightweight probe also detects git init/clone.
+    if (bridge.completion_state.get('location_repository') is not True
+            and bridge.completion_state.get('diff_probe_fingerprint') is None
+            and not bridge.completion_state.get('location_probe')):
+        missing = bool(delivery_diff()[1])
+        bridge.completion_state['location_repository'] = not missing
+        if missing:
+            return no_repository
+    if bridge.completion_state.get('no_repository'):
+        bridge.completion_state['location_repository'] = False
+        return no_repository
     reasons = '\n'.join(dict.fromkeys(str(v.get('reason') or '')
                                       for v in state.get('verdetti_ciclope', [])))[-REASONS_LIMIT:]
-    fingerprint = bridge.completion_state.get('diff_probe_fingerprint')
-    key = (fingerprint, reasons) if fingerprint is not None else None
+    tree = client_tools.tree_state(bridge)
+    failed = bridge.completion_state.get('location_scan_failed')
+    if failed and failed[0] == bridge.completed_calls:
+        return failed[1]
     previous = bridge.completion_state.get('location_scan')
-    if key is not None and previous and previous[0] == key:
-        return {'location_facts': _still_unmeasured(previous[1], executed),
-                'location_measurement': previous[2] + '; reused, working tree unchanged since that scan'}
+    if tree is not None and previous and previous[0] == tree and reasons in ('', previous[1]):
+        return {'location_facts': _still_unmeasured(previous[2] if reasons == previous[1] else previous[3], executed),
+                'location_measurement': previous[4] + '; reused, working tree unchanged since that scan'}
     current = guardia_uscita._correnti.get()
     request = current.materiale_utente.rsplit('</client_instructions>', 1)[-1] if current else ''
     # Every review stays in the client's transcript for good: the scanner and the request are
@@ -303,37 +371,91 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
     source = Path(__file__).read_text(encoding="utf-8")
     stored = json.dumps(request)
     digest = hashlib.sha256((source + '\0' + stored).encode('utf-8')).hexdigest()[:16]
-    base = '"${TMPDIR:-/tmp}"/kairos-locations-' + digest
-    payload = json.dumps({'reasons': reasons, 'commands': executed})
+    base = CLIENT_PRIVATE_DIR + '/kairos-locations-' + digest
+    payload = json.dumps(({'reasons': reasons} if reasons else {}) | {'commands': executed})
     run = CLIENT_PYTHON + ' ' + base + '.py ' + shlex.quote(payload) + ' ' + base + '.json'
-    limit = client_command_limit(bridge) or _ARGUMENT_LIMIT
+    ceiling = client_command_limit(bridge)
+    limit = ceiling or _ARGUMENT_LIMIT
     writes = []
     if len(run) > limit:
         writes, run = (client_write(base + '.payload', payload, limit=limit),
                        CLIENT_PYTHON + ' ' + base + '.py @' + base + '.payload ' + base + '.json')
-    install = (client_write(base + '.py', source, limit=limit) + client_write(base + '.json', stored, limit=limit)
-               + writes + [run])
+    # Il decode finale e l'esecuzione restano nello stesso comando anche con il tetto Git Bash.
+    available = limit - len(CLIENT_PRIVATE_GUARD) - 4
+    install = client_write(base + '.json', stored, limit=available) + writes
+    script_steps = client_write(base + '.py', source, limit=available - len(run) - 4)
+    script_steps[-1] += ' && ' + run
+    install += script_steps
     name, parameter = candidates[0]
     attempts = ([writes + [run], install] if bridge.completion_state.get('location_probe') == digest
                 else [install])
     for steps in attempts:
-        steps = _packed(steps, limit)
+        steps = [CLIENT_PRIVATE_GUARD + ' && ' + step for step in _packed(steps, available)]
+        cache = bridge.completion_state.setdefault('diff_probe_cache', {})
+        tree = client_tools.tree_state(bridge)
+        probes = {label: probe for label, probe in (('test', TEST_DIFF_PROBE), ('delivery', DELIVERY_DIFF_PROBE))
+                  if tree is None or cache.get(probe, (None,))[0] != tree}
+        # Without a repository nothing is installed: the delivery section states why.
+        merged = client_tools.with_sections(
+            {'scan': 'if git rev-parse --show-toplevel >/dev/null 2>&1; then\n' + steps[-1] + '\nfi'} | probes)
+        together = (bool(probes) and len(steps) == 1 and len(merged) <= limit
+                    and not bridge.completion_state.get('judgment_output_clipped'))
+        if together:
+            steps = [merged]
+        elif delivery_diff()[1]:
+            bridge.completion_state['location_repository'] = False
+            return no_repository
         if len(steps) > 64:
             return {'location_facts': [], 'location_measurement': 'unavailable: inline probe exceeds command limit'}
         for command in steps:
             # Measurement is not a worker action and must not revoke its reproduction evidence.
             result = bridge.call(name, {parameter: command}, heartbeat=True)
-        try:
-            measured = json.loads(result.split('completion-location-facts: ', 1)[1].splitlines()[0])
-        except (ValueError, IndexError):
+            if not ceiling and _came_back_cut(command, result):
+                # No earlier output had shown a Windows client; now it is known, once per task.
+                bridge.windows_client = True
+        if together:
+            result, bridge.completion_state['diff_probe_fingerprint'] = client_tools._read_diff_stat(result)
+            sections = client_tools.read_sections(result)
+            if set(sections) != {'scan', *probes}:
+                # A truncated input command needs the ceiling, rather than permanently separate probes.
+                # A partial output also prevents reliable reconstruction of the client wrapper.
+                if ceiling or not client_command_limit(bridge):
+                    bridge.completion_state['judgment_output_clipped'] = True
+                sections = {}
+            result = sections.pop('scan', None)
+            if 'delivery' in sections and read_delivery(bridge.completion_state, sections['delivery'])[1]:
+                bridge.completion_state['location_repository'] = False
+                return no_repository
+            tree = client_tools.tree_state(bridge)
+            if tree is not None:
+                cache.update({probes[label]: (tree, text) for label, text in sections.items()})
+        tree = client_tools.tree_state(bridge)
+        delivered = cache.get(DELIVERY_DIFF_PROBE)
+        if tree is not None and delivered and delivered[0] == tree:
+            # The same diff behind the mark of a repository, which was just measured.
+            cache[_SOURCE_DIFF_PROBE] = (tree, _IN_GIT_MARK + '\n' + delivered[1])
+        measured = _printed(result or '', 'completion-location-facts')
+        if measured is None:
+            if result is None and (ceiling or not client_command_limit(bridge)):
+                # The client clips an output this long: from now on each measurement travels alone.
+                bridge.completion_state.update(judgment_output_clipped=True, location_probe=digest)
+                return review_locations(state)
             continue
+        bridge.completion_state.pop('location_scan_failed', None)
         bridge.completion_state['location_probe'] = digest
         omitted = re.search(r'(?m)^completion-location-omitted: (\d+)$', result)
         measurement = 'client repository; bounded text scan' + (f'; {omitted[1]} further facts omitted' if omitted else '')
-        if key is not None:
-            bridge.completion_state['location_scan'] = (key, measured, measurement)
+        if tree is not None:
+            named = _printed(result, 'completion-location-request-facts')
+            bridge.completion_state['location_scan'] = (
+                tree, reasons, measured, _request_view(measured) if named is None else named, measurement)
         return {'location_facts': measured, 'location_measurement': measurement}
-    return {'location_facts': [], 'location_measurement': 'unavailable: client probe did not return facts'}
+    if not ceiling and client_command_limit(bridge):
+        return review_locations(state)
+    unavailable = {'location_facts': [], 'location_measurement': 'unavailable: client probe did not return facts'}
+    # A new step may install Python without changing the Git fingerprint.
+    bridge.completion_state['location_scan_failed'] = (bridge.completed_calls, unavailable)
+    return unavailable
 
 
 def _packed(lines: list[str], limit: int) -> list[str]:
@@ -351,12 +473,13 @@ if __name__ == '__main__':
     data = json.loads(Path(sys.argv[1][1:]).read_text(encoding='utf-8') if sys.argv[1].startswith('@')
                       else sys.argv[1])
     data['request'] = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
+    data.setdefault('reasons', '')
     facts = scan(**data)
-    kept = []
-    for fact in facts:
-        if len(json.dumps(kept + [fact], ensure_ascii=False)) > OUTPUT_LIMIT:
-            break
-        kept.append(fact)
+    kept = _bounded(facts)
     print('completion-location-facts: ' + json.dumps(kept, ensure_ascii=False))
     if len(kept) < len(facts):
         print('completion-location-omitted: ' + str(len(facts) - len(kept)))
+        if data['reasons']:
+            # Facts only the reasons name must not push out those the request names.
+            print('completion-location-request-facts: '
+                  + json.dumps(_bounded(_request_view(facts)), ensure_ascii=False))

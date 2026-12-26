@@ -4,7 +4,7 @@
 streamed completion.
 
 ```sh
-KAIROS_OPENAI_API_KEY=choose-a-secret MODEL=localrouter:my-model sh examples/curl/chat.sh
+KAIROS_OPENAI_API_KEY=choose-a-long-secret MODEL=localrouter:my-model sh examples/curl/chat.sh
 ```
 
 `KAIROS_BASE_URL` overrides the default `http://127.0.0.1:9201/v1`.

@@ -95,7 +95,10 @@ def _windows_env(tmp_path: Path, *, python3_rotto: bool) -> dict[str, str]:
     uname.write_text('#!/bin/sh\necho MINGW64_NT-10.0-26100\n', encoding='utf-8')
     uname.chmod(uname.stat().st_mode | stat.S_IEXEC)
     python = bindir / 'python'
-    python.symlink_to(sys.executable)
+    if os.name == 'nt':  # a symlink needs a privilege here: a sh wrapper runs the same interpreter
+        python.write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "$@"\n', encoding='utf-8')
+    else:
+        python.symlink_to(sys.executable)
     if python3_rotto:
         _stub_python3(bindir)
     env = os.environ.copy()
@@ -103,13 +106,12 @@ def _windows_env(tmp_path: Path, *, python3_rotto: bool) -> dict[str, str]:
     tmp = tmp_path / 'client-tmp'
     tmp.mkdir()
     env['TMPDIR'] = str(tmp)
-    trovato = shutil.which('python3', path=env['PATH'])
-    assert trovato is not None
+    # Resolved by the client's own sh: Windows cannot launch an extensionless script directly.
     if python3_rotto:
-        ran = subprocess.run([trovato], capture_output=True, text=True)
+        ran = subprocess.run([SH, '-c', 'python3'], env=client_env(env), capture_output=True, text=True)
         # POSIX tiene solo 8 bit: 9009 diventa 49. Lo stub resta `exit 9009`.
         assert ran.returncode != 0 and ran.stdout == '' and ran.stderr == ''
-    ran_py = subprocess.run([shutil.which('python', path=env['PATH']), '-c', 'print(1)'],
+    ran_py = subprocess.run([SH, '-c', "python -c 'print(1)'"], env=client_env(env),
                             capture_output=True, text=True)
     assert ran_py.returncode == 0 and ran_py.stdout.strip() == '1'
     return env
@@ -184,8 +186,10 @@ def _nessun_comando_oltre_il_tetto(calls: list[str]) -> None:
 
 
 def _file_intatto(tmpdir: Path, prefisso: str, atteso: str) -> Path:
-    trovati = sorted(tmpdir.glob(prefisso + '-*.py'))
-    assert trovati, f'nessun file {prefisso}-*.py consegnato in {tmpdir}'
+    # Scripts live in the client's private per-user directory, never loose in TMPDIR.
+    assert not list(tmpdir.glob(prefisso + '-*.py'))
+    trovati = sorted(tmpdir.glob('kairos-*/' + prefisso + '-*.py'))
+    assert trovati, f'nessun file {prefisso}-*.py consegnato in {tmpdir}/kairos-<uid>'
     testo = trovati[0].read_text(encoding='utf-8')
     assert testo == atteso
     return trovati[0]

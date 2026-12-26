@@ -8,10 +8,12 @@ import posixpath
 import re
 import shlex
 import textwrap
-from typing import Any, Sequence
+from contextvars import ContextVar
+from functools import wraps
+from typing import Any, Callable, Sequence, TypeVar
 
 from kairos.core.verifica_completamento import (
-    _is_edit, _recorded_arguments, _shell_segments, recorded_command, runner_di,
+    _is_edit, _recorded_arguments, _shell_segments, _unwrap, recorded_command, runner_di,
 )
 
 
@@ -21,31 +23,43 @@ def _not_executed(record: dict[str, Any]) -> bool:
 
 
 def _python(argv: list[str]) -> bool:
-    return bool(argv and re.fullmatch(r'python[\d.]*', argv[0].rsplit('/', 1)[-1]))
-
-
-def _unwrap(argv: list[str]) -> list[str]:
-    if argv[:1] == ['timeout'] and len(argv) > 2:
-        argv = argv[2:]
-    if argv[:2] == ['uv', 'run']:
-        argv = argv[2:]
-    return argv
+    return bool(argv and re.fullmatch(r'python[\d.]*(?:\.exe)?', re.split(r'[/\\]', argv[0])[-1]))
 
 
 def _heredoc(command: str) -> tuple[str, str] | None:
-    """Only a literal here-document: expanded shell data is not a source snapshot."""
-    match = re.search(r"(?m)^([^\n]*?)<<\s*(['\"]?)(\w+)\2\s*\n", command)
+    """Only a literal here-document: expanded shell data is not a source snapshot.
+
+    Returns the opening line without the `<<` operator and its delimiter (so `cat << EOF > f`
+    and `cat > f << EOF` give the same header), and the body. `<<-` strips leading tabs.
+    """
+    match = re.search(r"(?m)^([^\n]*?)(?<!<)<<(-?)(?!<)\s*(['\"]?)(\w+)\3([^\n]*)\n", command)
     if not match:
         return None
-    end = re.search(r'(?m)^' + re.escape(match[3]) + r'\s*$', command[match.end():])
+    tabs = '\t*' if match[2] else ''
+    end = re.search(r'(?m)^' + tabs + re.escape(match[4]) + r'\s*$', command[match.end():])
     if not end:
         return None
-    if '<<' in command[match.end() + end.end():]:
+    if '<<' in command[match.end() + end.end():] or '<<' in match[5]:
         return None  # Multiple source bodies cannot be attributed by this limited parser.
     source = command[match.end():match.end() + end.start()]
-    if not match[2] and any(c in source for c in ('$', '`', '\\')):
+    if match[2]:
+        source = re.sub(r'(?m)^\t+', '', source)
+    if not match[3] and any(c in source for c in ('$', '`', '\\')):
         return None
-    return match[1].strip(), source
+    return (match[1] + match[5]).strip(), source
+
+
+def _heredoc_file(header: str, cwd: str) -> str | None:
+    """File a here-document header writes whole with `cat > f` (not `>>`), joined to cwd."""
+    for segment in _shell_segments(header) or []:
+        argv = _unwrap(segment)
+        if argv[:1] == ['cd'] and len(argv) == 2:
+            cwd = posixpath.normpath(posixpath.join(cwd, argv[1]))
+        target = [a for a in argv[1:] if a not in ('>', '-')]
+        if argv[:1] == ['cat'] and len(target) == 1 and (
+                '>' in argv or target[0].startswith('>')) and not target[0].startswith('>>'):
+            return posixpath.normpath(posixpath.join(cwd, target[0].lstrip('>').replace('\\', '/')))
+    return None
 
 
 def _source_findings(source: str) -> tuple[str, list[dict[str, Any]]]:
@@ -153,7 +167,7 @@ def _proof_runs(history: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         if command == 'create' and record.get('exit_code') == 0:
             if isinstance(arguments.get('file_text'), str) and arguments.get('path'):
                 sources[posixpath.normpath(arguments['path'])] = arguments['file_text']
-        cwd = str(arguments.get('cwd') or arguments.get('workdir') or '')
+        cwd = base_cwd = str(arguments.get('cwd') or arguments.get('workdir') or '')
         for segment in _shell_segments(command) or []:
             argv = _unwrap(segment)
             if argv[:1] == ['cd'] and len(argv) == 2:
@@ -161,12 +175,9 @@ def _proof_runs(history: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
                 continue
             # A failed or unmeasured write is not evidence of the file's contents.
             if doc and argv[:1] == ['cat'] and record.get('exit_code') == 0:
-                header = (_shell_segments(doc[0]) or [[]])[-1]
-                target = header[1:]
-                if len(target) == 1 and target[0].startswith('>') and not target[0].startswith('>>'):
-                    target = ['>', target[0][1:]]
-                if argv[:len(header)] == header and len(target) == 2 and target[0] == '>':
-                    sources[posixpath.normpath(posixpath.join(cwd, target[1]))] = doc[1]
+                # The header carries its own `cd`: resolve it from the record's directory.
+                if (written := _heredoc_file(doc[0], base_cwd)) is not None:
+                    sources[written] = doc[1]
             source = None
             if _python(argv):
                 if argv[1:2] == ['-c'] and len(argv) > 2:
@@ -258,11 +269,18 @@ def _run_targets(command: str) -> set[str]:
     return targets
 
 
+# The user's temporary directory on Windows, as C:/ or as Git Bash's /c/, or by its variable.
+_WINDOWS_TEMP = re.compile(r'(?i)^(?:(?:[a-z]:|/[a-z])/(?:.*/)?AppData/Local/Temp|%TE?MP%|\$env:TE?MP)(?:/|$)')
+
+
 def _proof_path(path: str, run_targets: set[str]) -> bool:
     """A test file, a scratch file, or a script the worker runs: not the delivered source."""
     from kairos.core.verifica_completamento import _TEST_PATH
 
+    # A Windows client writes tests\test_x.py: the same path, so the same rule.
+    path = path.replace('\\', '/')
     return bool(_TEST_PATH.search(path) or path == '/tmp' or path.startswith('/tmp/')
+                or _WINDOWS_TEMP.search(path)
                 or (_SCRIPT_SUFFIX.search(path) and any(
                     t == path or t.endswith('/' + path) or path.endswith('/' + t) for t in run_targets)))
 
@@ -292,15 +310,9 @@ def _script_texts(command: str, arguments: dict[str, Any], texts: dict[str, str]
     doc = _heredoc(command)
     if not doc:
         return
-    cwd = str(arguments.get('cwd') or arguments.get('workdir') or '')
-    for segment in _shell_segments(doc[0]) or []:
-        argv = _unwrap(segment)
-        if argv[:1] == ['cd'] and len(argv) == 2:
-            cwd = posixpath.normpath(posixpath.join(cwd, argv[1]))
-        target = [a for a in argv[1:] if a not in ('>', '-')]
-        if argv[:1] == ['cat'] and len(target) == 1 and (
-                '>' in argv or target[0].startswith('>')) and not target[0].startswith('>>'):
-            texts[posixpath.normpath(posixpath.join(cwd, target[0].lstrip('>')))] = doc[1]
+    written = _heredoc_file(doc[0], str(arguments.get('cwd') or arguments.get('workdir') or ''))
+    if written is not None:
+        texts[written] = doc[1]
 
 
 def _script_writes(command: str, arguments: dict[str, Any], texts: dict[str, str]) -> list[str]:
@@ -390,31 +402,88 @@ def edit_paths(history: Sequence[dict[str, Any]]) -> list[list[str] | None]:
     return out
 
 
+# Edits read during one outermost call, keyed by the history object (held here, so its id stays its
+# own). Nothing survives the call: between two calls the client appends to the same list.
+_EDITS: ContextVar[dict[int, tuple[Any, list[list[str] | None]]] | None] = ContextVar('proof_edits', default=None)
+_Function = TypeVar('_Function', bound=Callable[..., Any])
+
+
+def _one_edit_reading(function: _Function) -> _Function:
+    """Every reader reached from this call shares one `edit_paths` result per history."""
+    @wraps(function)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        if _EDITS.get() is not None:
+            return function(*args, **kwargs)
+        token = _EDITS.set({})
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _EDITS.reset(token)
+    return wrapper  # type: ignore[return-value]
+
+
+def recorded_edits(history: Sequence[dict[str, Any]]) -> list[list[str] | None]:
+    """`edit_paths`, read once per history inside a `_one_edit_reading` call. Do not modify the result."""
+    known = _EDITS.get()
+    if known is None:
+        return edit_paths(history)
+    if id(history) not in known or len(known[id(history)][1]) != len(history):
+        known[id(history)] = (history, edit_paths(history))
+    return known[id(history)][1]
+
+
 def _source_edit_steps(history: Sequence[dict[str, Any]]) -> list[int]:
     targets = _all_targets(history)
-    return [step for step, paths in enumerate(edit_paths(history), 1)
+    return [step for step, paths in enumerate(recorded_edits(history), 1)
             if paths is not None and _source_edit(paths, targets)]
 
 
+_HEREDOC_BODY = re.compile(r"(?ms)(?<!<)<<-?(?!<)\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2[ \t]*$")
+
+
+def _writes_proofs_only(record: dict[str, Any], paths: list[str], targets: set[str]) -> bool:
+    """Every write of the command goes to a proof or test file, those after a here-document included.
+
+    `edit_paths` stops at the first write it finds, so each segment is asked on its own; a command
+    that cannot be split is not known to be harmless.
+    """
+    if _source_edit(paths, targets):
+        return False
+    arguments = _recorded_arguments(record)
+    key = next((k for k in ('command', 'comando', 'cmd') if arguments.get(k)), 'command')
+    segments = _shell_segments(_HEREDOC_BODY.sub(r'\3', recorded_command(record)))
+    if segments is None:
+        return False
+    for argv in segments:
+        # A quoted `>` would be an argument, not a redirection.
+        line = ' '.join(a if a in ('>', '>>') else shlex.quote(a) for a in argv)
+        written = edit_paths([{**record, 'esito': '', 'argomenti': {**arguments, key: line}}])[0]
+        if written is not None and _source_edit(written, targets):
+            return False
+    return True
+
+
+@_one_edit_reading
 def on_original_code(history: Sequence[dict[str, Any]]) -> list[bool]:
     """Per record: the run sees the original source — before the first SOURCE edit, or with the patch stashed.
 
     Writing a reproduction or a test file does not change the code under test: workers usually write
     one before editing, and treating it as an edit hid every regression measured around it.
+    The same holds while the patch is stashed: only a source edit or an unknown write ends the base.
     """
-    edits = edit_paths(history)
+    edits, targets = recorded_edits(history), _all_targets(history)
     first = next(iter(_source_edit_steps(history)), 0)
-    flags, base = [], True
+    flags, base, stashed = [], True, False
     for step, (record, paths) in enumerate(zip(history, edits), 1):
         if re.search(r'\bgit\s+stash\b(?!\s+(?:pop|apply|list|show|drop|clear|branch))', recorded_command(record)):
-            base = True
-        elif paths is not None:
+            base = stashed = True
+        elif paths is not None and not (base and stashed and _writes_proofs_only(record, paths, targets)):
             base = False
         flags.append(base or bool(first and step < first))
         # Il controllo nel comando composto vede la base; i comandi successivi
         # vedono di nuovo la patch ripristinata dal pop/apply finale.
         if re.search(r'\bgit\s+stash\s+(?:pop|apply)\b', recorded_command(record)):
-            base = False
+            base = stashed = False
     return flags
 
 
@@ -473,17 +542,26 @@ def _comparisons(source: str) -> tuple[str, int, list[str]]:
 
 
 def _passed(record: dict[str, Any]) -> bool | None:
-    from kairos.core.verifica_completamento import _case_counts, _clean_output, _red
+    from kairos.core.verifica_completamento import _case_counts, _clean_output, _pytest_run, _red
 
+    # Pytest exit 5 records an empty selection, which proves neither a failure nor a pass.
+    if record.get('exit_code') == 5 and _pytest_run(recorded_command(record)) is not None:
+        return None
+    # A successful pipeline reports only its last process; inspect the checked program's output.
+    command = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.", '', recorded_command(record))
+    piped = bool(re.search(r'(?<!\|)\|(?!\|)', command))
+    if type(record.get('exit_code')) is int and (record['exit_code'] != 0 or not piped):
+        return record['exit_code'] == 0
     output = _clean_output(record)
     if re.search(r'(?i)\bno tests ran\b|\bcollected 0 items\b', output):
         return None
     counts = _case_counts(output)
     if counts:
         return counts[0] == 0
-    if type(record.get('exit_code')) is int:
-        return record['exit_code'] == 0
-    return None if not output.strip() else not _red(output, None)
+    statuses = re.findall(r'(?im)^\s*(?:pass(?:ed)?|success|ok)\s*[:=]\s*(true|false)\b', output)
+    if statuses:
+        return all(value.lower() == 'true' for value in statuses)
+    return False if _red(output, None) else None
 
 
 # --- Red before, green after: a check that compares a value, failing on the original code ---
@@ -563,7 +641,7 @@ def _check_versions(history: Sequence[dict[str, Any]]) -> list[tuple[list[str], 
     """Recorded check sources at each step; partial writes invalidate the old snapshot."""
     texts: dict[str, str] = {}
     versions = []
-    for record, paths in zip(history, edit_paths(history)):
+    for record, paths in zip(history, recorded_edits(history)):
         if paths is not None:
             if not paths:
                 texts.clear()
@@ -581,6 +659,7 @@ def _check_versions(history: Sequence[dict[str, Any]]) -> list[tuple[list[str], 
     return versions
 
 
+@_one_edit_reading
 def original_checks(history: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """Executed runs on the original code: comparisons in the checks they run, and why they are red."""
     from kairos.core.verifica_completamento import _clean_output, _executed
@@ -657,6 +736,7 @@ def red_proofs(history: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 _INLINE_CODE = re.compile(r'-c=[0-9a-f]{16}')
 
 
+@_one_edit_reading
 def reproduction_pair(history: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """The red checks on the original code and the latest result of each after the last source edit."""
     from kairos.core.verifica_completamento import _executed
@@ -674,6 +754,7 @@ def reproduction_pair(history: Sequence[dict[str, Any]]) -> dict[str, Any]:
     after: dict[str, bool | None] = {}
     unavailable: dict[str, None] = {}
     changed: dict[str, str] = {}
+    attempted: dict[str, None] = {}
     for step, record in enumerate(history, 1):
         command = recorded_command(record)
         line = _check_command(command)
@@ -681,12 +762,13 @@ def reproduction_pair(history: Sequence[dict[str, Any]]) -> dict[str, Any]:
             continue
         checks, signature, _ = versions[step - 1]
         if line in lines:
+            attempted[lines[line]['command']] = None
             # Source no longer recorded (e.g. edited in place): not a reason to refuse, a fact for the judge.
             if signature is None:
                 unavailable[lines[line]['command']] = None
             else:
                 unavailable.pop(lines[line]['command'], None)
-            if (signature is None or signature == lines[line]['source_fingerprint']) and _passed(record) is not None:
+            if signature is None or signature == lines[line]['source_fingerprint']:
                 after[line] = _passed(record)
             # A different check version cannot erase an already measured run of the red version.
         elif sum(_comparisons(t)[1] for t in checks):
@@ -710,9 +792,157 @@ def reproduction_pair(history: Sequence[dict[str, Any]]) -> dict[str, Any]:
             'failing_after_last_edit': [lines[line]['command'] for line, ok in after.items() if ok is False],
             'source_unavailable_after_last_edit': list(unavailable),
             'changed_after_red': changed_after_red,
+            # Any run of a red check, whatever its result and even with its source rewritten.
+            'attempted_after_last_edit': list(attempted),
             'not_rerun_after_last_edit': [line for line in dict.fromkeys(r['command'] for r in reds)
                                           if last and _check_command(line) not in after
                                           and _check_command(line) not in changed]}
+
+
+# Programs that write, move or deliver files without running the code under work.
+_NOT_A_RUN = ('edit', 'replace', 'tee', 'cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'truncate',
+              'install', 'patch', 'apply_patch', 'true', 'false', ':', 'sleep', 'submit', 'finish',
+              # Editor tools record their action as the command.
+              'create', 'str_replace', 'insert', 'undo_edit', 'view',
+              # PowerShell cmdlets that write or move files.
+              'set-content', 'add-content', 'out-file', 'copy-item', 'move-item', 'remove-item', 'new-item')
+
+
+def runs_input(record: dict[str, Any]) -> bool:
+    """Distinguish running an input from reads and workspace maintenance."""
+    from kairos.core.verifica_completamento import _read_only, _file_mutating_utility
+
+    if _not_executed(record):
+        return False
+    tool, arguments = str(record.get('strumento', '')).lower(), _recorded_arguments(record)
+    if tool == 'run_tests' or (tool in ('python', 'python_repl') and isinstance(arguments.get('code'), str)):
+        return True
+    return any(not _read_only(argv) and not _file_mutating_utility(argv)
+               and re.split(r'[/\\]', argv[0])[-1].lower().removesuffix('.exe') not in (
+        *_NOT_A_RUN, 'git', 'sort', 'jq', 'test', '[', 'export', 'type', 'get-content', 'gc', 'dir', 'set')
+        for raw in _shell_segments(recorded_command(record)) or [] if (argv := _unwrap(raw)))
+
+
+def runs_repository_code(record: dict[str, Any], history: Sequence[dict[str, Any]]) -> bool:
+    """Whether an invocation names delivered source, rather than a diagnostic print.
+
+    Recorded source writes establish module paths without importing client code
+    into the engine. A script invocation can also be measured as tracked by Git.
+    This observes a run, not its success or the coverage of the repair.
+    """
+    arguments = _recorded_arguments(record)
+    # Commands describe intended writes, not the current tree. In particular an
+    # opaque script can change tracked source without naming it in the history.
+    measured = _measured_source_paths(arguments)
+    source_paths = (measured if measured is not None else
+                    {p for entry, paths in zip(history, recorded_edits(history))
+                     if _passed(entry) is not False for p in paths or [] if p})
+    cwd = str(arguments.get('cwd') or arguments.get('workdir') or '')
+    for segment in _shell_segments(recorded_command(record)) or []:
+        argv = _unwrap(segment)
+        if argv[:1] == ['cd'] and len(argv) == 2:
+            cwd = posixpath.normpath(posixpath.join(cwd, argv[1]))
+            continue
+        if not argv:
+            continue
+        python = _python(argv)
+        if not python and argv[0].rsplit('/', 1)[-1] not in _INTERPRETERS:
+            if argv[0].startswith('./') and _tracked_by_git([argv[0]], cwd=cwd) is True:
+                return True
+            continue
+        modules: list[str] = []
+        if python and argv[1:2] == ['-m'] and len(argv) > 2:
+            modules.append(argv[2])
+        elif python and argv[1:2] == ['-c'] and len(argv) > 2:
+            try:
+                tree = ast.parse(argv[2])
+            except (SyntaxError, ValueError):
+                continue
+            for node in tree.body:
+                if isinstance(node, ast.Import):
+                    modules.extend(a.name for a in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    modules.append(node.module)
+        elif len(argv) > 1 and not argv[1].startswith('-'):
+            if _tracked_by_git([argv[1]], cwd=cwd) is True:
+                return True
+        for module in modules:
+            path = module.replace('.', '/')
+            if any(p == target or p.endswith('/' + target)
+                   for target in (path + '.py', path + '/__init__.py') for p in source_paths):
+                return True
+            if any(p.startswith(path + '/') or '/' + path + '/' in p for p in source_paths):
+                return True
+    return False
+
+
+def step_facts(history: Sequence[dict[str, Any]]) -> list[str]:
+    """Classify requested writes, reads and runs per record; unknown outcomes stay unknown."""
+    from kairos.core.verifica_completamento import _read_only
+
+    rows = []
+    for record, paths in zip(history, edit_paths(history)):
+        if _not_executed(record):
+            rows.append('refused by the engine, not run')
+            continue
+        facts = []
+        if paths is not None:
+            code = record.get('exit_code')
+            failed = (type(code) is int and code != 0) or 'no replacement was performed' in str(record.get('esito', '')).lower()
+            status = 'failed' if failed else 'outcome unknown'
+            facts.append('write command issued for ' + (', '.join(paths) or 'an unnamed file') + ' (' + status + ')')
+        if runs_input(record):
+            facts.append('ran a program')
+        segments = _shell_segments(recorded_command(record))
+        fallback = ('read only' if segments and all(_read_only(argv) for argv in segments)
+                    else 'workspace command' if segments else 'unknown action')
+        rows.append('; '.join(facts) or fallback)
+    return rows
+
+
+_RERUN_LINES = 12
+_RERUN_CHARS = 800
+_PROMPT_LINE = re.compile(r'\n[^\n]*[$#>][ \t]*$')
+
+
+@_one_edit_reading
+def reruns_after_edit(history: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Checks run on the original code and again, with the same recorded source, after the last source edit.
+
+    A script without a runner summary still has an outcome: its output before and after the edit,
+    and its exit status when the client reports one (conan-19735: «Pass: False» then «Pass: True»
+    was recorded UNKNOWN and the worker was asked to rewrite the same cases).
+    """
+    from kairos.core.verifica_completamento import _clean_output, _executed, normalise_volatile_output
+
+    edits = _source_edit_steps(history)
+    if not edits:
+        return []
+    original, versions = on_original_code(history), _check_versions(history)
+    before: dict[tuple[str, str], dict[str, Any]] = {}
+    after: dict[tuple[str, str], dict[str, Any]] = {}
+    for step, record in enumerate(history, 1):
+        command, signature = recorded_command(record), versions[step - 1][1]
+        if _not_executed(record) or signature is None or not _executed(command):
+            continue
+        key = (_check_command(command), signature)
+        if original[step - 1]:
+            before[key] = record
+        elif step > edits[-1]:
+            after[key] = record
+
+    def shown(record: dict[str, Any]) -> str:
+        # The shell prompt the client prints after each command names its state, not the check's.
+        return _PROMPT_LINE.sub('', _clean_output(record).rstrip())
+
+    def tail(record: dict[str, Any]) -> str:
+        # The last lines carry the check's verdict: a fix and a regression both change the output.
+        return '\n'.join(shown(record).splitlines()[-_RERUN_LINES:])[-_RERUN_CHARS:]
+
+    return [{'command': key[0], 'passed_after': _passed(record),
+             'output_changed': normalise_volatile_output(shown(before[key])) != normalise_volatile_output(shown(record)),
+             'output_before': tail(before[key]), 'output_after': tail(record)}
+            for key, record in after.items() if key in before]
 
 
 def _short(command: str) -> str:
@@ -721,11 +951,19 @@ def _short(command: str) -> str:
 
 
 def reproduction_gap_once(state: dict[str, Any], pair: dict[str, Any], gap: str) -> str:
-    """Report a reproduction gap once per measured revision and check outcome, across callers."""
+    """Report a reproduction gap: while no red check ran again, else once per measured evidence.
+
+    Until some red check runs after the last source edit there is no result for the judge to weigh:
+    the gap is the same missing action, stated at every delivery and across callers. Once one ran
+    (still red, rewritten, unreadable outcome) the gap is stated once and the judge decides.
+    """
     if not gap:
         return ''
+    if not pair['attempted_after_last_edit'] and not pair['changed_after_red']:
+        return gap
     evidence = {**pair, 'red_on_original': [{k: v for k, v in run.items() if k != 'step'}
                                            for run in pair['red_on_original']]}
+    del evidence['attempted_after_last_edit']
     key = json.dumps(evidence, sort_keys=True)
     seen = state.setdefault('reproduction_gaps_seen', set())
     if key in seen:
@@ -756,18 +994,26 @@ def _tracked_by_git(paths: list[str], strict: bool = False, cwd: str = '') -> bo
     """
     from kairos.core.router_engine import _client_probe
 
-    # A drive letter or a backslash is not a POSIX path; ~user/ is not expanded inside quotes.
-    if any(re.match(r'[A-Za-z]:|~[^/]', path) or '\\' in path for path in paths):
+    # Git Bash reads C:/x as it is; on a POSIX client the drive is missing and the answer is unknown.
+    paths = [p.replace('\\', '/') if re.match(r'[A-Za-z]:[\\/]', p) else p for p in paths]
+    # A backslash elsewhere is ambiguous, `C:x` depends on that drive's directory, and ~user/ is not
+    # expanded inside quotes.
+    if any(re.match(r'[A-Za-z]:(?!/)|~[^/]', path) or '\\' in path for path in paths):
         return None
     probe = _WORK_TREE
     for path in paths:
         mark, unknown = shlex.quote(_TRACKED_MARK + path), shlex.quote(_UNKNOWN_MARK + path)
         start = '"$HOME"/' + shlex.quote(path[2:]) if path.startswith('~/') else shlex.quote(path)
-        probe += (f'_k_a={start}; case "$_k_a" in /*) ;; *) _k_a="$PWD/$_k_a";; esac; '
+        drive = path[:3] if path[1:3] == ':/' else ''
+        if drive:
+            probe += f'if [ ! -d {drive} ]; then echo {unknown}; else '
+        probe += (f'_k_a={start}; case "$_k_a" in /*|[A-Za-z]:/*) ;; *) _k_a="$PWD/$_k_a";; esac; '
                   '_k_d=$(dirname -- "$_k_a"); while [ ! -d "$_k_d" ]; do _k_d=$(dirname -- "$_k_d"); done; '
                   f'if git -C "$_k_d" ls-files --error-unmatch -- "$_k_a" >/dev/null 2>&1; then echo {mark}; '
                   f'else _k_w "$_k_d"; [ $? -eq 2 ] && echo {unknown}; fi; ')
-        if strict and not path.startswith(('/', '~/')):
+        if drive:
+            probe += 'fi; '
+        elif strict and not path.startswith(('/', '~/')):
             probe += f'_k_w .; case $? in 0) echo {mark};; 2) echo {unknown};; esac; '
     # A directory that cannot be entered prints no mark: unmeasured.
     probe = (f'cd -- {shlex.quote(cwd)} && ' if cwd else '') + '{ ' + probe + 'echo ' + shlex.quote(_PROBED_MARK) + '; }'
@@ -777,6 +1023,30 @@ def _tracked_by_git(paths: list[str], strict: bool = False, cwd: str = '') -> bo
     return True if _TRACKED_MARK in output else None if _UNKNOWN_MARK in output else False
 
 
+def _measured_source_paths(arguments: dict[str, Any]) -> set[str] | None:
+    """Tracked changed paths on the client; absent Git or an incomplete reply stays unknown."""
+    from kairos.core.client_tools import cached_diff_probe
+
+    cwd = str(arguments.get('cwd') or arguments.get('workdir') or '')
+    directories = [cwd] if cwd else []
+    for segment in _shell_segments(recorded_command({'argomenti': arguments})) or []:
+        if segment[:1] == ['cd'] and len(segment) == 2:
+            directories.append(segment[1])
+        else:
+            break
+    begin, end = '[engine-source-diff]', '[/engine-source-diff]'
+    probe = ''.join(f'cd -- {shlex.quote(d)} && ' for d in directories)
+    probe += (f"{{ printf '%s\\n' {shlex.quote(begin)}; "
+              'git diff HEAD --no-ext-diff --name-only --no-renames -z && '
+              f"printf '\\n%s\\n' {shlex.quote(end)}; }}")
+    output = (cached_diff_probe(probe) or '').replace('\r\n', '\n')
+    if begin + '\n' not in output or '\n' + end not in output:
+        return None
+    paths = output.split(begin + '\n', 1)[1].split('\n' + end, 1)[0].split('\0')
+    return {p for p in paths if p}
+
+
+@_one_edit_reading
 def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, Any]) -> str:
     """Wait for an observation of the original behaviour before the first source edit.
 
@@ -785,9 +1055,27 @@ def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, An
     """
     if state.get('first_edit_passed'):
         return ''
+    from kairos.extensions.daimones.core.ciclope.ciclope_guard import writes_files
+
+    # Keep the pre-execution write gate separate from retrospective script analysis.
+    # An inline program can have side effects that only the next client diff establishes;
+    # learning to observe them must not turn a previously executable program into
+    # a refused editor command. Explicit editor commands retain their gate.
+    command = recorded_command({'argomenti': arguments})
+    from kairos.core.verifica_completamento import _read_only
+
+    programs = [argv for segment in _shell_segments(command) or []
+                if (argv := _unwrap(segment)) and not _read_only(argv)]
+    inline = bool(programs) and all(_python(argv) and argv[1:2] == ['-c'] for argv in programs)
+    if inline and not writes_files(tool, arguments):
+        return ''
     history = state.get('completion_history', [])
     trial = [*history, {'strumento': tool, 'argomenti': dict(arguments), 'esito': ''}]
-    paths = edit_paths(trial)[-1]
+    edits = edit_paths(trial)
+    # Each record is read from those before it only: the history's own edits are this prefix.
+    if (known := _EDITS.get()) is not None:
+        known[id(history)] = (history, edits[:-1])
+    paths = edits[-1]
     targets = _all_targets(trial)
     if not _identified_source_edit(paths, targets):
         return ''
@@ -815,13 +1103,22 @@ def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, An
             observed |= any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                             and n.func.id == 'print' and any(not isinstance(a, ast.Constant) for a in n.args)
                             for n in ast.walk(tree))
-    if (any(_identified_source_edit(written, targets) for written in edit_paths(history))
-            or red_proofs(history) or source_crash or observed):
+    if red_proofs(history) or source_crash or observed:
+        state['first_edit_passed'] = True
+        return ''
+    # Opaque scripts and patch tools may have changed source without exposing
+    # their write paths. Ask the client before claiming no source has changed.
+    changed = _measured_source_paths(arguments) if history else None
+    previous_edit = (any(not _proof_path(p, targets) for p in changed) if changed is not None else
+                     any(_identified_source_edit(written, targets) and _passed(record) is not False
+                         for record, written in zip(history, recorded_edits(history))))
+    if previous_edit:
         state['first_edit_passed'] = True
         return ''
     whole: dict[str, str] = {}
     _script_texts(recorded_command(trial[-1]), _recorded_arguments(trial[-1]), whole)
-    written_whole = bool(paths) and all(p in whole for p in paths)
+    # `whole` keys are joined to the call's cwd, `paths` are as the command spells them.
+    written_whole = bool(paths) and all(any(w == p or w.endswith('/' + p) for w in whole) for p in paths)
     if paths and all(paths):
         cwd = next((value for key, value in arguments.items() if isinstance(value, str) and value
                     and re.fullmatch(r'(?i)cwd|workdir|working_?dir(?:ectory)?', key)), '')
@@ -865,6 +1162,19 @@ def _in_request(value: str, request: str) -> bool:
     return bool(text) and text in request
 
 
+def _most_relevant(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The runs the judge needs when not all fit, in recorded order.
+
+    The latest result of each command comes before the runs it supersedes, failures before passes,
+    recent before old.
+    """
+    latest = {run['command']: run['step'] for run in runs}
+    ranked = sorted(runs, reverse=True, key=lambda run: (
+        latest[run['command']] == run['step'], run['passed'] is False, run['step']))
+    return sorted(ranked[:_SHOWN_PROOFS], key=lambda run: run['step'])
+
+
+@_one_edit_reading
 def requirement_proof_facts(request: str, history: list[dict[str, Any]], diff: str = '') -> dict[str, Any]:
     """Measured facts on whether the proofs on the final source revision exercise the request.
 
@@ -882,7 +1192,7 @@ def requirement_proof_facts(request: str, history: list[dict[str, Any]], diff: s
     written_at: dict[str, int] = {}
     source_edits: list[int] = []
     worker_files: set[str] = set()
-    for step, (record, paths) in enumerate(zip(history, edit_paths(history)), 1):
+    for step, (record, paths) in enumerate(zip(history, recorded_edits(history)), 1):
         command, arguments = recorded_command(record), _recorded_arguments(record)
         if paths is None:
             continue
@@ -967,7 +1277,8 @@ def requirement_proof_facts(request: str, history: list[dict[str, Any]], diff: s
         tested = {p for p in run_paths if _TEST_PATH.search(p)}
         # A runner over the whole suite, or over a test file the worker did not write.
         if runner and (not run_paths or tested - own):
-            existing.append({'step': step, 'command': command[:2000], 'passed': passed})
+            cut = {'command_omitted_characters': len(command) - 2000} if len(command) > 2000 else {}
+            existing.append({'step': step, 'command': command[:2000], **cut, 'passed': passed})
 
     found: list[dict[str, Any]] = []
 
@@ -1027,12 +1338,19 @@ def requirement_proof_facts(request: str, history: list[dict[str, Any]], diff: s
         finding('reproduction_not_rerun_after_fix', [last_edit], pair['not_rerun_after_last_edit'])
     return {'source_edits': len(source_edits), 'reproduction': reproduction, 'proofs': proofs[-_SHOWN_PROOFS:],
             'omitted_proofs': max(0, len(proofs) - _SHOWN_PROOFS), 'request_literals': literals,
-            'existing_tests': existing, 'regressions': broken, 'findings': found}
+            'existing_tests': _most_relevant(existing),
+            'omitted_existing_tests': max(0, len(existing) - _SHOWN_PROOFS), 'regressions': broken, 'findings': found}
 
 
 def requirement_proof_review(request: str, history: list[dict[str, Any]], diff: str = '') -> str:
     """Render the requirement proof facts as C material for the closing judge."""
+    from kairos.core.verifica_completamento import engine_tests_green
+
     facts = requirement_proof_facts(request, history, diff)
+    if engine_tests_green():
+        # The recorded history lacks the engine's own run of the existing tests. `no_proof_on_final_revision`
+        # stays: green existing tests may never reach the requested behaviour, and nothing else tells the judge.
+        facts['findings'] = [f for f in facts['findings'] if f['kind'] != 'no_existing_tests_on_final_revision']
     if not facts['source_edits'] and not facts['proofs'] and not facts['findings']:
         return ''
     return '\nFACTS — proof of the request\n' + json.dumps(facts, ensure_ascii=False)

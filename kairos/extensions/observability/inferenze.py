@@ -39,6 +39,7 @@ from collections.abc import Iterator
 
 import datetime
 import logging
+import math
 import os
 import sqlite3
 import threading
@@ -55,11 +56,28 @@ logger = logging.getLogger("kairos.inferenze")
 _REQUEST_USAGE: ContextVar[dict[str, Any] | None] = ContextVar("request_usage", default=None)
 
 
+def empty_usage() -> dict[str, Any]:
+    """Usage in the OpenAI shape the endpoint returns, all zeros."""
+    return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
+            "prompt_tokens_details": {"cached_tokens": 0},
+            "completion_tokens_details": {"reasoning_tokens": 0}}
+
+
+def usage_is_sound(value: Any, key: str = "usage") -> bool:
+    """Whether SDKs and agno can add up this provider usage: objects are objects, counts finite numbers."""
+    if value is None:
+        return True
+    if key in ("usage", "cache_creation", "server_tool_use") or key.endswith("_details"):
+        return isinstance(value, dict) and all(usage_is_sound(inner, name) for name, inner in value.items())
+    if key == "cost" or key.endswith("_tokens"):
+        return isinstance(value, (int, float)) and math.isfinite(value)
+    return True
+
+
 @contextmanager
 def capture_usage() -> Iterator[dict[str, Any]]:
     """Sum provider token counts, including intermediate calls and retries, per request."""
-    usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
-             "prompt_tokens_details": {"cached_tokens": 0}}
+    usage = empty_usage()
     token = _REQUEST_USAGE.set(usage)
     try:
         yield usage
@@ -67,22 +85,61 @@ def capture_usage() -> Iterator[dict[str, Any]]:
         _REQUEST_USAGE.reset(token)
 
 
-def record_response_usage(response: Any) -> None:
-    """Count each raw LocalRouter response once, including KV bookmarks and retries."""
-    usage = _REQUEST_USAGE.get()
-    if usage is None or not isinstance(response, dict):
-        return
-    raw = response.get("usage") or {}
-    usage["prompt_tokens_details"]["cached_tokens"] += int(
-        (raw.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+def _response_usage(response: dict[str, Any]) -> dict[str, Any]:
+    """One response's usage in the endpoint shape; raises on malformed provider data."""
+    def count(value: Any) -> int:
+        return 0 if value is None else int(value)
+
+    raw = response.get("usage")
+    if raw is None:
+        raw = {}
     timings = response.get("timings") or {}
     prompt = raw.get("prompt_tokens")
     completion = raw.get("completion_tokens")
-    usage["prompt_tokens"] += int(prompt if prompt is not None else
-                                  (timings.get("cache_n", 0) + timings.get("prompt_n", 0)))
-    usage["completion_tokens"] += int(completion if completion is not None else
-                                      timings.get("predicted_n", 0))
-    usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+    cached = (raw.get("prompt_tokens_details") or {}).get("cached_tokens")
+    if prompt is None and "input_tokens" in raw:
+        cached = raw.get("cache_read_input_tokens")
+        prompt = (count(raw["input_tokens"]) + count(cached)
+                  + count(raw.get("cache_creation_input_tokens")))
+        completion = raw.get("output_tokens")
+    prompt = int(prompt if prompt is not None else timings.get("cache_n", 0) + timings.get("prompt_n", 0))
+    completion = int(completion if completion is not None else timings.get("predicted_n", 0))
+    total = raw.get("total_tokens")
+    details = raw.get("completion_tokens_details") or {}
+    return {"prompt_tokens": prompt, "completion_tokens": completion,
+              # The provider's total can hold more than the sum (Gemini compat adds reasoning).
+              "total_tokens": int(total) if total is not None else prompt + completion,
+              "prompt_tokens_details": {"cached_tokens": count(cached)},
+              "completion_tokens_details": {"reasoning_tokens": count(details.get("reasoning_tokens"))}}
+
+
+def usage_delta(now: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    """Field-by-field difference of two usages in the endpoint shape."""
+    return {key: usage_delta(value, before.get(key) or {}) if isinstance(value, dict)
+            else value - int(before.get(key) or 0) for key, value in now.items()}
+
+
+def record_response_usage(response: Any) -> None:
+    """Count each raw provider response once, including KV bookmarks and retries.
+
+    Shapes: OpenAI/OpenRouter (`prompt_tokens`), Anthropic (`input_tokens`, which excludes
+    cache reads and writes), llama.cpp `timings` when `usage` is missing. Runs inside the
+    HTTP hook: malformed usage counts as zero and never fails the model call.
+    """
+    usage = _REQUEST_USAGE.get()
+    if usage is None or not isinstance(response, dict):
+        return
+    try:
+        one = _response_usage(response)
+    except Exception:
+        logger.warning("Provider usage not readable, counted as zero: %.200r", response.get("usage"))
+        return
+    for key, value in one.items():
+        if isinstance(value, dict):
+            for inner, number in value.items():
+                usage[key][inner] += number
+        else:
+            usage[key] += value
 
 
 _locale = threading.local()

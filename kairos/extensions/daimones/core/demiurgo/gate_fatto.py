@@ -314,6 +314,8 @@ def _git_show(progetto: Path, commit: str, rel: str) -> str | None:
         cwd=progetto,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if proc.returncode != 0:
@@ -327,6 +329,8 @@ def _commit_radice(progetto: Path) -> str | None:
         cwd=progetto,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     if proc.returncode != 0 or not proc.stdout.strip():

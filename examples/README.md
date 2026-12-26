@@ -34,14 +34,14 @@ check a client configuration before you point the engine at a real model.
 uv run python examples/_stub/stub_backend.py --port 8080
 
 # terminal 2: the engine in front of it
-export KAIROS_OPENAI_API_KEY=demo-key
+export KAIROS_OPENAI_API_KEY=demo-key-0123456789
 export LOCALROUTER_API_BASE=http://127.0.0.1:8080/v1
 export LOCALROUTER_API_KEY=unused
 export KAIROS_PROJECT_DIR=/tmp/kairos-stub   # keeps the stub run away from your real data
 uv run kairos-engine
 
 # terminal 3: any example, with MODEL=localrouter:stub-model
-KAIROS_OPENAI_API_KEY=demo-key MODEL=localrouter:stub-model sh examples/curl/chat.sh
+KAIROS_OPENAI_API_KEY=demo-key-0123456789 MODEL=localrouter:stub-model sh examples/curl/chat.sh
 ```
 
 On Windows (PowerShell), the same three terminals:
@@ -51,14 +51,14 @@ On Windows (PowerShell), the same three terminals:
 uv run python examples/_stub/stub_backend.py --port 8080
 
 # terminal 2
-$env:KAIROS_OPENAI_API_KEY = "demo-key"
+$env:KAIROS_OPENAI_API_KEY = "demo-key-0123456789"
 $env:LOCALROUTER_API_BASE = "http://127.0.0.1:8080/v1"
 $env:LOCALROUTER_API_KEY = "unused"
 $env:KAIROS_PROJECT_DIR = "$env:TEMP\kairos-stub"
 uv run kairos-engine
 
 # terminal 3: the OpenAI SDK example runs on any OS
-$env:KAIROS_OPENAI_API_KEY = "demo-key"
+$env:KAIROS_OPENAI_API_KEY = "demo-key-0123456789"
 $env:MODEL = "localrouter:stub-model"
 uv run python examples/openai-sdk/chat.py
 ```

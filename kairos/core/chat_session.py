@@ -196,6 +196,22 @@ def append_turn(scope: str, role: str, text: str, *, message_id: int | None = No
         logger.exception("append_turn failed (scope=%s)", scope)
 
 
+def _replace_with_retry(tmp: Path, path: Path, attempts: int = 10) -> None:
+    """Replace `path` with `tmp`, retrying while another process holds `path` open.
+
+    On Windows `os.replace` onto a target a reader has open raises `PermissionError [WinError 5]`:
+    retry `attempts` times 0.1 s apart, then re-raise.
+    """
+    for attempt in range(attempts):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.1)
+
+
 def rietichetta_turno(scope: str, ts_utente: str, filone: str,
                       origine: str = "utente") -> list[dict[str, Any]]:
     """Mette `filone` sul turno utente con quel `ts` e sulle risposte che lo seguono.
@@ -228,7 +244,7 @@ def rietichetta_turno(scope: str, ts_utente: str, filone: str,
             tmp = path.with_suffix(path.suffix + ".tmp")
             tmp.write_text("".join(json.dumps(t, ensure_ascii=False) + "\n" for t in turni),
                            encoding="utf-8")
-            tmp.replace(path)
+            _replace_with_retry(tmp, path)
             return toccati
     return []
 
@@ -255,7 +271,7 @@ def sostituisci_ultimo_turno_utente(scope: str, testo: str, grezzo: str) -> bool
     ultimo["grezzo"] = grezzo
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text("".join(json.dumps(t, ensure_ascii=False) + "\n" for t in turni), encoding="utf-8")
-    tmp.replace(path)
+    _replace_with_retry(tmp, path)
     return True
 
 

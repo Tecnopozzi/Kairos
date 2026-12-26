@@ -41,12 +41,41 @@ _TASK = "Answer the user's request using the conversation. Return only the answe
 
 
 def served_models() -> list[str]:
-    """Use the existing LocalRouter catalog cache, without loading a model."""
+    """The LocalRouter catalog cache (no model is loaded) plus the declared KAIROS_SERVE_MODELS ids."""
     from kairos.extensions.daimones.core.hodegos import hodegos
 
     return sorted({f"localrouter:{model.id}" for server in config.localrouter_servers()
                    for model in hodegos.catalogo("localrouter", server=server)
-                   if model.id.casefold() != "kairos"})
+                   if model.id.casefold() != "kairos"} | set(config.OPENAI_SERVE_MODELS))
+
+
+def check_served_models(ids: tuple[str, ...] | list[str]) -> None:
+    """Raise ValueError when a declared id cannot be routed, or when every call to it would be refused."""
+    if not ids:
+        return
+    from kairos.core import placeholders, registries
+    from kairos.extensions.channels.openai_engine import _ensure_extensions
+
+    _ensure_extensions()  # providers register during discovery, which the endpoint otherwise runs lazily
+    # Local models are served from the LocalRouter catalog: only cloud providers are declared.
+    cloud = sorted(set(registries.provider_prefixes()) - llm._PROVIDER_LOCALI)
+    bad = []
+    for mid in ids:
+        prefix, name = config.resolve_model_provider(mid)
+        if (any(c.isspace() for c in mid) or prefix not in cloud or not mid.startswith(prefix + ':')
+                or not name or name.rsplit(':', 1)[-1].casefold() == 'kairos'):
+            bad.append(mid)
+    if bad:
+        raise ValueError(f"cannot serve {', '.join(map(repr, bad))}: a served model id is "
+                         f"<provider>:<model> without spaces, e.g. openrouter:vendor/model, with provider one of "
+                         f"{', '.join(cloud)} (LocalRouter models come from its catalog)")
+    level = config.livello_sicurezza()
+    if level == 'blindato':
+        raise ValueError('KAIROS_SICUREZZA=blindato refuses every cloud model: set KAIROS_SICUREZZA=aperto '
+                         'to serve ' + ', '.join(ids))
+    if level == 'protetto' and not registries.component('pii_locale', placeholders).disponibile():
+        raise ValueError('KAIROS_SICUREZZA=protetto needs a PII filter and none is installed, so every call to '
+                         + ', '.join(ids) + ' would fail: set KAIROS_SICUREZZA=aperto')
 
 
 def _error(message: str, code: str, status: int, *, story: list | None = None) -> JSONResponse:
@@ -120,6 +149,13 @@ def _from_upstream(exc: BaseException) -> bool:
     return False
 
 
+def _engine_written(exc: BaseException) -> bool:
+    from kairos.core.router_engine import TurnoInterrotto
+    while isinstance(exc, TurnoInterrotto):
+        exc = exc.causa
+    return type(exc) is RuntimeError
+
+
 class EngineFailure(Exception):
     def __init__(self, error: str | BaseException, story: list[dict[str, Any]]) -> None:
         if isinstance(error, BaseException):
@@ -127,8 +163,14 @@ class EngineFailure(Exception):
                 # Backend text can carry hosts, paths and keys: it stays in the log.
                 logger.error('Upstream model error: %s', error)
                 error = 'Upstream model error'
-            else:
+            elif _engine_written(error):
+                # The engine and the core raise bare RuntimeError with their own fixed words for the client.
+                # shortcut: a library raising bare RuntimeError with host detail would pass, upgrade to a marker class.
                 error = str(error) or type(error).__name__
+            else:
+                # Any other exception (OSError, KeyError, ...) can carry host paths: the detail stays in the log.
+                logger.error('Engine failure: %s', error, exc_info=error)
+                error = 'Internal engine error'
         super().__init__(error)
         self.story = story
 
@@ -362,10 +404,15 @@ def _validate(body: Any) -> str | None:
 
 
 def create_app() -> FastAPI:
-    """Build only /v1 routes; no UI, scheduler or personal-channel lifespan."""
+    """Build only /v1 routes; no UI, scheduler or personal-channel lifespan.
+
+    Raises:
+        ValueError: a declared KAIROS_SERVE_MODELS id is invalid, or the security mode refuses it.
+    """
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     if config.USO != 'modello':
         return app
+    check_served_models(config.OPENAI_SERVE_MODELS)
     conversations: OrderedDict[tuple[str, str], Conversation] = OrderedDict()
     model_locks: dict[str, asyncio.Lock] = {}
     pending: dict[str, int] = {}
@@ -417,25 +464,27 @@ def create_app() -> FastAPI:
             return _error('Invalid API key', 'invalid_api_key', 401)
         return None
 
-    async def catalogue() -> list[str] | JSONResponse:
+    async def catalogue() -> list[str] | None:
+        """Served ids, or None when the LocalRouter catalog is unavailable (declared ids do not count)."""
         try:
             ids = await asyncio.get_running_loop().run_in_executor(config.SHARED_POOL, served_models)
         except Exception:
-            ids = []
-        if not ids:
-            return _error('LocalRouter catalog is unavailable', 'service_unavailable', 503)
-        return ids
+            return None
+        return ids if set(ids) - set(config.OPENAI_SERVE_MODELS) else None
+
+    def unavailable() -> JSONResponse:
+        return _error('LocalRouter catalog is unavailable', 'service_unavailable', 503)
 
     @app.get('/v1/models')
     async def models(request: Request) -> Any:
         denied = authorize(request)
         if denied is not None:
             return denied
-        ids = await catalogue()
-        if isinstance(ids, JSONResponse):
-            return ids
+        ids = await catalogue() or sorted(config.OPENAI_SERVE_MODELS)
+        if not ids:
+            return unavailable()
         return {'object': 'list', 'data': [{'id': mid, 'object': 'model', 'created': 0,
-            'owned_by': 'localrouter'} for mid in ids if mid.rsplit(':', 1)[-1].casefold() != 'kairos']}
+            'owned_by': mid.split(':', 1)[0]} for mid in ids if mid.rsplit(':', 1)[-1].casefold() != 'kairos']}
 
     @app.post('/v1/chat/completions')
     async def completions(request: Request) -> Response:
@@ -468,11 +517,14 @@ def create_app() -> FastAPI:
         if invalid:
             return _error(invalid, 'unsupported_request', 400)
         model = body['model']
-        ids = await catalogue()
-        if isinstance(ids, JSONResponse):
-            return ids
-        if model.rsplit(':', 1)[-1].casefold() == 'kairos' or model not in ids:
-            return _error(f'Model {model!r} was not found', 'model_not_found', 404)
+        if model not in config.OPENAI_SERVE_MODELS:
+            ids = await catalogue()
+            # The catalog holds only localrouter: ids: an undeclared cloud id is unknown, not unavailable.
+            if ids is None and model.startswith('localrouter:'):
+                return unavailable()
+            ids = ids or []
+            if model.rsplit(':', 1)[-1].casefold() == 'kairos' or model not in ids:
+                return _error(f'Model {model!r} was not found', 'model_not_found', 404)
         cleanup()
         identity = hashlib.sha256(request.headers['authorization'].encode()).hexdigest()
         conversation_id = request.headers.get('x-kairos-conversazione')
@@ -751,14 +803,27 @@ def create_app() -> FastAPI:
     return app
 
 
+MIN_INBOUND_KEY_LENGTH = 16
+
+
+def check_inbound_key(key: str) -> str:
+    """Return why the inbound API key cannot protect the endpoint, or '' when it can."""
+    if not key:
+        return 'set KAIROS_OPENAI_API_KEY to the key clients must send as Bearer token'
+    if len(key) < MIN_INBOUND_KEY_LENGTH:
+        return f'KAIROS_OPENAI_API_KEY must be at least {MIN_INBOUND_KEY_LENGTH} characters long'
+    return ''
+
+
 class OpenAIChannel:
     name = 'openai_api'
 
     def start(self, pipeline: Any) -> None:
         if config.USO != 'modello':
             raise RuntimeError('OpenAI API requires KAIROS_USO=modello')
-        if not config.OPENAI_API_KEY_INBOUND:
-            raise RuntimeError('Configure KAIROS_OPENAI_API_KEY')
+        problem = check_inbound_key(config.OPENAI_API_KEY_INBOUND)
+        if problem:
+            raise RuntimeError(problem)
         import uvicorn
         from kairos.core import db
         from kairos.core.logging_setup import setup_logging

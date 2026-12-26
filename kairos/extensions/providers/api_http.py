@@ -8,9 +8,25 @@ import httpx
 from kairos import config
 
 
+def _drop_malformed_usage(response: Any, body: Any) -> None:
+    """Hide a malformed `usage` from the SDK and agno, which fail the whole call on it."""
+    from kairos.extensions.observability import inferenze
+
+    if not isinstance(body, dict) or inferenze.usage_is_sound(body.get('usage')):
+        return
+    inferenze.logger.warning('Malformed provider usage removed from the response: %.200r', body['usage'])
+    clean = {key: value for key, value in body.items() if key != 'usage'}
+    # httpx has no public way to replace a body from a response hook.
+    response._content = json.dumps(clean).encode()
+
+
 def client_api(*, transport=None, client_class=httpx.Client) -> Any:
-    """Osserva HTTP nello scope del turno usando la classe compatibile con l'SDK."""
-    from kairos.extensions.observability import traccia_gusci
+    """HTTP client observed in the scope of the turn.
+
+    `client_class` must suit the SDK. An SDK's own `DefaultHttpxClient` keeps the timeout,
+    redirects and pool limits that SDK uses without us; plain `httpx.Client` waits 180 s.
+    """
+    from kairos.extensions.observability import inferenze, traccia_gusci
 
     def prima(request):
         # Dopo Outis (PII in privacy.motore.invoca): Cliduco toglie chiavi dal body.
@@ -22,7 +38,18 @@ def client_api(*, transport=None, client_class=httpx.Client) -> Any:
         request = response.request
         if not request.url.path.endswith(('/chat/completions', '/messages')):
             return
+        if response.has_redirect_location:  # A hop, not a model answer.
+            return
         if not config.SCATOLA_NERA and not response.is_error:
+            # Usage for the client always; a stream is left unread so the caller keeps streaming.
+            if 'text/event-stream' not in response.headers.get('content-type', ''):
+                response.read()
+                try:
+                    body = response.json()
+                except ValueError:
+                    return
+                inferenze.record_response_usage(body)
+                _drop_malformed_usage(response, body)
             return
         response.read()
         try:
@@ -50,6 +77,12 @@ def client_api(*, transport=None, client_class=httpx.Client) -> Any:
             ms=(time.monotonic() - request.extensions['kairos_inizio']) * 1000,
             raw_richiesta=request.content,
         )
+        # After recording: the black box keeps the provider's original body.
+        if not response.is_error:
+            _drop_malformed_usage(response, body)
 
     hooks = {'request': [prima], 'response': [dopo]}
-    return client_class(timeout=180, transport=transport, event_hooks=hooks)
+    options: dict[str, Any] = {'timeout': 180} if client_class is httpx.Client else {}
+    if transport is not None:
+        options['transport'] = transport
+    return client_class(event_hooks=hooks, **options)

@@ -45,7 +45,7 @@ server the engine forwards to.
 
 | Variable | Meaning |
 |---|---|
-| `KAIROS_OPENAI_API_KEY` | Required. Any secret string you choose; clients send it as `Authorization: Bearer <key>`. |
+| `KAIROS_OPENAI_API_KEY` | Required, at least 16 characters. Any secret string you choose; clients send it as `Authorization: Bearer <key>`. |
 | `LOCALROUTER_API_BASE` | Base URL of an OpenAI-compatible model server (llama.cpp, vLLM, LM Studio, Ollama, a gateway). With or without a trailing `/v1`. |
 | `LOCALROUTER_API_KEY` | Key for that server, if it needs one. |
 | `KAIROS_OPENAI_HOST`, `KAIROS_OPENAI_PORT` | Listen address. Default `127.0.0.1:9201`. |
@@ -55,6 +55,17 @@ server the engine forwards to.
 | `KAIROS_OPENAI_CACHE_MAX_BYTES` | Memory cap of the conversation cache; the oldest idle conversations are dropped first. Default 64 MiB. |
 | `KAIROS_REGISTRO` | Production log of model calls under `$KAIROS_DATA_DIR/registro`: prompts and answers, with known keys and secret-looking values masked, kept `KAIROS_REGISTRO_ORE` hours (default 24). On by default; `0` turns it off. |
 
+The production log is on by default and stores prompts, model replies and client tool outputs (including file contents), with secret masking; set `KAIROS_REGISTRO=0` to disable it.
+
+What is stored by default: only the production log above (`KAIROS_REGISTRO=0`
+turns it off). Full shell traces under `$KAIROS_DATA_DIR/tracce`, unmasked, are
+off unless `KAIROS_TRACCIA_GUSCI=1`; chat turns of an `admin` user are traced
+anyway unless `KAIROS_TRACCIA_GUSCI_ADMIN=0`. The completion judge's work-log
+snapshots (`judge-work-*.json`, masked) are written only while a turn is traced,
+and expire with the traces after `KAIROS_TRACCIA_GUSCI_GIORNI` days (default 7).
+The black box (exact model requests, `KAIROS_SCATOLA_NERA=1`) needs tracing on
+as well and is off by default.
+
 Cloud providers are also supported: `openai`, `openrouter`, `anthropic`,
 `google`, `groq` and `ollama`, configured with their usual variables
 (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, ...). By
@@ -62,15 +73,34 @@ default (`KAIROS_SICUREZZA=protetto`) the engine refuses to send a request to
 a cloud model unless a PII filter is registered; set
 `KAIROS_SICUREZZA=aperto` to allow cloud calls without one.
 
+To serve a cloud model through the endpoint, declare its id: it is listed by
+`/v1/models` beside the `localrouter:` catalog and requests to it go to that
+provider. Use the flag (repeatable, or comma-separated) or the comma-separated
+variable; both add up:
+
+```sh
+export OPENROUTER_API_KEY=... KAIROS_SICUREZZA=aperto
+uv run kairos-engine --serve-model openrouter:vendor/model
+# or: export KAIROS_SERVE_MODELS=openrouter:vendor/model,google:gemini-2.5-flash
+```
+
+An id is `<provider>:<model>` without spaces, with a registered cloud provider
+(`openrouter`, `google`, `anthropic`, `openai`, `groq`). Local models
+(`localrouter:`, `ollama:`) are not declared: they come from the catalog. The
+command also stops at start when `KAIROS_SICUREZZA` would refuse every call to
+a declared id (`blindato`, or `protetto` without a PII filter). Each case
+prints a one-line message. Unset, the endpoint serves the `localrouter:`
+catalog only.
+
 ## Start
 
 ```sh
-export KAIROS_OPENAI_API_KEY=choose-a-secret
+export KAIROS_OPENAI_API_KEY=choose-a-long-secret
 export LOCALROUTER_API_BASE=http://127.0.0.1:8080/v1
 uv run kairos-engine           # or just `kairos-engine` after pip install
 ```
 
-On PowerShell use `$env:KAIROS_OPENAI_API_KEY="choose-a-secret"` and the
+On PowerShell use `$env:KAIROS_OPENAI_API_KEY="choose-a-long-secret"` and the
 same form for the other variables. The server needs no bash or POSIX
 service to listen.
 
@@ -83,14 +113,14 @@ List the models. The engine asks your model server for its catalog and
 prefixes each id with `localrouter:`:
 
 ```sh
-curl -H "Authorization: Bearer choose-a-secret" http://127.0.0.1:9201/v1/models
+curl -H "Authorization: Bearer choose-a-long-secret" http://127.0.0.1:9201/v1/models
 ```
 
 Use one of the returned `id` values verbatim as `model` (for example
 `localrouter:qwen3-coder-30b`; a shortened id gives `404 model_not_found`):
 
 ```sh
-curl -H "Authorization: Bearer choose-a-secret" -H 'Content-Type: application/json' \
+curl -H "Authorization: Bearer choose-a-long-secret" -H 'Content-Type: application/json' \
   http://127.0.0.1:9201/v1/chat/completions \
   -d '{"model":"localrouter:qwen3-coder-30b","messages":[{"role":"user","content":"Hello"}]}'
 ```

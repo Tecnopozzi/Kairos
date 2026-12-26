@@ -11,10 +11,12 @@ from typing import Any
 
 from agno.models.message import Message
 from agno.models.openrouter import OpenRouter
+from openai import DefaultHttpxClient
 
 from kairos import config
 from kairos.core import llm
 from kairos.core.registries import ProviderSpec, register_provider
+from kairos.extensions.providers.api_http import client_api
 
 # Chi dietro OpenRouter cachea solo se glielo chiedi. OpenAI e DeepSeek lo fanno
 # da soli: per loro il messaggio resta una stringa, come prima.
@@ -125,6 +127,7 @@ def _build_model(model_name: str) -> OpenRouterGusci:
         base_url=config.OPENROUTER_API_BASE,
         max_tokens=4000,
         timeout=180.0,
+        http_client=client_api(client_class=DefaultHttpxClient),
     )
 
 

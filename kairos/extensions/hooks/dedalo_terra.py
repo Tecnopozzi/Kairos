@@ -21,7 +21,7 @@ FATTO_ATTESI_NON_FONDATI = (
 )
 
 KEYWORDS = re.compile(
-    r"\b(?:assert|expect|expected|want|input)\b|call\s*\(|solve\s*\(|Some\s*\(|HashMap|==",
+    r"\b(?:assert(?:_eq|_ne)?|expect|expected|want|input)\b|call\s*\(|solve\s*\(|Some\s*\(|HashMap|==",
     re.IGNORECASE,
 )
 STRING_RX = re.compile(r"(?P<q>'|\")(?P<body>(?:\\.|(?!\1).)*)(?P=q)", re.DOTALL)
@@ -29,7 +29,7 @@ ARRAY_CAMPO_RX = re.compile(
     r"(?i)\b(?:input|expected|want)\s*:\s*\[(?P<body>[^\]]+)\]"
 )
 ARRAY_RX = re.compile(r"\[(?P<body>[^\[\]]{1,300})\]")
-NUMBER_RX = re.compile(r"(?:Some\s*\(\s*&?|assert_eq!\s*\([^\n]*?,\s*)(\d+)")
+NUMBER_RX = re.compile(r"(?:Some\s*\(\s*&?|assert_(?:eq|ne)!\s*\([^\n]*?,\s*)(\d+)")
 CHECK_RX = re.compile(
     r"(?i)(?:^|[\s\"'=/])(?:[\w.-]*(?:check|test)[\w.-]*\.(?:py|js|ts|go|rs|rb|java|cpp|c|cs|php|sh)|check_test\.go)"
 )
@@ -319,6 +319,12 @@ def fatto_motore(valori: Iterable[str], evidenza: str = "") -> str:
     return fatto
 
 
+@dataclass(frozen=True)
+class _Opzione:
+    chiave: str
+    descrizione: str
+
+
 def verifica_fatto_con_decisore(
     *,
     richiesta: str,
@@ -338,11 +344,9 @@ def verifica_fatto_con_decisore(
     )
     try:
         if decidi_fn is None:
-            Opzione = _components.component('decisori').Opzione
-            decidi = _components.component('decisori').decidi
-            decidi_fn = decidi
-        else:
-            Opzione = _components.component('decisori').Opzione
+            decidi_fn = _components.component('decisori').decidi
+        # An injected decider needs no optional component: same fields as decisori.Opzione.
+        Opzione = getattr(_components.component('decisori', None), 'Opzione', _Opzione)
         decisione = decidi_fn(
             stato=stato,
             opzioni=[
@@ -418,7 +422,7 @@ def _hook_run(payload: dict[str, Any], _ctx: Any) -> dict[str, Any]:
 def contiene_uscita_reale(testo: str) -> bool:
     """L'uscita vera di un test che gira: da li' vengono i valori attesi.
 
-    18/11, progetto client: con un errore di compilazione il test non e' partito e non c'e' nessun
+    18/11: con un errore di compilazione il test non e' partito e non c'e' nessun
     valore atteso; i dati del check di Dedalo risultavano «inventati» e ogni strada veniva annullata.
     """
     from kairos.core.router_engine import _USCITA_DI_ERRORI, _errore_di_build_nella_richiesta

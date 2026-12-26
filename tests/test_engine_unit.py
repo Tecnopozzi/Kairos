@@ -63,7 +63,7 @@ def test_native_server_starts_without_shell(tmp_path):
         port = sock.getsockname()[1]
     env = {**os.environ, 'KAIROS_USO': 'modello', 'KAIROS_PROJECT_DIR': str(tmp_path),
            'KAIROS_DATA_DIR': str(tmp_path / 'data'), 'KAIROS_DB_PATH': str(tmp_path / 'data/engine.db'),
-           'KAIROS_OPENAI_API_KEY': 'native-test-key', 'KAIROS_OPENAI_HOST': '127.0.0.1',
+           'KAIROS_OPENAI_API_KEY': 'native-test-key-01', 'KAIROS_OPENAI_HOST': '127.0.0.1',
            'KAIROS_OPENAI_PORT': str(port), 'KAIROS_LOG_FILE': str(tmp_path / 'data/engine.log')}
     child = subprocess.Popen([sys.executable, '-m', 'kairos.engine_cli'], env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

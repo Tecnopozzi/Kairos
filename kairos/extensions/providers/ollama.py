@@ -10,9 +10,11 @@ ogni modellino locale che gira sulla macchina stessa. Diverso da `localrouter`
 from __future__ import annotations
 
 from agno.models.openai.like import OpenAILike
+from openai import DefaultHttpxClient
 
 from kairos import config
 from kairos.core.registries import ProviderSpec, register_provider
+from kairos.extensions.providers.api_http import client_api
 
 
 def _build_model(model_name: str) -> OpenAILike:
@@ -25,6 +27,7 @@ def _build_model(model_name: str) -> OpenAILike:
         # diversi sullo STESSO input (visto: stessa newsletter SAFE 8/8 volte
         # ma UNSAFE un'ora prima). Un gate di sicurezza deve essere deterministico.
         temperature=0.0,
+        http_client=client_api(client_class=DefaultHttpxClient),
     )
 
 
