@@ -31,9 +31,9 @@ def test_failed_scan_remembers_leaving_the_repository(start, monkeypatch, tmp_pa
     plain = tmp_path / 'plain'
     plain.mkdir()
     client.repo = plain
-    client.bridge.call('bash', {'command': 'pwd'})
+    client.bridge.call('bash', {'command': 'cd ../plain'})
     assert 'no git repository' in cl.review_locations({})['location_measurement']
-    client.bridge.call('bash', {'command': 'pwd'})
+    client.bridge.call('bash', {'command': 'cd ../plain'})
     begin = len(client.calls)
     assert 'no git repository' in cl.review_locations({})['location_measurement']
     assert max(map(len, client.calls[begin:])) < 3000

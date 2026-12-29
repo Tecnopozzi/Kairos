@@ -17,7 +17,10 @@ def _build_tools(task: Task, ctx: UserContext) -> list:
 
 def handle(task: Task, ctx: UserContext) -> Result:
     agent = build_daimon_agent(ctx=ctx, instructions=_INSTRUCTIONS, tools=[], model_role="agent", name=NAME)
-    text = run_daimon_agent(agent, task_prompt(task), name=NAME, ctx=ctx) if agent else "No model available."
+    if agent is None:
+        return Result(task_id=task.id, status="problema", user_message="No model available.",
+                      data={"not_started": True})
+    text = run_daimon_agent(agent, task_prompt(task), name=NAME, ctx=ctx)
     return Result(task_id=task.id, status="info", user_message=text)
 
 SPEC = DaimonSpec(name=NAME, title="Demiurgo", nickname="the Planner",

@@ -1,4 +1,92 @@
-# Clients in front of the engine
+# Try it yourself
+
+Each folder is one proof. It runs on the Kairos version you have installed, with
+your model and your key, and writes the raw data next to the totals.
+
+| Proof | Question | Calls a model |
+|---|---|---|
+| [head_identity](head_identity/README.md) | Is the head of the prompt the same in every call? | no |
+| [head_fixed_vs_changing](head_fixed_vs_changing/README.md) | What does one changing line cost at the top of the prompt, and at the bottom? | yes |
+| [role_handoff](role_handoff/README.md) | How many tokens are processed again when roles take turns? | yes |
+| [turn_replay](turn_replay/README.md) | In one real turn, which part of each prompt is new? | yes |
+| [conversation_replay](conversation_replay/README.md) | How much of a recorded conversation comes from the cache, bare and behind Kairos? | yes |
+| [long_chat_cache](long_chat_cache/README.md) | What does a long chat cost, bare and behind Kairos? | yes |
+| [adherence](adherence/README.md) | Is an instruction at the bottom followed as well as one at the top? | yes |
+
+## Run them all
+
+From the root of the engine repository, after `uv sync --all-extras`:
+
+```sh
+uv run python examples/run_all.py --model any --dry-run     # no model: checks that everything works
+uv run python examples/run_all.py --model YOUR_MODEL_ID \
+  --base-url http://127.0.0.1:8080/v1 --kairos-url http://127.0.0.1:9201/v1
+```
+
+`--proofs role_handoff,adherence` runs a subset. Only `long_chat_cache` needs a
+Kairos you started yourself ([how](long_chat_cache/README.md#run-it)); the others
+use the installed engine directly.
+
+A local server with one slot and room for the longest prompts:
+
+```sh
+llama-server -m MODEL.gguf --port 8080 -np 1 -c 40960
+```
+
+A hosted API (the variable holds the key, the command only names it):
+
+```sh
+export OPENROUTER_API_KEY=...
+uv run python examples/run_all.py --model google/gemini-2.5-flash-lite \
+  --base-url https://openrouter.ai/api/v1 --api-key-env OPENROUTER_API_KEY \
+  --extra-body '{"provider": {"order": ["google-ai-studio"], "allow_fallbacks": false}}'
+```
+
+`--extra-body` is added to every request. Pinning one provider matters: a cache
+lives with one provider, and a request sent elsewhere finds nothing. Choose a
+model that does not think by default; the scripts ask for thinking off, and some
+cloud models ignore it. The model must accept several user messages in a row.
+
+## Expected cost and time
+
+Estimates, not measurements. Tokens are characters divided by four; prices are the
+OpenRouter list prices of 26 December 2026 for `google/gemini-2.5-flash-lite`
+($0.10 per million input tokens, $0.01 cached, $0.40 output); the cost is the
+upper bound, with no cache at all. GPU time assumes 600 prompt tokens and 30
+output tokens per second, what we saw with a 35B mixture-of-experts model on a
+consumer GPU; a small model that fits entirely in 12-16 GB is several times faster.
+
+| Proof | Prompt tokens sent | OpenRouter | Local GPU |
+|---|---|---|---|
+| head_identity | none | $0 | under a minute, no GPU |
+| head_fixed_vs_changing | 0.18 million | $0.02 | 6 minutes |
+| role_handoff | 0.8 million | $0.08 | 15 minutes |
+| turn_replay | 20,000-150,000 | below $0.02 | 2-10 minutes |
+| conversation_replay | 0.12 million | $0.02 | 6 minutes |
+| long_chat_cache | 0.56 million | $0.07 | 15-20 minutes |
+| adherence | 7 million | $0.75 | 3 hours 20 minutes |
+
+## Artefact
+
+Every proof writes one JSON file. `run_all.py` puts them in
+`results/<date>_<kairos-version>/` and never overwrites an earlier run.
+
+| Field | Content |
+|---|---|
+| `kairos_version` | version of the installed `kairos-engine` |
+| `git_sha`, `git_tree`, `git_dirty` | last commit of the engine folder, hash of its content, and whether it had local changes |
+| `model`, `server_host`, `date_utc`, `command` | what ran, where, when, with which command line |
+| `calls` | one record per model call: `usage` and `timings` exactly as the server returned them |
+| `totals` | sums computed from `calls` |
+| `error` | why the run stopped early, or null |
+
+Nothing is estimated in the artefact. Processed prompt tokens are the server's
+`timings.prompt_n` when it sends it (llama-server), otherwise prompt tokens minus
+cached tokens. If a server does not report cached tokens the run says so. Keys are
+never written. In `long_chat_cache` the version is that of the package on the
+machine running the script: run it where your Kairos runs.
+
+## Clients in front of the engine
 
 Ready configurations for clients that talk to `kairos-engine` through its
 OpenAI-compatible endpoint. Each folder has a short README and a config file.
@@ -22,7 +110,7 @@ on `http://127.0.0.1:9201/v1`, the key in `KAIROS_OPENAI_API_KEY`, and the
 model id `localrouter:my-model`. Replace `my-model` with an id that
 `/v1/models` returns, verbatim.
 
-## Try it without a model: the stub backend
+### Try it without a model: the stub backend
 
 [`_stub/stub_backend.py`](_stub/stub_backend.py) is a fake OpenAI-compatible
 model server (standard library only). It lists one model, `stub-model`, and

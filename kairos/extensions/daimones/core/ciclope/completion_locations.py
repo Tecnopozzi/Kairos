@@ -22,6 +22,8 @@ from typing import Any
 OUTPUT_LIMIT = 6000
 # Only the latest judge reasons travel with each review; all of them grew with every review.
 REASONS_LIMIT = 3000
+# Repository names that read as prose; a longer list stays on the client and other reasons scan again.
+PLAIN_NAMES_LIMIT = 3000
 # The interpreter word for client-side sh probes. On Windows (Git Bash) `python3` is often the
 # Microsoft Store alias, which exits 9009 without running anything, while `python` is the real
 # one: the probe runs whichever answers. Limit: a client with neither still gets no measurement.
@@ -168,8 +170,11 @@ def _named(text: str, name: str) -> bool:
     return bool(re.search(r'(?<![\w./])' + re.escape(name) + r'(?![\w/])', text))
 
 
-def scan(request: str, reasons: str, commands: list[str]) -> list[dict[str, Any]]:
-    """Measure HEAD versus the current tree. Execution means a recorded command names it."""
+def scan(request: str, reasons: str, commands: list[str], plain: set[str] | None = None) -> list[dict[str, Any]]:
+    """Measure HEAD versus the current tree. Execution means a recorded command names it.
+
+    ``plain`` collects the names searched here that `_code_names` cannot tell from prose.
+    """
     root = _git('rev-parse', '--show-toplevel').strip()
     if not root:
         return []
@@ -245,6 +250,10 @@ def scan(request: str, reasons: str, commands: list[str]) -> list[dict[str, Any]
                 facts.append({'kind': 'named_unmeasured', 'path': path, 'line': line, 'name': name,
                               'scope': '.'.join(scope), 'named_by': origins, 'in_diff': False,
                               'execution': 'no recorded execution command named this location'})
+    if plain is not None:
+        searched = {name for path in sources for name in (path, Path(path).name)}
+        searched.update(name for found in functions.values() for _, name, _, _ in found)
+        plain.update(name for name in searched if name not in _code_names(name))
     unique = {json.dumps(f, sort_keys=True): f for f in facts}
     # Apply the output limit after deriving each view: Ciclope's reasons
     # must not discard facts named only by the judge's request.
@@ -255,6 +264,22 @@ def _still_unmeasured(facts: list[dict[str, Any]], commands: list[str]) -> list[
     """Earlier facts minus the named locations a recorded command now names, as `scan` decides."""
     return [fact for fact in facts if fact.get('kind') != 'named_unmeasured' or not any(
         _named(c, fact.get('path', '')) or (fact.get('name') and _named(c, fact['name'])) for c in commands)]
+
+
+def _code_names(text: str) -> set[str]:
+    """Words of a prose text written as code: a path, a dotted, snake_case or camelCase name."""
+    return {word.rstrip('.') for word in re.findall(r'[\w./-]+', text)
+            if re.search(r'[^\W\d][./]+\w|_\w|[a-z][A-Z]', word)}
+
+
+def _names_new_location(reasons: str, scanned: str, plain: list[str] | None) -> bool:
+    """Whether ``reasons`` may name a location the last scan, made for ``scanned``, never looked for.
+
+    ``plain`` lists the repository names that read as prose (`release`), as that scan returned them;
+    without the list any other reason may name one.
+    """
+    return (plain is None or not _code_names(reasons) <= _code_names(scanned)
+            or any(_named(reasons, name) and not _named(scanned, name) for name in plain))
 
 
 def _request_view(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -337,7 +362,7 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
             executed.append(command)
     # The scan depends on the working tree: while its fingerprint is the one of the last scan, the
     # facts are the same and only commands run since then can make a named location measured.
-    # Other judge reasons name other locations: the scan is reused for the same reasons or for none.
+    # Other judge reasons may name other locations: only a name the last scan never looked for needs a new one.
     from kairos.core.verifica_completamento import (
         _SOURCE_DIFF_PROBE, _IN_GIT_MARK, DELIVERY_DIFF_PROBE, TEST_DIFF_PROBE, delivery_diff, read_delivery)
 
@@ -361,11 +386,13 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
     if failed and failed[0] == bridge.completed_calls:
         return failed[1]
     previous = bridge.completion_state.get('location_scan')
-    if tree is not None and previous and previous[0] == tree and reasons in ('', previous[1]):
-        return {'location_facts': _still_unmeasured(previous[2] if reasons == previous[1] else previous[3], executed),
-                'location_measurement': previous[4] + '; reused, working tree unchanged since that scan'}
     current = guardia_uscita._correnti.get()
     request = current.materiale_utente.rsplit('</client_instructions>', 1)[-1] if current else ''
+    if (tree is not None and previous and previous[0] == tree
+            and (reasons in ('', previous[1])
+                 or not _names_new_location(reasons, previous[1] + '\n' + request, previous[5]))):
+        return {'location_facts': _still_unmeasured(previous[2] if reasons else previous[3], executed),
+                'location_measurement': previous[4] + '; reused, working tree unchanged since that scan'}
     # Every review stays in the client's transcript for good: the scanner and the request are
     # written once per task to content-addressed client files, later reviews send only the payload.
     source = Path(__file__).read_text(encoding="utf-8")
@@ -448,7 +475,8 @@ def review_locations(state: dict[str, Any]) -> dict[str, Any]:
         if tree is not None:
             named = _printed(result, 'completion-location-request-facts')
             bridge.completion_state['location_scan'] = (
-                tree, reasons, measured, _request_view(measured) if named is None else named, measurement)
+                tree, reasons, measured, _request_view(measured) if named is None else named, measurement,
+                _printed(result, 'completion-location-plain-names'))
         return {'location_facts': measured, 'location_measurement': measurement}
     if not ceiling and client_command_limit(bridge):
         return review_locations(state)
@@ -474,7 +502,8 @@ if __name__ == '__main__':
                       else sys.argv[1])
     data['request'] = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
     data.setdefault('reasons', '')
-    facts = scan(**data)
+    plain: set[str] = set()
+    facts = scan(**data, plain=plain)
     kept = _bounded(facts)
     print('completion-location-facts: ' + json.dumps(kept, ensure_ascii=False))
     if len(kept) < len(facts):
@@ -483,3 +512,6 @@ if __name__ == '__main__':
             # Facts only the reasons name must not push out those the request names.
             print('completion-location-request-facts: '
                   + json.dumps(_bounded(_request_view(facts)), ensure_ascii=False))
+    names = json.dumps(sorted(plain), ensure_ascii=False, separators=(',', ':'))
+    if len(names) <= PLAIN_NAMES_LIMIT:
+        print('completion-location-plain-names: ' + names)

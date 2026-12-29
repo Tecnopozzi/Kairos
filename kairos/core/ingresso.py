@@ -40,7 +40,7 @@ def _spazio(argomenti: dict[str, Any], uscita: int | None = None) -> int | None:
     if uscita is None:
         uscita = max(8_000, config.MAX_TOKENS_DEDALO)
     if config.PROFILO == "locale":
-        contesto = min(contesto, config.CONTESTO_TOKEN)
+        contesto = config.finestra_contesto(contesto)
         return max(0, int((contesto - config.MARGINE_CONTESTO_TOKEN - uscita - riserva)
                           * config.CARATTERI_PER_TOKEN))
     return max(0, contesto - 2048 - uscita - riserva)

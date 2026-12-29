@@ -1,0 +1,37 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+______________________ test_replay_exact_bodies_and_math _______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-luca/pytest-19092/test_replay_exact_bodies_and_m0')
+
+    def test_replay_exact_bodies_and_math(tmp_path):
+        body = {"model": "capture", "messages": [{"role": "system", "content": "fixed"}],
+                "tools": [], "max_tokens": 16, "temperature": 0}
+        capture = {"versions": {}, "arms": {arm: [{"turn": 1, "role": "writer", "body": body}]
+                   for arm in ("openai_agents", "kairos", "plain_bare", "plain_kairos")}}
+        samples = [(100, 10, 90, 45), (120, 80, 40, 20), (50, 30, 20, 10), (60, 20, 40, 20)]
+        def respond(_body):
+            prompt, cache, processed, ms = samples.pop(0)
+            return {"usage": {"prompt_tokens": prompt, "completion_tokens": 1,
+                              "prompt_tokens_details": {"cached_tokens": 7}},
+                    "timings": {"cache_n": cache, "prompt_n": processed, "prompt_ms": ms}}
+        with proof.Proxy(measure=respond) as server:
+            result = proof.replay(capture, server.url, "real", dry_run=True)
+            assert server.bodies == [{**body, "model": "real"}] * 4
+        arms = result["totals"]["arms"]
+        assert arms["openai_agents"]["prompt_tokens"] == 100
+        assert arms["openai_agents"]["cached_tokens"] == 10
+        assert arms["openai_agents"]["recomputed_tokens"] == 90
+        assert arms["openai_agents"]["prompt_ms"] == 45
+>       assert arms["openai_agents"]["ratio_recomputed_over_kairos"] == 2.25
+E       assert 0.0 == 2.25
+
+test_framework_handoff_unit.py:43: AssertionError
+----------------------------- Captured stdout call -----------------------------
+replay openai_agents: 1 calls
+replay kairos: 1 calls
+replay plain_bare: 1 calls
+replay plain_kairos: 1 calls
+=========================== short test summary info ============================
+FAILED test_framework_handoff_unit.py::test_replay_exact_bodies_and_math - as...
+1 failed, 7 deselected in 1.28s

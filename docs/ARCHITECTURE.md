@@ -62,6 +62,12 @@ everyone.
 - On a local server, `kairos/core/llm.py:segnalibro_di_a` sends a one-token
   request at the start of a turn so that the server keeps a cache checkpoint
   right after A (switch: `KAIROS_SEGNALIBRO_A`, on by default).
+- After an answer to a request without tools, `kairos/extensions/channels/openai_bookmark.py`
+  sends the head and all history shells, the exchange just closed included, with one output token.
+  The server cached that exchange as «request, task, generated answer»; the next turn sends it as a
+  clean shell, and this call processes that shell while the user reads. No shell changes. Any new
+  request closes the call's connection, and it is not sent while another turn waits (switch:
+  `KAIROS_NEXT_TURN_BOOKMARK`).
 
 ### The tool header
 
@@ -96,7 +102,11 @@ one block**, not one by one, so the cache breaks rarely:
 `kairos/core/chat_session.py:_taglia_a_budget`.
 
 In the OpenAI endpoint, each client exchange becomes one shell:
-`kairos/extensions/channels/openai_api.py:_history`.
+`kairos/extensions/channels/openai_api.py:_history`. The shell opens with the
+question verbatim, the same bytes it had in RICHIESTA, and the answer follows as
+JSON (`_exchange_shell`). A prompt therefore repeats the previous one up to the
+end of the previous question. The answer is computed again once: it was
+generated after the task, and the task does not stay in the material.
 
 ### ORA: the volatile tail
 
@@ -352,6 +362,7 @@ call.
 | `KAIROS_GUSCI_NUOVI` | `1` | Shell engine on (one message per shell on local models). |
 | `KAIROS_CARATTERE_IN_D` | `1` | Voice and person instructions only in D's task. |
 | `KAIROS_SEGNALIBRO_A` | `1` | One-token request at turn start to keep a cache checkpoint after A (local only). |
+| `KAIROS_NEXT_TURN_BOOKMARK` | `auto` | One-token request after each answer that puts the next turn's prefix in the server's cache. `auto`: only when the server's replies carry llama.cpp `timings`. `1`: every `localrouter:` server, paid gateways included. `0`: never. Other providers never get it. |
 | `KAIROS_SEGNALIBRO_FINE_PROMPT` | `0` | One-token request before each local generation to place a checkpoint at the end of the prompt. Off by default: on a measured local run the cache already covered about 90% of the prompt, while the extra requests doubled the tokens sent. See `kairos/config.py` and `kairos/extensions/providers/localrouter.py`. |
 | `KAIROS_DEMIURGO_CORREGGE_DEDALO` | `1` | Planner checks each worker cycle and writes the next task. |
 | `KAIROS_DEMIURGO_SCRIVE_PROMPT` | `0` | Planner writes a fresh worker prompt with a bare head and a chosen tool subset. |

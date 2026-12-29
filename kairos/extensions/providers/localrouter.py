@@ -361,16 +361,29 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
         self._trasporto = trasporto
         self._osserva = osserva
         self._prefisso = threading.local()
+        self._contesti: dict[tuple[str, str], int] = {}  # last context read, by endpoint and model
 
-    def _contesto_modello(self, richiesta: httpx.Request, modello: str) -> int | None:
-        """Legge il contesto effettivo esposto dal gateway, mai quello teorico."""
+    def _contesto_modello(self, richiesta: httpx.Request, modello: str, *, fresh: bool = False) -> int | None:
+        """The context the gateway really serves, never the theoretical one.
+
+        It comes before every chat, so it must not cost one: the valid catalog answers first, a read
+        has the limit of a metadata read instead of the chat's, and a failed one keeps the last value.
+        ``fresh`` skips the catalog and asks the gateway.
+        """
+        from kairos.extensions.daimones.core.hodegos import hodegos
+
+        chiave = (str(richiesta.url), modello)
+        if not fresh and (noto := hodegos.cached_context(richiesta.url, modello)) is not None:
+            self._contesti[chiave] = noto
+            return noto
         headers = httpx.Headers(richiesta.headers)
         headers.pop("content-length", None)
         headers.pop("transfer-encoding", None)
         metadati = httpx.Request(
             "GET", richiesta.url.copy_with(
                 path=richiesta.url.path.removesuffix("chat/completions") + "models",
-            ), headers=headers, extensions=dict(richiesta.extensions),
+            ), headers=headers, extensions={
+                **richiesta.extensions, "timeout": httpx.Timeout(hodegos.CATALOG_READ_S).as_dict()},
         )
         try:
             risposta = self._trasporto.handle_request(metadati)
@@ -378,16 +391,61 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
                 risposta.read()
                 risposta.request = metadati
                 risposta.raise_for_status()
-                for voce in risposta.json().get("data", []):
-                    if voce.get("id") == modello:
-                        contesto = int(voce.get("context_length") or 0)
-                        if contesto > 0:
-                            return contesto
+                voci = risposta.json().get("data", [])
             finally:
                 risposta.close()
-        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-            logger.debug("effective context unavailable for %r", modello)
+            for voce in voci:
+                if voce.get("id") == modello:
+                    contesto = hodegos.finestra_servita(voce)
+                    if not contesto and len(voci) == 1:
+                        contesto = self._contesto_da_props(richiesta, headers)
+                    if contesto:
+                        self._contesti[chiave] = contesto
+                        return contesto
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+            logger.warning("effective context unavailable for %r (%s)", modello, type(exc).__name__)
+            return self._contesti.get(chiave)
         return None
+
+    def _contesto_da_props(self, richiesta: httpx.Request, headers: httpx.Headers) -> int | None:
+        """llama-server gives the window of its only model in /props, not in the list."""
+        from kairos.extensions.daimones.core.hodegos import hodegos
+
+        base = richiesta.url.path.removesuffix("chat/completions").removesuffix("v1/")
+        domanda = httpx.Request("GET", richiesta.url.copy_with(path=base + "props"),
+                                headers=headers, extensions={
+                                    **richiesta.extensions,
+                                    "timeout": httpx.Timeout(hodegos.CATALOG_READ_S).as_dict()})
+        risposta = self._trasporto.handle_request(domanda)
+        try:
+            risposta.read()
+            risposta.request = domanda
+            risposta.raise_for_status()
+            return hodegos.finestra_servita({}, risposta.json()) or None
+        finally:
+            risposta.close()
+
+    def _window_shrank(self, richiesta: httpx.Request, risposta: httpx.Response) -> bool:
+        """Whether a refused chat was sized for a window the gateway no longer serves.
+
+        The catalog stays valid for minutes: a gateway restarted with a smaller window would
+        refuse every chat until it expires. The stale catalog is dropped here.
+        """
+        from kairos.extensions.daimones.core.hodegos import hodegos
+
+        # 500 too: some servers answer a context overflow with it.
+        if risposta.status_code not in (400, 413, 500):
+            return False
+        model = str(json.loads(richiesta.content).get("model") or "")
+        used = self._contesti.get((str(richiesta.url), model))
+        if used is None:
+            return False
+        now = self._contesto_modello(richiesta, model, fresh=True)
+        if now is None or now >= used:
+            return False
+        logger.warning("context of %r shrank from %d to %d: resizing the refused call", model, used, now)
+        hodegos.invalida_catalogo()
+        return True
 
     def _limita_contesto(
         self, richiesta: httpx.Request, *, consenti_taglio: bool = True,
@@ -404,14 +462,8 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
             consenti_taglio = False
         vista = _VISTA_LAVORO_RIDUCIBILE.get() if recovery_enabled else None
         contesto = self._contesto_modello(richiesta, str(corpo.get("model") or ""))
-        if config.PROFILO == "locale":
-            contesto = min(contesto or config.CONTESTO_TOKEN, config.CONTESTO_TOKEN)
-        # Preserve the usable budget of a reserve-sized window, then grow the
-        # reserve continuously until it reaches its configured size.
-        margine = config.MARGINE_CONTESTO_TOKEN
-        if contesto is not None:
-            minimum_usable = margine - margine // 16
-            margine = min(margine, max(contesto // 16, contesto - minimum_usable))
+        contesto = config.finestra_contesto(contesto)
+        margine = config.MARGINE_CONTESTO_TOKEN if contesto is None else config.margine_contesto(contesto)
         campo_uscita = "max_completion_tokens" if corpo.get("max_completion_tokens") is not None else "max_tokens"
         limite = corpo.get(campo_uscita)
         uscita = int(8000 if limite is None else limite)
@@ -643,6 +695,11 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
         from kairos.core import llm
         if (richiesta.method == "POST"
                 and richiesta.url.path.endswith("/chat/completions")):
+            try:
+                inviato = str(json.loads(richiesta.content).get("model") or "")
+            except (ValueError, AttributeError):
+                inviato = ""
+            inferenze.call_sent(inviato)
             if client_tools.protected() and config.ANTILOOP_STREAM and not richiesta.extensions.get("kairos_segnalibro"):
                 from kairos.extensions.providers.aion_stream import risposta_antiloop
                 return risposta_antiloop(self._trasporto, richiesta)
@@ -652,7 +709,7 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
         return self._trasporto.handle_request(richiesta)
 
     def handle_request(self, richiesta):
-        prefisso = None
+        prefisso, originale = None, richiesta
         if richiesta.method == "POST" and richiesta.url.path.endswith("/chat/completions"):
             richiesta, prefisso = self._limita_contesto(richiesta)
         if self._genera(richiesta):
@@ -669,6 +726,10 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
             if config.SEGNALIBRO_FINE_PROMPT:
                 self._lascia_segnalibro(richiesta)
         risposta = self._invia(richiesta)
+        # Ends by itself: a second pass needs a window smaller than the one just read.
+        if prefisso is not None and self._window_shrank(richiesta, risposta):
+            risposta.close()
+            return self.handle_request(originale)
         risposta.extensions.setdefault("kairos_richiesta_effettiva", richiesta)
         if (prefisso is not None and risposta.status_code < 400
                 and (not _VISTA_LAVORO_RIDUCIBILE.get()
@@ -811,7 +872,7 @@ def _client_localrouter(*, transport=None):
     import httpx
 
     from kairos.extensions.daimones.core.cliduco import cliduco as _cliduco
-    from kairos.extensions.observability import traccia_gusci
+    from kairos.extensions.observability import inferenze, traccia_gusci
 
     def _prima(richiesta: httpx.Request) -> None:
         # Cliduco sul filo (dopo Outis sui messaggi): togli chiavi dal body.
@@ -831,6 +892,8 @@ def _client_localrouter(*, transport=None):
             corpo = risposta.json()
         except ValueError:
             corpo = risposta.text
+        if risposta.status_code >= 500:
+            inferenze.call_sent()  # a failed server may still have billed: its error reply is no proof
         traccia_gusci.registra_richiesta(
             richiesta, corpo, url=str(effettiva.url),
             ms=(time.monotonic() - effettiva.extensions.get("kairos_inizio", time.monotonic())) * 1000,

@@ -47,10 +47,11 @@ server the engine forwards to.
 |---|---|
 | `KAIROS_OPENAI_API_KEY` | Required, at least 16 characters. Any secret string you choose; clients send it as `Authorization: Bearer <key>`. |
 | `LOCALROUTER_API_BASE` | Base URL of an OpenAI-compatible model server (llama.cpp, vLLM, LM Studio, Ollama, a gateway). With or without a trailing `/v1`. |
-| `LOCALROUTER_API_KEY` | Key for that server, if it needs one. |
+| `LOCALROUTER_API_KEY` | Key for that server, if it needs one. Leave it unset or empty otherwise. |
 | `KAIROS_OPENAI_HOST`, `KAIROS_OPENAI_PORT` | Listen address. Default `127.0.0.1:9201`. |
 | `KAIROS_PROJECT_DIR` | Where the engine keeps `.env`, `config/` and its runtime data. Default: `~/.local/share/kairos` (`%LOCALAPPDATA%\kairos` on Windows). |
 | `KAIROS_DATA_DIR` | Runtime data (SQLite DB, logs, traces). Default: `$KAIROS_PROJECT_DIR/data`. |
+| `KAIROS_CONTESTO_TOKEN` | Context window to use, in tokens. By default the engine reads it from the model server (`context_length`, `max_model_len`, or `/props` of llama-server); set this if the server declares nothing or to use less than it declares. |
 | `KAIROS_OPENAI_MAX_BODY_BYTES` | Largest request body accepted; larger ones get HTTP 413. Default 8 MiB. |
 | `KAIROS_OPENAI_CACHE_MAX_BYTES` | Memory cap of the conversation cache; the oldest idle conversations are dropped first. Default 64 MiB. |
 | `KAIROS_REGISTRO` | Production log of model calls under `$KAIROS_DATA_DIR/registro`: prompts and answers, with known keys and secret-looking values masked, kept `KAIROS_REGISTRO_ORE` hours (default 24). On by default; `0` turns it off. |
@@ -140,6 +141,10 @@ Requests that carry `tools` go through the full engine
 model call the client's tools and checks the result before answering.
 Requests without tools get a direct answer.
 
+The `usage` of an answer is the sum of what the provider reported for every
+model call behind it, with the provider's `cost` when each call has one. Send
+`"usage": {"calls": true}` to also get the list of those calls.
+
 The client's tools often use `bash`, `printf` or `mv`; those need a POSIX
 shell on the **client** machine. The engine itself does not depend on the
 client's shell.
@@ -169,6 +174,7 @@ client's shell.
 
 ## Experiments
 
+- [Try it yourself](examples/README.md): five proofs you can run with your own model or key, one command for all.
 - [Opus 5.5 on Terminal-Bench 2.1 `video-processing`](appendix/opus-5.5-video-processing/README.md): the same model, bare and inside Kairos, measured run by run.
 
 ## Development

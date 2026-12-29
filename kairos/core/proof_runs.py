@@ -432,10 +432,21 @@ def recorded_edits(history: Sequence[dict[str, Any]]) -> list[list[str] | None]:
     return known[id(history)][1]
 
 
-def _source_edit_steps(history: Sequence[dict[str, Any]]) -> list[int]:
+def _uncleared_edits(history: Sequence[dict[str, Any]]) -> list[int]:
+    """Steps that wrote source or an unknown destination, less those Git showed harmless."""
     targets = _all_targets(history)
-    return [step for step, paths in enumerate(recorded_edits(history), 1)
-            if paths is not None and _source_edit(paths, targets)]
+    return [step for step, (record, paths) in enumerate(zip(history, recorded_edits(history)), 1)
+            if paths is not None and _source_edit(paths, targets) and not record.get('tracked_source_unchanged')]
+
+
+def _source_edit_steps(history: Sequence[dict[str, Any]]) -> list[int]:
+    """The source edits, the one definition: the first ends the original code, proofs run after the last.
+
+    Work made only of writes outside tracked source has no other edits than those.
+    """
+    targets = _all_targets(history)
+    return _uncleared_edits(history) or [step for step, paths in enumerate(recorded_edits(history), 1)
+                                         if paths is not None and _source_edit(paths, targets)]
 
 
 _HEREDOC_BODY = re.compile(r"(?ms)(?<!<)<<-?(?!<)\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2[ \t]*$")
@@ -863,7 +874,7 @@ def runs_repository_code(record: dict[str, Any], history: Sequence[dict[str, Any
                     modules.extend(a.name for a in node.names)
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     modules.append(node.module)
-        elif len(argv) > 1 and not argv[1].startswith('-'):
+        elif len(argv) > 1 and not argv[1].startswith(('-', '<')):
             if _tracked_by_git([argv[1]], cwd=cwd) is True:
                 return True
         for module in modules:
@@ -990,8 +1001,12 @@ def _tracked_by_git(paths: list[str], strict: bool = False, cwd: str = '') -> bo
     Fail-safe: an answer Git could not give (no git, dubious ownership, a path the probe cannot
     place) is None, never False.
     Windows ceiling: a PowerShell/cmd client gets no probe, so a new file written whole is never
-    refused there, even when it overwrites tracked source, and an edit of a system path always is.
+    refused there, even when it overwrites tracked source. No earlier write is measured either:
+    only an in-place edit of a named file opens the gate after it. After any other write the next
+    edit, of a system path too, waits for one check, which counts even if that write had changed
+    the source.
     """
+    from kairos.core.client_tools import active, cached_diff_probe
     from kairos.core.router_engine import _client_probe
 
     # Git Bash reads C:/x as it is; on a POSIX client the drive is missing and the answer is unknown.
@@ -1017,7 +1032,7 @@ def _tracked_by_git(paths: list[str], strict: bool = False, cwd: str = '') -> bo
             probe += f'_k_w .; case $? in 0) echo {mark};; 2) echo {unknown};; esac; '
     # A directory that cannot be entered prints no mark: unmeasured.
     probe = (f'cd -- {shlex.quote(cwd)} && ' if cwd else '') + '{ ' + probe + 'echo ' + shlex.quote(_PROBED_MARK) + '; }'
-    output = _client_probe(probe) or ''
+    output = (cached_diff_probe(probe) if active() is not None else _client_probe(probe)) or ''
     if _PROBED_MARK not in output:
         return None
     return True if _TRACKED_MARK in output else None if _UNKNOWN_MARK in output else False
@@ -1046,6 +1061,107 @@ def _measured_source_paths(arguments: dict[str, Any]) -> set[str] | None:
     return {p for p in paths if p}
 
 
+def _reads_only(record: dict[str, Any], paths: list[str] | None) -> bool:
+    from kairos.core.verifica_completamento import _read_only
+
+    segments = [argv for segment in _shell_segments(recorded_command(record)) or [] if (argv := _unwrap(segment))]
+    return paths is None and bool(segments) and all(_read_only(argv) for argv in segments)
+
+
+# After these a clean diff says nothing about what the same command wrote before.
+_MOVES_THE_BASE = re.compile(r'\bgit\b[^\n;&|]*\b(?:commit|stash|checkout|restore|reset|switch|merge|rebase|am|'
+                             r'pull|cherry-pick|revert)\b')
+
+
+def _left_source_unchanged(record: dict[str, Any], paths: list[str], targets: set[str]) -> bool | None:
+    """Whether the client's Git, asked right after this write, shows no tracked source file changed.
+
+    False only when a change of tracked source is established; None = not measured.
+    Ceiling: a computed path inside another repository is not seen; a named one is asked there.
+    """
+    arguments, command = _recorded_arguments(record), recorded_command(record)
+    segments = _shell_segments(command)
+    if segments is None or _MOVES_THE_BASE.search(command):
+        return None
+    directory, leading, below = str(arguments.get('cwd') or arguments.get('workdir') or ''), True, ''
+    for argv in segments:
+        if argv[:1] != ['cd']:
+            leading = False
+        elif leading and len(argv) == 2:
+            directory = posixpath.join(directory, argv[1])
+        else:
+            # The diff covers the whole repository: a directory below the measured one is in it.
+            below = posixpath.normpath(posixpath.join(below, argv[1])) if len(argv) == 2 else '..'
+            if re.match(r'/|~|-|\.\.(?:/|$)|[A-Za-z]:', below) or re.search(r'[$`\\]', below):
+                return None  # Written from a directory the measurement does not enter.
+    changed = _measured_source_paths(arguments)
+    if changed is None:
+        return None
+    if any(not _proof_path(p, targets) for p in changed):
+        return False
+    # The diff covers one repository: a path outside its directory is asked from its own.
+    inside = posixpath.normpath(directory) + '/' if directory.startswith('/') else None
+    elsewhere = [p for p in paths if p and not _proof_path(p, targets)
+                 and re.match(r'/|~|\.\.|[A-Za-z]:', p) and not (inside and p.startswith(inside))]
+    if not elsewhere:
+        return True
+    if below and any(p.startswith('..') for p in elsewhere):
+        return None  # Relative to a directory the probe does not enter.
+    tracked = _tracked_by_git(elsewhere, cwd=directory)
+    if tracked and _passed(record) is False:
+        return None  # A failed command may have written nothing.
+    return None if tracked is None else not tracked
+
+
+def _edited_in_place(history: Sequence[dict[str, Any]], targets: set[str]) -> bool:
+    """Whether a command that did not fail edited in place a named source file the worker had not created.
+
+    Such a command needs an existing file: without Git's answer it is still a change, unlike a file
+    written whole.
+    """
+    created: set[str] = set()
+    for record, paths in zip(history, recorded_edits(history)):
+        if paths is None:
+            continue
+        arguments, edited = _recorded_arguments(record), set()
+        tool = str(record.get('strumento', '')).rsplit('.', 1)[-1]
+        key = next((k for k in ('command', 'comando', 'cmd') if arguments.get(k)), 'command')
+        for argv in map(_unwrap, _shell_segments(recorded_command(record)) or [[tool]]):
+            name = argv[0].rsplit('/', 1)[-1] if argv else ''
+            if (name in ('sed', 'perl') and any(re.match(r'-[a-zA-Z]*i|--in-place', a) for a in argv[1:])
+                    or {name, tool} & {'str_replace', 'insert', 'edit', 'replace', 'edit_file', 'replace_file'}):
+                edited.update(_written({**record, 'argomenti': {**arguments, key: shlex.join(argv)}}))
+        if _passed(record) is not False and any(not _proof_path(p, targets) for p in edited - created if p):
+            return True
+        created.update(p for p in paths if p not in edited)
+    return False
+
+
+def _measure_first_write(state: dict[str, Any], trial: list[dict[str, Any]]) -> None:
+    """Record whether the earliest write that may have edited source left it unchanged.
+
+    Asked before the next command that may touch the tree: a clean diff taken later could hide a
+    change made and reverted. One write after another, until one stays a boundary. A missing answer
+    is asked once more at the following step, if the command in between wrote nothing it shows.
+    Ceiling: a script in between that reverts the change unseen passes for no change.
+    """
+    if state.get('original_code_ended') or not (steps := _uncleared_edits(trial)) or steps[0] == len(trial):
+        return
+    step, edits = steps[0], recorded_edits(trial)
+    if _reads_only(trial[-1], edits[-1]):
+        return
+    record = trial[step - 1]
+    asked = 'tracked_source_unchanged' in record
+    if asked and any(paths is not None or _MOVES_THE_BASE.search(recorded_command(between))
+                     for between, paths in zip(trial[step:-1], edits[step:-1])):
+        unchanged = None
+    else:
+        unchanged = _left_source_unchanged(record, edits[step - 1] or [], _all_targets(trial))
+    record['tracked_source_unchanged'] = unchanged
+    if unchanged is False or (unchanged is None and asked):
+        state['original_code_ended'] = True
+
+
 @_one_edit_reading
 def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, Any]) -> str:
     """Wait for an observation of the original behaviour before the first source edit.
@@ -1053,6 +1169,17 @@ def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, An
     Facts only: which runs on the original code exist and why none of them counts.
     Repeating a rejected edit never replaces the missing measurement.
     """
+    if state.get('first_edit_passed') and state.get('original_code_ended'):
+        return ''
+    history = state.get('completion_history', [])
+    trial = [*history, {'strumento': tool, 'argomenti': dict(arguments), 'esito': ''}]
+    edits = edit_paths(trial)
+    # Each record is read from those before it only: the history's own edits are this prefix.
+    if (known := _EDITS.get()) is not None:
+        known[id(history)] = (history, edits[:-1])
+        known[id(trial)] = (trial, edits)
+    # With the gate open too: delivery needs the write that ended the original code.
+    _measure_first_write(state, trial)
     if state.get('first_edit_passed'):
         return ''
     from kairos.extensions.daimones.core.ciclope.ciclope_guard import writes_files
@@ -1069,17 +1196,18 @@ def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, An
     inline = bool(programs) and all(_python(argv) and argv[1:2] == ['-c'] for argv in programs)
     if inline and not writes_files(tool, arguments):
         return ''
-    history = state.get('completion_history', [])
-    trial = [*history, {'strumento': tool, 'argomenti': dict(arguments), 'esito': ''}]
-    edits = edit_paths(trial)
-    # Each record is read from those before it only: the history's own edits are this prefix.
-    if (known := _EDITS.get()) is not None:
-        known[id(history)] = (history, edits[:-1])
     paths = edits[-1]
     targets = _all_targets(trial)
     if not _identified_source_edit(paths, targets):
         return ''
-    runs = original_checks(history)
+    # Judged with this edit in place: every run before the first source edit saw the original code.
+    # A write nobody could measure neither opens the gate nor voids the checks after it, or no check
+    # could ever open it. Here only: at delivery that write still ends the original code.
+    judged = [*({**record, 'tracked_source_unchanged': True}
+                if record.get('tracked_source_unchanged') is not False else record for record in history), trial[-1]]
+    if known is not None:
+        known[id(judged)] = (judged, edits)
+    runs = original_checks(judged)
     # A recorded crash inside the source is enough to start repairing it. Value assertions
     # still govern reproduction_pair and delivery: this permission certifies no final result.
     latest = {_check_command(run['command']): run for run in runs}
@@ -1103,15 +1231,19 @@ def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, An
             observed |= any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                             and n.func.id == 'print' and any(not isinstance(a, ast.Constant) for a in n.args)
                             for n in ast.walk(tree))
-    if red_proofs(history) or source_crash or observed:
+    if red_proofs(judged) or source_crash or observed:
         state['first_edit_passed'] = True
         return ''
     # Opaque scripts and patch tools may have changed source without exposing
     # their write paths. Ask the client before claiming no source has changed.
     changed = _measured_source_paths(arguments) if history else None
-    previous_edit = (any(not _proof_path(p, targets) for p in changed) if changed is not None else
-                     any(_identified_source_edit(written, targets) and _passed(record) is not False
-                         for record, written in zip(history, recorded_edits(history))))
+    # Only an established change opens the gate: after it no later check could satisfy it.
+    # Ceiling: the diff does not tell who changed the file. Tracked source already modified before
+    # the turn opens the gate without a check. So does, on a client that cannot measure, an earlier
+    # in-place edit of an untracked file the worker did not create.
+    previous_edit = (any(not _proof_path(p, targets) for p in changed or ())
+                     or any(record.get('tracked_source_unchanged') is False for record in history)
+                     or changed is None and _edited_in_place(history, targets))
     if previous_edit:
         state['first_edit_passed'] = True
         return ''
@@ -1146,7 +1278,9 @@ def first_edit_refusal(state: dict[str, Any], tool: str, arguments: dict[str, An
     target = ', '.join(p for p in paths if p and not _proof_path(p, targets)) or '(unknown file)'
     # external-task, first cured runs: told only the condition, the worker rewrote the same edit in
     # another form; it needs the form the engine measures, as a fact.
-    return (f"NOT EXECUTED: this command changes {target}, a source file, and no source file has changed yet.\n"
+    return (f"NOT EXECUTED: this command changes {target}, a source file, and "
+            + ('no source file has changed yet.\n' if changed is not None or not history else
+               'whether an earlier command changed one could not be measured.\n') +
             'Missing: one check comparing the requested result on the original code '
             '(e.g. `assert actual == expected` or `assert actual.equals(expected)`), '
             'with a recorded behaviour failure (traceback or failed test, including a crash before the assertion), '
@@ -1190,7 +1324,7 @@ def requirement_proof_facts(request: str, history: list[dict[str, Any]], diff: s
     sources: dict[str, list[str]] = {}
     whole: set[str] = set()
     written_at: dict[str, int] = {}
-    source_edits: list[int] = []
+    source_edits = _source_edit_steps(history)
     worker_files: set[str] = set()
     for step, (record, paths) in enumerate(zip(history, recorded_edits(history)), 1):
         command, arguments = recorded_command(record), _recorded_arguments(record)
@@ -1199,8 +1333,6 @@ def requirement_proof_facts(request: str, history: list[dict[str, Any]], diff: s
         worker_files.update(p for p in _written(record) if command == 'create' or _heredoc(command))
         for path in paths:
             written_at.setdefault(path, step)
-        if _source_edit(paths, targets):
-            source_edits.append(step)
         path = posixpath.normpath(str(arguments.get('path') or '').replace('\\', '/'))
         if command == 'create' and isinstance(arguments.get('file_text'), str):
             sources[path] = [arguments['file_text']]

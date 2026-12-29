@@ -28,8 +28,8 @@ def test_hodegos_chiave_vuota_niente_authorization(monkeypatch):
 
     _via_mock(monkeypatch, "get", handler)
     modelli = hodegos._fetch_localrouter("casa", "http://local.test", "")
-    assert len(visti) == 1
-    assert "authorization" not in {k.lower() for k in visti[0].headers.keys()}
+    assert [r.url.path for r in visti] == ["/v1/models", "/props"]  # catalog, then the server's window
+    assert not any("authorization" in r.headers for r in visti)
     assert [m.id for m in modelli] == ["unit-model"]
 
 
@@ -42,8 +42,8 @@ def test_hodegos_chiave_solo_spazi_niente_authorization(monkeypatch):
 
     _via_mock(monkeypatch, "get", handler)
     modelli = hodegos._fetch_localrouter("casa", "http://local.test", "   ")
-    assert len(visti) == 1
-    assert "authorization" not in {k.lower() for k in visti[0].headers.keys()}
+    assert [r.url.path for r in visti] == ["/v1/models", "/props"]  # catalog, then the server's window
+    assert not any("authorization" in r.headers for r in visti)
     assert [m.id for m in modelli] == ["unit-model"]
 
 

@@ -774,6 +774,10 @@ def build_model(model_id: str) -> Any:
     spec = registries.get_provider(prefix)
     if spec.build_model is None:
         raise RuntimeError(f"Provider '{prefix}' non espone un modello Agno")
+    if prefix != "localrouter":
+        from kairos.extensions.observability import inferenze
+
+        inferenze.unpriced_model()
     model = spec.build_model(name)
     from kairos.extensions.daimones.core.hodegos import hodegos
 
@@ -1645,6 +1649,8 @@ def _complete_one(model_id: str, prompt: str, system: str,
             testa_kwargs["tools"] = tools
         if tool_choice is not None:
             testa_kwargs["tool_choice"] = tool_choice
+        if prefix != "localrouter":
+            inferenze.unpriced_model()
         if prefix == "localrouter":
             if messaggi_prima is not None:
                 testa_kwargs["messaggi_prima"] = messaggi_prima

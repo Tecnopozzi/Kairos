@@ -45,6 +45,29 @@ def test_header_cd_is_resolved_once() -> None:
     assert texts == {'/w/sub/t.py': _BODY}
 
 
+@pytest.mark.parametrize('stdin', [
+    "<< 'EOF'\nprint(1)\nEOF", '<<EOF\nprint(1)\nEOF',
+    '<<< "print(1)"', '<<<"print(1)"', '< input.py', '<input.py',
+])
+@pytest.mark.parametrize('interpreter', ['python3', 'sh'])
+def test_stdin_redirection_is_not_a_script_file(
+        monkeypatch: pytest.MonkeyPatch, stdin: str, interpreter: str) -> None:
+    probed: list[list[str]] = []
+    monkeypatch.setattr(proof_runs, '_measured_source_paths', lambda arguments: set())
+
+    def tracked(paths: list[str], **kwargs: Any) -> bool:
+        probed.append(paths)
+        return True
+
+    monkeypatch.setattr(proof_runs, '_tracked_by_git', tracked)
+    record = {'strumento': 'bash', 'argomenti': {'command': f'{interpreter} {stdin}'}}
+    assert proof_runs.runs_repository_code(record, []) is False
+    assert probed == []
+    record['argomenti']['command'] = f'{interpreter} input.py'
+    assert proof_runs.runs_repository_code(record, []) is True
+    assert probed == [['input.py']]
+
+
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True)
 

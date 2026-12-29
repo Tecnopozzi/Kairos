@@ -19,7 +19,8 @@ class _Net:
 
     def get(self, url: str, **_: Any) -> httpx.Response:
         host = httpx.URL(url).host
-        self.calls.append(host)
+        if httpx.URL(url).path != '/props':  # the window read that follows a good catalog
+            self.calls.append(host)
         if host in self.down:
             raise httpx.ReadTimeout('slow')
         body = {'data': [{'id': f'm-{host}'}]} if self.payload is None else self.payload
@@ -76,7 +77,7 @@ def test_only_the_failed_server_of_the_pool_is_read_again(net: _Net) -> None:
     net.down = set()
     net.now += hodegos.CATALOG_FAILURE_TTL
     assert _ids('localrouter') == ['m-a', 'm-b']
-    assert net.calls == ['a', 'b', 'b']
+    assert net.calls == ['a', 'b', 'b', 'b']  # the silent read of b is tried once more, then b alone is read again
 
 
 @pytest.mark.parametrize('server', [None, 'a'])

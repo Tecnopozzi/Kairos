@@ -57,8 +57,8 @@ def workspace(tmp_path: Path, monkeypatch: Any, clean_registries: Any) -> Path:
 
 
 def _turn(repo: Path, commands: list[str], *, structured: bool = False, terminal_prompt: bool = False,
-          executions: list[tuple[str, int]] | None = None, clip_probes: bool = False
-          ) -> tuple[list[str], list[str], str]:
+          executions: list[tuple[str, int]] | None = None, clip_probes: bool = False,
+          histories: list[list[dict[str, Any]]] | None = None) -> tuple[list[str], list[str], str]:
     """Only inference is scripted; the bridge records real client outputs itself."""
     bridge = client_tools.ClientBridge(tools=[_TOOL])
     bridge.terminal_contract = ('bash_terminal', 'command', 'submit')
@@ -132,6 +132,8 @@ def _turn(repo: Path, commands: list[str], *, structured: bool = False, terminal
     finally:
         traccia_gusci.fine_turno()
         client_tools.BRIDGE.reset(token)
+        if histories is not None:
+            histories.append(bridge.completion_state.get('completion_history', []))
     return answers, sent, last_failure
 
 
@@ -582,3 +584,190 @@ def test_chained_closing_submit_holds_delivery(workspace: Path, monkeypatch: Any
     assert resumed and 'whole command' in resumed[0], resumed
     assert delivered[-1] == 'submit' and delivered.count('submit') == 1, delivered
     assert not any('&&' in command for command in delivered), delivered
+
+
+_NEW_FILE = "cat > schema.json << 'EOF'\n{}\nEOF"  # untracked
+
+
+@pytest.mark.parametrize('prior', [
+    _NEW_FILE,
+    _python("p = 'note' + '.txt'; open(p, 'w').write('x')"),  # unnamed destination
+])
+@pytest.mark.parametrize('check', [_REPRO, 'PYTHONPATH=src ' + _python(_OBSERVE)])
+def test_write_outside_tracked_source_keeps_later_checks_on_the_original_code(
+        workspace: Path, prior: str, check: str) -> None:
+    answers, sent, _ = _turn(workspace, [prior, check, _EDIT], terminal_prompt=True)
+    assert sent[-1] == _EDIT and prior in sent, answers
+    assert 'VALUE = 2' in (workspace / 'src/widget/__init__.py').read_text(encoding='utf-8')
+
+
+def test_red_check_after_a_new_file_still_counts_at_delivery(workspace: Path) -> None:
+    from kairos.core.proof_runs import reproduction_pair
+
+    histories: list[list[dict[str, Any]]] = []
+    answers, _, _ = _turn(workspace, [_NEW_FILE, _REPRO, _EDIT, _REPRO, 'submit'],
+                          structured=True, histories=histories)
+    pair = reproduction_pair(histories[0])
+    assert [run['step'] for run in pair['red_on_original']] == [2]
+    assert pair['last_source_edit'] == 3 and len(pair['passing_after_last_edit']) == 1
+    assert answers[-1].startswith('DELIVERED'), answers[-1]
+
+
+def test_new_file_without_any_check_does_not_open_the_first_edit(workspace: Path) -> None:
+    answers, sent, _ = _turn(workspace, [_NEW_FILE, _EDIT], terminal_prompt=True)
+    assert _NEW_FILE in sent and _EDIT not in sent
+    assert answers[-1].startswith('NOT EXECUTED:'), answers
+
+
+_COMPUTED_SOURCE = _python("p = 'src/widget/' + '__init__.py'; open(p, 'w').write('VALUE = 3\\n')")
+
+
+@pytest.mark.parametrize('between', [[], ['cat src/widget/__init__.py'], ['git checkout -- src']])
+def test_unknown_write_that_changed_source_ends_the_original_code(workspace: Path, between: list[str]) -> None:
+    from kairos.core.proof_runs import on_original_code, reproduction_pair
+
+    edit = "sed -i 's/VALUE = [13]/VALUE = 2/' src/widget/__init__.py"
+    histories: list[list[dict[str, Any]]] = []
+    answers, sent, _ = _turn(workspace, [_COMPUTED_SOURCE, *between, _REPRO, edit, _REPRO],
+                             structured=True, histories=histories)
+    assert edit in sent, answers
+    assert not any(on_original_code(histories[0])), answers
+    assert reproduction_pair(histories[0])['red_on_original'] == []
+
+
+def test_regression_after_an_unknown_source_write_is_not_preexisting(workspace: Path) -> None:
+    from kairos.core.verifica_completamento import regressions
+
+    (workspace / 'test_widget.py').write_text(
+        'def test_value():\n    from widget import VALUE\n    assert VALUE < 3\n', encoding='utf-8')
+    subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qam', 'keep'],
+                   cwd=workspace, check=True, capture_output=True)
+    suite = f'PYTHONPATH=src {PYTHON} -m pytest -q -p no:cacheprovider test_widget.py'
+    edit = "sed -i 's/VALUE = 3/VALUE = 4/' src/widget/__init__.py"
+    histories: list[list[dict[str, Any]]] = []
+    answers, sent, _ = _turn(workspace, [suite, _COMPUTED_SOURCE, suite, edit, suite],
+                             structured=True, histories=histories)
+    assert edit in sent, answers
+    assert regressions(histories[0]), answers
+
+
+def test_replacement_file_moved_onto_source_ends_the_original_code_at_the_move(workspace: Path) -> None:
+    from kairos.core.proof_runs import reproduction_pair
+
+    create = "cat > replacement.txt << 'EOF'\nVALUE = 2\nEOF"
+    move = 'mv replacement.txt src/widget/__init__.py'
+    histories: list[list[dict[str, Any]]] = []
+    answers, _, _ = _turn(workspace, ['PYTHONPATH=src ' + _python(_OBSERVE), create, _REPRO, move, _REPRO, 'submit'],
+                          structured=True, histories=histories)
+    pair = reproduction_pair(histories[0])
+    assert [run['step'] for run in pair['red_on_original']] == [3], answers
+    assert pair['last_source_edit'] == 4 and len(pair['passing_after_last_edit']) == 1
+    assert answers[-1].startswith('DELIVERED'), answers[-1]
+
+
+def test_write_committed_by_the_same_command_ends_the_original_code(workspace: Path) -> None:
+    from kairos.core.proof_runs import on_original_code
+
+    commit = _COMPUTED_SOURCE + ' && git -c user.name=Test -c user.email=test@example.test commit -qam change'
+    histories: list[list[dict[str, Any]]] = []
+    answers, _, _ = _turn(workspace, [commit, _REPRO, _EDIT.replace('= 1', '= 3')], structured=True, histories=histories)
+    assert not any(on_original_code(histories[0])), answers
+
+
+def test_named_write_in_another_repository_ends_the_original_code(workspace: Path) -> None:
+    from kairos.core.proof_runs import reproduction_pair
+
+    other = workspace.parent / 'other'
+    other.mkdir()
+    (other / 'mod.txt').write_text('1\n', encoding='utf-8')
+    for args in (['init', '-q'], ['add', '.'],
+                 ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'base']):
+        subprocess.run(['git', *args], cwd=other, check=True, capture_output=True)
+    histories: list[list[dict[str, Any]]] = []
+    answers, _, _ = _turn(workspace, [
+        'PYTHONPATH=src ' + _python(_OBSERVE), "cat > ../other/mod.txt << 'EOF'\n2\nEOF", _REPRO, _EDIT, _REPRO],
+        structured=True, histories=histories)
+    assert reproduction_pair(histories[0])['red_on_original'] == [], answers
+
+
+_BELOW = "mkdir -p scratch && cd scratch && cat > notes.json <<'EOF'\n{}\nEOF"
+
+
+def test_new_file_after_a_cd_does_not_open_the_first_edit(workspace: Path) -> None:
+    answers, sent, _ = _turn(workspace, [_BELOW, _EDIT], terminal_prompt=True)
+    assert _BELOW in sent and _EDIT not in sent, answers
+    assert answers[-1].startswith('NOT EXECUTED:'), answers
+
+
+def test_check_after_a_new_file_below_a_cd_is_on_the_original_code(workspace: Path) -> None:
+    from kairos.core.proof_runs import reproduction_pair
+
+    histories: list[list[dict[str, Any]]] = []
+    answers, sent, _ = _turn(workspace, [_BELOW, _REPRO, _EDIT, _REPRO], structured=True, histories=histories)
+    assert _EDIT in sent, answers
+    assert [run['step'] for run in reproduction_pair(histories[0])['red_on_original']] == [2], answers
+
+
+_UNMEASURED = _python("p = 'note' + '.txt'; open(p, 'w').write('x')") + ' && cd "$PWD"'
+
+
+@pytest.mark.parametrize('clip_probes', [False, True])
+def test_unmeasured_write_waits_for_a_check_and_never_blocks_for_good(workspace: Path, clip_probes: bool) -> None:
+    from kairos.core.proof_runs import on_original_code
+
+    prior = _NEW_FILE if clip_probes else _UNMEASURED
+    histories: list[list[dict[str, Any]]] = []
+    answers, sent, _ = _turn(workspace, [prior, _EDIT, _REPRO, _EDIT], structured=True,
+                             clip_probes=clip_probes, histories=histories)
+    assert ('could not be measured' in answers[1]) == clip_probes, answers
+    assert answers[1].startswith('NOT EXECUTED:') and sent.count(_EDIT) == 1, answers
+    assert not any(on_original_code(histories[0])[1:]), answers  # Delivery keeps the unmeasured write as a boundary.
+
+
+def test_missing_measurement_is_asked_again_at_the_next_step(workspace: Path, monkeypatch: Any) -> None:
+    from kairos.core.proof_runs import reproduction_pair
+
+    real, replies = client_tools.cached_diff_probe, []
+
+    def first_lost(command: str) -> str | None:
+        replies.append(command)
+        return None if len(replies) == 1 else real(command)
+
+    monkeypatch.setattr(client_tools, 'cached_diff_probe', first_lost)
+    histories: list[list[dict[str, Any]]] = []
+    answers, sent, _ = _turn(workspace, [_NEW_FILE, _REPRO, _EDIT, _REPRO], structured=True, histories=histories)
+    assert _EDIT in sent, answers
+    assert [run['step'] for run in reproduction_pair(histories[0])['red_on_original']] == [2], answers
+
+
+def test_late_clean_diff_does_not_clear_a_reverted_write(workspace: Path, monkeypatch: Any) -> None:
+    from kairos.core.proof_runs import on_original_code
+
+    real, replies = client_tools.cached_diff_probe, []
+
+    def first_lost(command: str) -> str | None:
+        replies.append(command)
+        return None if len(replies) == 1 else real(command)
+
+    monkeypatch.setattr(client_tools, 'cached_diff_probe', first_lost)
+    histories: list[list[dict[str, Any]]] = []
+    answers, _, _ = _turn(workspace, [_COMPUTED_SOURCE, 'git checkout -- src', _REPRO, _EDIT],
+                          structured=True, histories=histories)
+    assert not any(on_original_code(histories[0])), answers
+
+
+@pytest.mark.parametrize('commands, opens', [
+    (["sed -i 's/old/new/' src/m.py"], True),
+    (["cat > notes.json <<'EOF'\n{}\nEOF"], False),
+    (["cat > notes.json <<'EOF'\n{}\nEOF", "sed -i 's/{}/[]/' notes.json"], False),
+    (["cat > notes.json <<'EOF'\n{}\nEOF\nsed -i 's/a/b/' /tmp/x.txt"], False),
+])
+def test_without_measurement_only_an_in_place_edit_opens_the_gate(
+        monkeypatch: Any, commands: list[str], opens: bool) -> None:
+    from kairos.core.proof_runs import first_edit_refusal
+
+    monkeypatch.setattr(client_tools, 'cached_diff_probe', lambda _: None)
+    monkeypatch.setattr(router_engine, '_client_probe', lambda _: None)
+    history = [{'strumento': 'bash', 'argomenti': {'command': c}, 'esito': ''} for c in commands]
+    refusal = first_edit_refusal({'completion_history': history}, 'bash', {'command': "sed -i 's/1/2/' src/n.py"})
+    assert (refusal == '') == opens, refusal

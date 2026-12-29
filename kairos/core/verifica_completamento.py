@@ -1022,7 +1022,7 @@ def completion_notice(history: list[dict[str, Any]], reason: str, state: dict[st
     # A weakened-evidence objection already names its scope/result. Unrelated runs cannot reopen it.
     scope = '' if failure.startswith('weakened evidence:') else next(
         (_red_key(r) for r in reversed(history) if _executed(recorded_command(r))), '')
-    key = (len(_source_edit_steps(history)), failure, scope)
+    key = (tuple(_source_edit_steps(history)), failure, scope)
     seen = state.setdefault('completion_objections_seen', set())
     if key in seen:
         return ''
@@ -1656,6 +1656,13 @@ def _python_write_paths(source: str) -> list[str]:
     return list(dict.fromkeys(paths))
 
 
+# PowerShell cmdlets and cmd builtins that write; names are case-insensitive there.
+_WINDOWS_WRITERS = frozenset((
+    'set-content', 'add-content', 'clear-content', 'out-file', 'tee-object', 'new-item', 'copy-item',
+    'move-item', 'rename-item', 'export-csv', 'copy', 'move', 'xcopy', 'robocopy', 'ren', 'rename'))
+_DOTNET_WRITE = re.compile(r'\[(?:system\.)?io\.file\]::(?:write|append|create|copy|move|replace)', re.IGNORECASE)
+
+
 def _modifies_files(command: str) -> bool:
     """Recognize file-writing commands; unknown scripts cannot establish an edit."""
     # La stessa analisi AST vale per il codice passato su stdin a Python.
@@ -1676,6 +1683,8 @@ def _modifies_files(command: str) -> bool:
     parts = _shell_segments(command)
     if parts is None:
         return False
+    if any(_DOTNET_WRITE.match(token) for token in tokens):
+        return True
     # Discarding output (`2>/dev/null`) writes no file of the work.
     if any(token in ('>', '>>') and i + 1 < len(tokens) and tokens[i + 1] not in ('&', '/dev/null')
            for i, token in enumerate(tokens)):
@@ -1694,6 +1703,15 @@ def _modifies_files(command: str) -> bool:
             continue
         if exe in ('tee', 'cp', 'mv', 'dd', 'install', 'truncate', 'touch', 'patch', 'apply_patch'):
             return True
+        name = exe.lower().removesuffix('.exe')
+        if name in _WINDOWS_WRITERS:
+            return True
+        if name in ('powershell', 'pwsh', 'cmd'):
+            # The line handed to the Windows shell: what follows -Command or /c.
+            switch = next((i for i, arg in enumerate(part)
+                           if arg.lower() in ('-c', '-command', '/c', '/k')), None)
+            if switch is not None and _modifies_files(' '.join(part[switch + 1:])):
+                return True
         if exe in ('sed', 'perl') and any(
                 option.startswith('--in-place') or re.fullmatch(r'-[A-Za-z]*i.*', option)
                 for option in part[1:]):
@@ -1835,6 +1853,151 @@ _BASELINE_MARK = '[kairos-baseline] the same run on the original code:'
 _BASELINE_RESTORED = '[kairos-baseline] edits restored'
 # Ignored files are copied for the measurement up to this size, and never past half of the free space.
 _BASELINE_COPY_KB = 2 * 1024 * 1024
+_BASELINE_COLLECTION_ERROR = r'ImportPathMismatchError|import file mismatch'
+_ATTEST_LINE = r"""(^|[[:space:]/\\"'])(python[0-9.]*|py[.]?test|tox|nox)([.]exe)?([[:space:]"']|$)"""
+_ATTEST_OUT = '^(=| |\x1b\\[[0-9;]*m)*[0-9]+ (passed|failed|errors?).* in [0-9.]+s'
+# Preserve the client's shell spelling, including quoted values and Python source.
+# Only assignment words before a command (or after env/export) receive the guard.
+# awk is already required by the shell probe; no client Python is needed to rewrite it.
+_BASELINE_PATH_ASSIGNMENTS = r'''
+function word() {
+    if (!length(token)) return
+    if (prefix && token ~ /^PYTHONPATH[+]?=/) {
+        value = substr(token, 12)
+        # The guard stands for an unset variable: its empty entry is the working directory.
+        if (!user && !assigned++) gsub(/[$]PYTHONPATH|[$][{]PYTHONPATH[}]/, "", value)
+        # An appended value, a home directory, or a list Git Bash would have converted: not measured.
+        if (token ~ /^PYTHONPATH[+]/ || value ~ /(^|:)~/ || (windows && value ~ /[:$\/\\]/)) exit 1
+        token = "PYTHONPATH=\"${_k_guard}\"" (value ~ /^(""|\047\047)?$/ ? "" : "\"${_k_sep}\"" value)
+    }
+    if (prefix && token !~ /^[A-Za-z_][A-Za-z_0-9]*=/ && token != "env" && token != "export" &&
+        token !~ /^-/) prefix = 0
+    output = output token
+    token = ""
+}
+{ source = source $0 "\n" }
+END {
+    prefix = 1
+    for (i = 1; i <= length(source); i++) {
+        c = substr(source, i, 1)
+        if (escaped) { token = token c; escaped = 0; continue }
+        if (c == "\\" && quote != "\047") { token = token c; escaped = 1; continue }
+        # Ceiling on Linux and Git Bash: active substitutions and here-documents
+        # need a full shell parser. Leave them intact; attestation remains required.
+        if ((quote != "\047" && (c == "`" || (c == "$" && substr(source, i+1, 1) == "("))) ||
+            (quote == "" && c == "<" && substr(source, i+1, 1) == "<")) {
+            printf "%s", source; exit
+        }
+        if (quote != "") {
+            token = token c
+            if (c == quote) quote = ""
+            continue
+        }
+        if (c == "\047" || c == "\042") { token = token c; quote = c; continue }
+        if (c == "#" && token == "") {
+            word()
+            while (i <= length(source) && substr(source, i, 1) != "\n")
+                output = output substr(source, i++, 1)
+            c = "\n"
+        }
+        if (c ~ /[ \t\r\n;&|()]/) {
+            word()
+            output = output c
+            if (c ~ /[\n;&|()]/) prefix = 1
+        } else token = token c
+    }
+    word()
+    printf "%s", output
+}
+'''
+_BASELINE_IMPORT_GUARD = r'''
+import atexit
+from importlib.machinery import PathFinder
+from importlib.util import module_from_spec
+import os
+import re
+import sys
+
+_folder = os.path.dirname(__file__)
+with open(os.path.join(_folder, "original"), encoding="utf-8") as _stream:
+    _original = os.path.normcase(os.path.realpath(_stream.read().strip()))
+_scratch = os.path.normcase(os.path.realpath(os.path.dirname(_folder)))
+
+
+def _normalise(path):
+    # Git Bash's injected C:/ paths and Python's C:\\ paths name the same guard.
+    return os.path.normcase(os.fsdecode(path)).replace("\\", "/").rstrip("/")
+
+
+def _escapes(argv, env):
+    words = " ".join(os.fsdecode(a) for a in ([argv] if isinstance(argv, (str, bytes)) else argv))
+    if not re.search(r"python|pytest", words, re.I):
+        return False
+    environment = os.environ if env is None else {os.fsdecode(k): os.fsdecode(v) for k, v in dict(env).items()}
+    paths = environment.get("PYTHONPATH", "").split(os.pathsep)
+    return (_normalise(_folder) not in [_normalise(p) for p in paths]
+            # Match an interpreter token, never the Python directory inside a compiler's -I option.
+            or bool(re.search(r"(?:^|[\s\"';&|(])(?!-)(?:[^\s\"';&|(]*[/\\])?(?i:python)[\w.]*[\"']?(?:\s+-[XW]\s+\S+|\s+-(?![mc])\S+)*\s+-(?![mc])[A-Za-z]*[ISE][A-Za-z]*(?=\s|$)", words)))
+
+
+def _check(path):
+    if not isinstance(path, (str, bytes)):
+        return
+    path = os.path.normcase(os.path.realpath(os.fsdecode(path)))
+    # The guard writes its own markers here, even when TMPDIR is inside the original repo.
+    if path == _scratch or path.startswith(_scratch + os.sep):
+        return
+    if path == _original or path.startswith(_original + os.sep):
+        parts = path[len(_original):].replace("\\", "/").split("/")
+        if any(p == ".git" or p.endswith((".egg-info", ".dist-info")) for p in parts):
+            return
+        with open(os.path.join(_folder, "unsafe"), "w", encoding="utf-8") as stream:
+            stream.write(path)
+
+
+def _audit(event, args):
+    if event == "open":
+        _check(args[0])
+    elif event == "import" and args[1]:
+        _check(args[1])
+    elif ((event == "subprocess.Popen" and _escapes(args[1], args[3]))
+          or (event in ("os.exec", "os.posix_spawn") and _escapes(args[1], args[2]))
+          or (event == "os.system" and _escapes(args[0], None))):
+        # Normal Python children inherit the guard, and fork inherits the audit hook.
+        # Ceiling (Linux and Windows/Git Bash): a shell script that clears its own
+        # environment before launching Python cannot be attested by the parent.
+        with open(os.path.join(_folder, "unsafe"), "w") as stream:
+            stream.write("child process imports cannot be verified")
+
+
+def _finish():
+    for module in list(sys.modules.values()):
+        _check(getattr(module, "__file__", None))
+    with open(os.path.join(_folder, "checked"), "w") as stream:
+        stream.write("checked")
+    # One line for each process that ran tests: another Python in the same command proves nothing for it.
+    if ("_pytest.config" in sys.modules or "unittest.main" in sys.modules) and "PYTEST_XDIST_WORKER" not in os.environ:
+        with open(os.path.join(_folder, "runs"), "a") as stream:
+            stream.write("run\n")
+
+
+# .pth files run before sitecustomize: check actual imports, not unused search roots.
+for _module in list(sys.modules.values()):
+    _check(getattr(_module, "__file__", None))
+sys.addaudithook(_audit)
+atexit.register(_finish)
+# Preserve the normal startup hook: shadowing it could change the application's results.
+_spec = PathFinder.find_spec("sitecustomize", [p for p in sys.path if os.path.realpath(p) != os.path.realpath(_folder)])
+if _spec is not None:
+    _module = module_from_spec(_spec)
+    sys.modules["sitecustomize"] = _module
+    try:
+        _spec.loader.exec_module(_module)
+    except BaseException:
+        with open(os.path.join(_folder, "unsafe"), "w") as _stream:
+            _stream.write("existing sitecustomize failed")
+        raise
+'''
 _BASELINE_PROBE = (
     # Il sottoprocesso non modifica cwd o trap della sessione persistente del client.
     '(\n{cd}( {line}\n) 2>&1\n'
@@ -1877,7 +2040,7 @@ _BASELINE_PROBE = (
     'git worktree add --detach "$_k_tmp/tree" HEAD || _k_no "isolated worktree unavailable"\n'
     # An absolute path of the repository (`cd /repo && ...`, an environment's scripts, an editable
     # install) would lead the run back to the current code: it is rewritten to the original tree.
-    # Limit: an editable install in an environment outside the repository is not.
+    # External editable installs cannot be rewritten: the actual Python run is audited below.
     r"_k_esc() {{ printf '%s\n' "'"$1"'r" | sed 's/[][\\.*^$|&#(){{}}+?]/\\&/g'; }}"'\n'
     '{{ for _k_path in "$_k_top" "${{_k_log:-$_k_top}}"; do '
     r"printf 's#(^|[^[:alnum:]_./-])%s([^[:alnum:]_.-]|$)#\\1\001\\2#g\n' "'"$(_k_esc "$_k_path")"; done\n'
@@ -1896,9 +2059,44 @@ _BASELINE_PROBE = (
     '_k_move > "$_k_tmp/line" <<' + "'KAIROS_LINE'\n{line}\nKAIROS_LINE\n"
     'for _k_name in PATH PYTHONPATH VIRTUAL_ENV; do eval "_k_old=\\"\\${{$_k_name-}}\\""\n'
     '[ -z "$_k_old" ] || export "$_k_name=$(printf "%s\\n" "$_k_old" | _k_move)"; done\n'
-    '( cd "$_k_tmp/tree/$_k_rel" && . "$_k_tmp/line" ) 2>&1\n'
+    'mkdir "$_k_tmp/import-guard" || _k_no "import guard unavailable"\n'
+    'printf "%s\\n" "$_k_top" > "$_k_tmp/import-guard/original"\n'
+    'cat > "$_k_tmp/import-guard/sitecustomize.py" <<\'KAIROS_IMPORT_GUARD\'\n'
+    + _BASELINE_IMPORT_GUARD.replace('{', '{{').replace('}', '}}') + '\nKAIROS_IMPORT_GUARD\n'
+    # Windows Python needs native paths and a semicolon, rather than Git Bash's /tmp and colon.
+    '_k_guard="$_k_tmp/import-guard"; _k_sep=:\n'
+    'case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) '
+    '_k_guard="$(cygpath -m "$_k_guard")" || _k_no "native guard path unavailable"; _k_sep=";"\n'
+    # Convert an existing POSIX list before mixing it with the native guard path.
+    'if [ -n "${{PYTHONPATH:-}}" ]; then case "$PYTHONPATH" in *";"*) ;; *) '
+    'PYTHONPATH="$(cygpath -mp "$PYTHONPATH")" || _k_no "native Python search paths unavailable";; esac; fi;; esac\n'
+    '_k_user="${{PYTHONPATH:+1}}"; _k_win=; [ "$_k_sep" = : ] || _k_win=1\n'
+    'export PYTHONPATH="$_k_guard${{PYTHONPATH:+$_k_sep$PYTHONPATH}}"\n'
+    'awk -v user="$_k_user" -v windows="$_k_win" ' + shlex.quote(_BASELINE_PATH_ASSIGNMENTS).replace('{', '{{').replace('}', '}}')
+    + ' "$_k_tmp/line" > "$_k_tmp/guarded-line" || _k_no "Python search path assignments not guarded"\n'
+    '( cd "$_k_tmp/tree/$_k_rel" && . "$_k_tmp/guarded-line" ) > "$_k_tmp/output" 2>&1\n'
+    'cat "$_k_tmp/output"\n'
+    '[ ! -e "$_k_tmp/import-guard/unsafe" ] || _k_no "Python import provenance could not be verified"\n'
+    # Path mismatches invalidate the copy; ordinary counted collection errors can be pre-existing.
+    'if grep -Eq ' + shlex.quote(_BASELINE_COLLECTION_ERROR) + ' '
+    '"$_k_tmp/output"; then _k_no "test collection failed in the isolated worktree"; fi\n'
+    # Ceiling (Linux and Windows/Git Bash): Python < 3.8 lacks sys.addaudithook;
+    # -I/-S/-E, a replaced sitecustomize, or a launcher clearing PYTHONPATH cannot attest imports.
+    # Python launchers and pytest summaries require attestation, even if a wrapper hides Python.
+    'if {{ grep -Eq ' + shlex.quote(_ATTEST_LINE) + ' "$_k_tmp/line" || '
+    'grep -Eq ' + shlex.quote(_ATTEST_OUT) + ' "$_k_tmp/output"; }} && '
+    '[ ! -e "$_k_tmp/import-guard/checked" ]; then _k_no "Python imports could not be verified"; fi\n'
+    ': >> "$_k_tmp/import-guard/runs"\n'
+    '[ "$(grep -Ec ' + shlex.quote(_ATTEST_OUT + '|^Ran [0-9]+ tests? in ') + ' "$_k_tmp/output")" -le '
+    '"$(grep -c run "$_k_tmp/import-guard/runs")" ] || _k_no "Python imports could not be verified"\n'
     'echo ' + shlex.quote(_BASELINE_RESTORED) + '\n)\n:'
 )
+
+
+def _baseline_measured(output: str) -> bool:
+    """Only a verified copy without import path mismatches establishes baseline results."""
+    return (_BASELINE_RESTORED in output and '[kairos-baseline] not measured:' not in output
+            and re.search(_BASELINE_COLLECTION_ERROR, output) is None)
 
 
 def _baseline_probe(job: dict[str, Any], history: list[dict[str, Any]], record: dict[str, Any]) -> bool:
@@ -1931,18 +2129,22 @@ def _baseline_probe(job: dict[str, Any], history: list[dict[str, Any]], record: 
     counts, base_counts = _case_counts(current), _case_counts(base)
     request = (guardia_uscita._correnti.get().materiale_utente if guardia_uscita._correnti.get() else '')
     written = _patch_writes(history)
-    measured = _BASELINE_RESTORED in base
+    measured = _baseline_measured(base)
     # Solo nodi elencati per intero dimostrano che non ci sono regressioni nuove.
-    already_red = (measured and counts is not None and base_counts is not None
-                   and len(current_nodes) == counts[0] and len(base_nodes) == base_counts[0]
-                   and not _new_units(current_nodes, base_nodes))
+    comparable = (measured and counts is not None and base_counts is not None
+                  and len(current_nodes) == counts[0] and len(base_nodes) == base_counts[0])
+    already_red = comparable and not _new_units(current_nodes, base_nodes)
     job.setdefault('baseline_cleared_runs', []).append([key, edits])
     if measured:
         # The original code does not change: what is red there stays pre-existing for every later check.
         job['baseline_red_units'] = sorted(set(job.get('baseline_red_units', ())) | base_nodes)
     if already_red and not any(_work_node(n, written, request) for n in current_nodes):
         return True
-    new = sorted(_new_units(current_nodes, base_nodes))
+    new = sorted(_new_units(current_nodes, base_nodes)) if comparable else []
+    if not measured:
+        # An invalid run's counts are not evidence for the judge, even with a warning appended.
+        base = next((line for line in base.splitlines() if line.startswith('[kairos-baseline] not measured:')),
+                    '[kairos-baseline] not measured: original code could not be verified')
     evidence = (f'The worker sent the submit command {count} times on the same red run with no file edit in '
                 f'between. The engine attempted to measure it on the current code and, with the changes set aside, on the '
                 f'original code: {line[:_REVIEW_COMMAND_CHARS]!r}.'
@@ -2101,12 +2303,13 @@ def _engine_test_entry(command: str | None, output: str) -> dict[str, Any]:
         line = _engine_run_line(command).replace(_ENGINE_TEST_TIMED, '')
     current, _, base = output.partition(_BASELINE_MARK)
     (now, now_counts), (before, base_counts) = _run_units(command, current), _run_units(command, base)
-    complete = bool(_BASELINE_RESTORED in base and _ENGINE_TEST_TIMEOUT not in output and now_counts and base_counts
+    measured = _baseline_measured(base)
+    complete = bool(measured and _ENGINE_TEST_TIMEOUT not in output and now_counts and base_counts
                     and len(now) == now_counts[0] and len(before) == base_counts[0])
     return {'command': command, 'line': ' '.join(line.split())[:_REVIEW_COMMAND_CHARS], 'complete': complete,
             'base': list(base_counts) if base_counts else None, 'now': list(now_counts) if now_counts else None,
             'new_red': sorted(_new_units(now, before)) if complete else [],
-            'base_units': sorted(before) if _BASELINE_RESTORED in base else []}
+            'base_units': sorted(before) if measured else []}
 
 
 def _request_text() -> str:
@@ -2317,6 +2520,10 @@ def richiamo_riproduzione(job: dict[str, Any], once: bool = True) -> str:
     """
     from kairos.core.proof_runs import reproduction_pair, reproduction_gap_once
 
+    if job.get('answer_delivery') == len(job.get('completion_history', [])) > 0:
+        # Judged an information request with nothing written: there is no change to reproduce.
+        # Any later client step makes the count differ and the checks apply again.
+        return ''
     history = job.get('completion_history', [])[job.get('red_evidence_floor', 0):]
     failure, record = _last_red_run(history)
     pair = reproduction_pair(job.get('completion_history', []))

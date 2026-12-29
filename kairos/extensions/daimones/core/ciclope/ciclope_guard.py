@@ -648,6 +648,9 @@ def observe(state: dict[str, Any], arguments: dict[str, Any], output: str,
 
     bridge = client_tools.active()
     budget = bridge.completion_state.pop('budget_review_pending', '') if bridge is not None else ''
+    if budget and bridge.completion_state.get('reviewed_work_step') == client_tools.work_step(bridge):
+        # The worker only read since the Demiurge's last verdict: no second review of the same work.
+        budget = ''
     if budget:
         signal = ('The client step budget reached a review threshold. Judge the current diff now; '
                   'the Demiurge will decide whether the work is complete.\n' + budget)

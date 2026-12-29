@@ -266,7 +266,11 @@ A client that disconnects stops the turn.
 Usage is reported per response in `usage`, with
 `prompt_tokens_details.cached_tokens` and
 `completion_tokens_details.reasoning_tokens` (0 when the provider does not send
-them). A malformed provider usage counts as zero and is logged. In a tool loop each response reports
+them). A malformed provider usage counts as zero and is logged. The one-token call made after an answer
+(`KAIROS_NEXT_TURN_BOOKMARK`) is not in the totals, which clients read as context size: with
+`"usage": {"calls": true}` the next turn of the same conversation lists it first, as phase
+`next_turn_bookmark`, once, even if other conversations ran in between (the engine keeps the last 128
+unread ones). A call that was cut short is not listed. In a tool loop each response reports
 the tokens spent since the previous response (`openai_engine.py:_usage`).
 
 ## The production log

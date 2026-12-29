@@ -346,6 +346,17 @@ def test_completion_notice_presents_it_again_after_a_new_source_edit():
     assert vc.completion_notice(history + [_r("sed -i 's/2/3/' src/m.py")], '', state) != ''
 
 
+def test_completion_notice_returns_when_an_edit_replaces_a_write_outside_tracked_source():
+    state: dict[str, Any] = {}
+    created = {**_r('echo {} > schema.json'), 'tracked_source_unchanged': True}
+    history = [created, *(r for r in _weakened_only() if 'src/' not in str(r['argomenti']))]
+    failure = 'last run: 1 failed'
+    assert vc.completion_notice(history, '', state, failure=failure) == failure
+    assert vc.completion_notice(history, '', state, failure=failure) == ''
+    edited = [created, _r("sed -i 's/2/3/' src/m.py"), *history[1:]]
+    assert vc.completion_notice(edited, '', state, failure=failure) == failure
+
+
 def test_open_objection_is_shortened():
     text = vc.open_completion_objection('x ' * 1000)
     assert text.endswith(' …') and len(text) < len(vc.OPEN_COMPLETION_OBJECTION) + 640

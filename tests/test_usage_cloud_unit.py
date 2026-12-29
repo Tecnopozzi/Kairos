@@ -62,6 +62,10 @@ def wire(monkeypatch):
     return bodies
 
 
+def _totals(usage: dict) -> dict:
+    return {key: value for key, value in usage.items() if key != 'calls'}
+
+
 def _invoke(module, name: str, monkeypatch) -> None:
     if hasattr(module, "_api_key"):
         monkeypatch.setattr(module, "_api_key", lambda: "test-key")
@@ -90,7 +94,7 @@ def test_anthropic_shape_counts_cache_reads_and_writes_in_prompt(wire, monkeypat
     with inferenze.capture_usage() as usage:
         _invoke(anthropic, "claude-x", monkeypatch)
         _invoke(anthropic, "claude-x", monkeypatch)
-    assert usage == {"prompt_tokens": 220, "completion_tokens": 8, "total_tokens": 228,
+    assert _totals(usage) == {"prompt_tokens": 220, "completion_tokens": 8, "total_tokens": 228,
                      "prompt_tokens_details": {"cached_tokens": 160},
                      "completion_tokens_details": {"reasoning_tokens": 0}}
 
@@ -133,7 +137,7 @@ def test_malformed_usage_counts_zero_logs_and_never_fails_the_call(bad, black_bo
         inferenze.record_response_usage({"usage": {"prompt_tokens": 3, "completion_tokens": 1}})
         response = client.post("https://provider.test/v1/chat/completions", json={"model": "m"})
     assert response.status_code == 200 and response.json() == {"choices": body["choices"]}
-    assert usage == {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4,
+    assert _totals(usage) == {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4,
                      "prompt_tokens_details": {"cached_tokens": 0},
                      "completion_tokens_details": {"reasoning_tokens": 0}}
     assert "usage not readable" in caplog.text

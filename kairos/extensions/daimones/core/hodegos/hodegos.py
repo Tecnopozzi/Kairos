@@ -83,6 +83,10 @@ CATALOGO_TTL = 300.0
 # A failed read is not a catalog: remembered only long enough that one turn asking about many
 # models does not wait for the same dead server at each of them.
 CATALOG_FAILURE_TTL = 10.0
+# Limit of one metadata read. A read without answer is tried once more: a lost handshake or a single
+# silent reply often succeeds on a new socket. A server that accepts no connection (half the limit
+# each) costs no more than one read; one that accepts and stays silent costs two.
+CATALOG_READ_S = 8.0
 
 
 @dataclass(frozen=True)
@@ -210,6 +214,42 @@ def salva_catena(ruolo: str, modelli: list[str], *, interno: bool = False) -> li
     return _catene.save_chain(ruolo, modelli, _interno=interno)
 
 
+def finestra_servita(riga: Any, props: Any = None) -> int:
+    """Window a server declares for a loaded model, 0 when it does not say.
+
+    `riga` is the model's entry in /v1/models, `props` the llama-server /props body.
+    The training size (`n_ctx_train`) is not the window: the server may run with less.
+    """
+    riga = riga if isinstance(riga, dict) else {}
+    props = props if isinstance(props, dict) else {}
+    for fonte, campo in ((riga, "context_length"), (riga, "max_model_len"), (riga.get("meta"), "n_ctx"),
+                         (props.get("default_generation_settings"), "n_ctx")):
+        try:
+            valore = int((fonte or {}).get(campo) or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if valore > 0:
+            return valore
+    return 0
+
+
+def tetto_storia(model_id: str, *, lavoro: bool = False) -> int | None:
+    """Tokens the prompt may take before old exchanges leave it, from the model's own window.
+
+    With `lavoro` half of the window stays free for the calls and results the turn adds after
+    the history, but never less room than the fixed ceiling gives when the window holds it. None (the router's fixed ceiling applies) when the operator set that ceiling,
+    or when neither the server nor the operator says how large the window is.
+    """
+    if config.ROUTER_TETTO_IMPOSTATO or not model_id.startswith("localrouter:"):
+        return None
+    servite = [finestra_servita(m.raw) for m in catalogo("localrouter") if m.model_id == model_id]
+    finestra = (config.finestra_contesto(min(servite)) if servite and min(servite)
+                else config.CONTESTO_CONFIGURATO)
+    if not finestra:
+        return None
+    return max(finestra // 2, min(config.ROUTER_TETTO_TOKEN, finestra)) if lavoro else finestra
+
+
 def input_context(ruoli: list[str]) -> int | None:
     """Measured context window of the models heading the turn's chains.
 
@@ -232,16 +272,9 @@ def input_context(ruoli: list[str]) -> int | None:
         if not voci:
             return None
         for voce in voci:
-            try:
-                limite = int(voce.raw.get("context_length") or 0)
-            except (TypeError, ValueError):
-                limite = 0
-            if limite <= 0:
-                if config.PROFILO != "locale":
-                    return None
-                limite = config.CONTESTO_TOKEN
-            if config.PROFILO == "locale":
-                limite = min(limite, config.CONTESTO_TOKEN)
+            limite = config.finestra_contesto(finestra_servita(voce.raw))
+            if limite is None:
+                return None
             limiti.append(limite)
     return min(limiti) if limiti else None
 
@@ -729,6 +762,17 @@ def _cached_catalog(key: tuple[str, str | None]) -> tuple[list[ModelloCatalogo],
         return (list(hit[1]), hit[2]) if hit and time.monotonic() < hit[0] else None
 
 
+def cached_context(chat_url: httpx.URL, model: str) -> int | None:
+    """Context of a model from the still valid catalog of the server behind `chat_url`; never reads the network."""
+    for name, cfg in config.localrouter_servers().items():
+        if httpx.URL(cfg["base"].rstrip("/") + "/v1/chat/completions") != chat_url:
+            continue
+        models, _ = _cached_catalog(("localrouter", name)) or ([], False)
+        value = next((m.raw.get("context_length") for m in models if m.id == model), None)
+        return value if isinstance(value, int) and value > 0 else None
+    return None
+
+
 def _store_catalog(key: tuple[str, str | None], models: list[ModelloCatalogo], answered: bool) -> None:
     """Keep a read; a failed one lasts briefly and never replaces a catalog that is still valid."""
     now = time.monotonic()
@@ -754,20 +798,34 @@ def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo
     key = (key or "").strip()
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    try:
-        r = httpx.get(
+    def read() -> httpx.Response:
+        return httpx.get(
             base.rstrip("/") + "/v1/models",
             headers=headers,
-            timeout=8.0,
+            timeout=httpx.Timeout(CATALOG_READ_S, connect=CATALOG_READ_S / 2),
         )
+
+    try:
+        try:
+            r = read()
+        except httpx.TimeoutException:
+            r = read()
         r.raise_for_status()
         righe = r.json().get("data", [])
-    except Exception:
-        logger.warning("localrouter catalog '%s' unavailable", server)
+    except Exception as exc:
+        logger.warning("localrouter catalog '%s' unavailable (%s)", server, type(exc).__name__)
         return None
     out: list[ModelloCatalogo] = []
     if not isinstance(righe, list):
         return None
+    if len(righe) == 1 and isinstance(righe[0], dict) and not finestra_servita(righe[0]):
+        # llama-server gives the window of its only model in /props, not in the list.
+        try:
+            r = httpx.get(base.rstrip("/") + "/props", timeout=8.0, headers=headers)
+            r.raise_for_status()
+            righe = [{**righe[0], "context_length": finestra_servita({}, r.json())}]
+        except (httpx.HTTPError, ValueError):
+            logger.debug("no context window declared by '%s'", server)
     for riga in righe:
         if not isinstance(riga, dict):
             continue

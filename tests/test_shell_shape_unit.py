@@ -408,3 +408,17 @@ def test_lo_scrittore_toglie_il_nome_del_progetto_davanti_al_file(monkeypatch, t
     scritti, _ = scrivi_codice.scrivi_col_modello(progetto, "scrivi", contesto="(vuoto)")
     assert scritti == ["example.go"]
     assert (progetto / "example.go").exists() and not (progetto / "project").exists()
+
+
+def test_the_head_has_the_same_bytes_alone_and_followed_by_the_other_shells() -> None:
+    """The turn-start bookmark sends A alone, every other call sends it before the other shells:
+    one character of difference and the server reuses nothing after it (R3)."""
+    from types import SimpleNamespace
+
+    from kairos.core import context, llm
+
+    model = SimpleNamespace(kairos_gusci_in_messaggi=True)
+    head = context.guscio_a()
+    alone, _ = llm.gusci_in_messaggi(model, head)
+    followed, shells = llm.gusci_in_messaggi(model, head + llm.SEPARATORE_GUSCI + "B")
+    assert shells and alone == followed

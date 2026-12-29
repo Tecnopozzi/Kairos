@@ -478,7 +478,9 @@ def registra_richiesta(
         if body.get("error"):
             event["errore"] = body["error"]
         story.append(event)
-    inferenze.record_response_usage(risposta)
+    if not url.startswith("kairos:"):  # engine notes kept in the same box are not model calls
+        inferenze.record_response_usage(
+            risposta, str(richiesta.get("model") or "") if isinstance(richiesta, dict) else "")
     _registra_scatola({"url": url, "ms": round(ms, 1), "richiesta": richiesta,
                        "risposta": risposta, "segnalibro": segnalibro}, raw_richiesta)
 

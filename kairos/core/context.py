@@ -150,11 +150,9 @@ def guscio_a() -> str:
     parti.append(gusci.regole_stabili(
         daimon_roster.roster_completo(), daimon_roster.politica(),
     ))
-    return "\n\n".join(parti)
-
-
-
-
+    # No white space at the ends: joined to the other shells A travels stripped, and the
+    # bookmark that sends it alone must carry the same bytes (R3).
+    return "\n\n".join(parti).strip()
 
 
 def con_guscio_a(system: str) -> str:

@@ -1278,18 +1278,20 @@ _SKILL_FRAME = (
 
 
 def _tool_capable(model_id: str) -> bool:
-    """Modelli che fanno tool-calling Agno affidabile. Cloud sempre; per il
-    server locale fa fede il COLLAUDATORE (capability 'tools' dichiarata dal server,
-    dmn_collaudo_models); fallback su pattern noti se mai collaudato."""
-    provider = model_id.split(":", 1)[0]
-    if provider in ("openrouter", "google"):
-        return True
-    if provider != "localrouter":
-        return False
+    """Il modello puo' ricevere strumenti? Il nome non lo dice.
+
+    Se il COLLAUDATORE l'ha provato (dmn_collaudo_models) vale il suo esito. Senza una prova
+    si tenta: un server che rifiuta gli strumenti risponde con un errore, che chiude il turno
+    come guasto; un modello che non li chiama non lascia passi registrati e il lavoro resta
+    non fatto. Un provider cloud senza chiave si salta, cosi' non blocca il resto della catena.
+    """
+    from kairos.extensions.daimones.core.hodegos import hodegos
+
+    provider, _ = config.resolve_model_provider(model_id)
     try:
         from kairos.core import db
         with db.connect() as conn:
-            # The table belongs to an optional extension: without it, use the known patterns.
+            # The table belongs to an optional extension: without it nothing was tested.
             presente = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dmn_collaudo_models'"
             ).fetchone()
@@ -1300,7 +1302,7 @@ def _tool_capable(model_id: str) -> bool:
             return "tools" in (r["capabilities"] or "")
     except Exception:
         pass
-    return any(s in model_id for s in ("qwen3.5", "qwen3.6", "gpt-oss", "qwen2.5:14b"))
+    return provider == "localrouter" or hodegos.configurato(model_id)
 
 
 def _resolve_chain(model_role: str, name: str = "") -> list[str]:

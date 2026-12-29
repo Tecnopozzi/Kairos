@@ -9,7 +9,6 @@ client's instructions define (for example a submit command), then the answer is 
 from __future__ import annotations
 
 import contextvars
-import copy
 import hashlib
 import json
 import queue
@@ -21,7 +20,7 @@ from typing import Any
 
 from kairos import config
 from kairos.core import annullo, client_tools, llm, perimetro
-from kairos.core.daimon import ToolPause
+from kairos.core.daimon import LAVORO_INTERROTTO, ToolPause
 from kairos.core.schemas import InboundMessage, UserContext
 from kairos.extensions.hooks import briciole
 from kairos.extensions.daimones.core.ciclope.ciclope_guard import DECLARED_CHECK as _DECLARED_CHECK
@@ -48,14 +47,14 @@ class EngineExecution:
                  "pending_command", "test_runs", "client_steps", "budget_state", "held_budget", "budget_result",
                  "restore_task", "source_tests_seen", "declared", "held_engine", "installed_scripts",
                  "held_checks", "held_check_output", "last_call", "read_streak", "quiet_streak",
-                 "saved_patches", "initial_files_checked", "held_initial")
+                 "saved_patches", "initial_files_checked", "held_initial", "lost_work_told")
 
     def __init__(self, bridge: client_tools.ClientBridge) -> None:
         self.phase = "work"
         self.bridge = bridge
         self.thread: threading.Thread | None = None
         self.usage: dict[str, Any] | None = None
-        self.reported: dict[str, Any] = {}
+        self.reported = 0  # model calls already accounted for in a response
         self.story: list[dict[str, Any]] = []
         self.held_submit: tuple[str, str] | None = None
         self.submit_checked = False
@@ -82,6 +81,8 @@ class EngineExecution:
         self.quiet_streak: list[tuple[int, list[str] | None]] = []
         # Tags of the patches saved before the worker's discarding git commands, oldest first.
         self.saved_patches: list[str] = []
+        # How many of those patches the worker has already been told about, or a submit check measured.
+        self.lost_work_told = 0
         self.initial_files_checked = False
         self.held_initial: tuple[str, str] | None = None
 
@@ -173,6 +174,8 @@ for index, (lost, command) in enumerate(notes):
           + '. They were saved before it ran. To re-apply them: ' + shlex.join(command))
 """
 
+
+_LOST_WORK_LINE = re.compile(r"(?m)^\[kairos\] (.*A git command discarded .*)")
 
 _EMPTY_DELIVERY = (
     "Delivery stopped once: the working tree has no changes against HEAD, while files were modified "
@@ -897,20 +900,43 @@ def _delivery_writes(history: list[dict[str, Any]]) -> list[tuple[str, list[str]
     return written
 
 
-def _empty_diff_check(execution: EngineExecution, name: str, arguments: str) -> dict[str, Any] | None:
-    """The client call that measures the final diff, when a submit follows earlier file edits."""
+def _is_delivery(execution: EngineExecution, name: str, arguments: str) -> bool:
+    """Whether this call is the command the client declared as the end of the session."""
     contract = execution.bridge.terminal_contract
-    if execution.submit_checked or contract is None or name != contract[0]:
-        return None
+    if contract is None or name != contract[0]:
+        return False
     try:
-        values = json.loads(arguments)
-        value = values.get(contract[1])
+        value = json.loads(arguments).get(contract[1])
     except (ValueError, AttributeError):
+        return False
+    return isinstance(value, str) and (value == contract[2] or value.startswith(contract[2] + " "))
+
+
+def _lost_work_probe(execution: EngineExecution) -> str:
+    """The shell lines naming saved changes still missing from the tree, outside any worker command."""
+    install, path = _client_script(execution, 'kairos-lost-work', _LOST_WORK_NOTICE)
+    return (install + CLIENT_PYTHON + ' ' + path + ' "$(pwd)" '
+            + ' '.join(map(shlex.quote, execution.saved_patches)))
+
+
+def _empty_diff_check(execution: EngineExecution, name: str, arguments: str) -> dict[str, Any] | None:
+    """The client call that measures the final diff, when a submit follows earlier file edits.
+
+    A submit is never dressed with the lost-work notice (see `_worker_guards`): when a discard may
+    have gone unannounced, the same call measures it first, once per new saved patch.
+    """
+    remaining = execution.bridge.remaining_steps
+    # With one step left after this one, a check that holds would leave no room to fix and resubmit.
+    if not _is_delivery(execution, name, arguments) or (remaining is not None and remaining <= 1):
         return None
+    contract = execution.bridge.terminal_contract
+    values = json.loads(arguments)
     record = execution.bridge.completion_state.get("completion_reproduction", {})
-    if not (isinstance(value, str) and (value == contract[2] or value.startswith(contract[2] + " "))
-            and (record.get("completion_has_edit") or execution.source_tests_seen)):
-        return None
+    if execution.submit_checked or not (record.get("completion_has_edit") or execution.source_tests_seen):
+        if execution.lost_work_told >= len(execution.saved_patches):
+            return None
+        execution.held_submit = (name, arguments)
+        return {**values, contract[1]: _lost_work_probe(execution)}
     execution.submit_checked = True
     execution.held_submit = (name, arguments)
     probes = [('kairos-tests', _TEST_SOURCE_STATE, '--check ' + shlex.quote(execution.restore_task))]
@@ -927,15 +953,15 @@ def _empty_diff_check(execution: EngineExecution, name: str, arguments: str) -> 
     commands = ['git rev-parse --git-dir >/dev/null 2>&1 && { '
                 'echo "delivery-tracked-diff: $(git diff HEAD --name-only | wc -l) tracked paths"; }']
     if execution.saved_patches:
-        install, path = _client_script(execution, 'kairos-lost-work', _LOST_WORK_NOTICE)
-        commands[0] += ('\n' + install + CLIENT_PYTHON + ' ' + path + ' "$(pwd)" '
-                        + ' '.join(map(shlex.quote, execution.saved_patches)))
+        commands[0] += '\n' + _lost_work_probe(execution)
     for script_name, script, arguments_text in probes:
         install, path = _client_script(execution, script_name, script)
         line = install + CLIENT_PYTHON + ' ' + path + ' ' + arguments_text
         # The installs of three fresh scripts add up to about 11 KB, past the Windows Git Bash
         # ceiling: there the check goes out as several client calls, each below it. Each call is
         # one more client step, so a client with no ceiling (not Windows) gets a single command.
+        # shortcut: a check split in several calls (Windows) may need more than the two steps kept
+        # above; count the calls before sending the first if a capped Windows client appears.
         limit = client_command_limit(execution.bridge)
         if not limit or len(commands[-1]) + 1 + len(line) <= limit:
             commands[-1] += '\n' + line
@@ -950,11 +976,13 @@ def _worker_guards(execution: EngineExecution, name: str, arguments: str, engine
 
     A read-only probe naming git in its source would be wrapped as a discarding command and
     each copy would stay in the client's transcript, filling its context.
+    The delivery command leaves as it is: a client recognises it only as the whole command.
     """
     parameter = _command_parameter(execution.bridge.tools, name)
     if parameter:
         execution.pending_command = json.loads(arguments).get(parameter)
-    if engine or execution.pending_command is None or json.loads(arguments).get('is_input'):
+    if (engine or execution.pending_command is None or json.loads(arguments).get('is_input')
+            or _is_delivery(execution, name, arguments)):
         return arguments
     tag = uuid.uuid4().hex[:8]
     saved = save_before_discard(execution.bridge.tools, name, arguments, tag)
@@ -1030,9 +1058,8 @@ def read_only_paths(tools: list[dict[str, Any]], name: str, arguments: str) -> l
 def changes_files(tools: list[dict[str, Any]], name: str, arguments: str) -> bool:
     """Whether a client step changed files, judged from the call itself (tool and command).
 
-    The command classifier knows POSIX shells only: a Windows command that writes (PowerShell
-    `Set-Content`, cmd `copy`) is not recognised and counts as a step that changed nothing.
-    An unknown script cannot establish an edit either (see `_modifies_files`).
+    The command classifier reads POSIX quoting and knows the usual PowerShell and cmd writers;
+    other Windows syntax is not parsed. An unknown script cannot establish an edit either (see `_modifies_files`).
     """
     from kairos.extensions.daimones.core.ciclope.ciclope_guard import writes_files
 
@@ -1203,6 +1230,22 @@ _TERMINAL_DECISION = (
 )
 
 
+def _last_prompt(tools: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """Messages and tool list of the last request as they left the engine, if it declared the client's catalog.
+
+    On the way out the catalog is sorted and Agno rewrites its schemas (an omitted `required` becomes
+    an empty list): it is recognised by its tool names, and what continues that prompt must send its form.
+    """
+    from kairos.core import gusci
+
+    previous = gusci.ULTIMA_RICHIESTA_HTTP.get()
+    wire = json.loads(previous.content) if previous is not None else {}
+    sent = wire.get("tools") or []
+    if not sent or sorted(t["function"]["name"] for t in sent) != sorted(t["function"]["name"] for t in tools):
+        return None
+    return wire["messages"], sent
+
+
 def _terminal_contract(request: str, tools: list[dict[str, Any]], *,
                        cache: dict[str, Any] | None = None) -> tuple[str, str, str] | None:
     """Decide once per conversation; reject invented commands or ambiguous catalogs."""
@@ -1222,21 +1265,12 @@ def _terminal_contract(request: str, tools: list[dict[str, Any]], *,
     ]
     contract = None
     if len(candidates) == 1:
-        from agno.models.message import Message
-        from kairos.core import gusci
-
-        previous = gusci.ULTIMA_RICHIESTA_HTTP.get()
-        prefix = None
-        if previous is not None:
-            wire = json.loads(previous.content)
-            if wire.get("tools") == tools:
-                prefix = [Message(**m) for m in wire["messages"]]
-                prefix.append(Message(role="user", content=_TERMINAL_DECISION))
+        # Asked before the turn's first call, so there is no prompt to continue yet.
         with inferenze.etichetta("terminal_contract"):
             raw, _ = llm.complete_role(
                 "guard", json.dumps({"instructions": instructions, "tools": tools}),
                 _TERMINAL_DECISION, max_tokens=256, senza_pensiero=True,
-                tools=tools, tool_choice="none", messaggi_prima=prefix)
+                tools=tools, tool_choice="none")
         try:
             decision = json_object(raw, "terminal_contract")
         except ValueError:
@@ -1288,20 +1322,16 @@ def _close(body: dict[str, Any], bridge: client_tools.ClientBridge, request: str
     if contract and (gap := richiamo_riproduzione(bridge.completion_state)):
         return gap
     from agno.models.message import Message
-    from kairos.core import gusci
     from kairos.core.kairos_agent import _con_campionamento
     from kairos.extensions.hooks.model_artifacts import textual_tool_calls
 
     model = llm.con_pensiero(llm.build_model(body["model"]), bridge.sampling.get("enable_thinking"))
     model = llm._preserve_finish_reason(_con_campionamento(model, bridge.sampling))
-    previous = gusci.ULTIMA_RICHIESTA_HTTP.get()
-    messages = [Message(role="user", content=request)]
+    messages, tools = [Message(role="user", content=request)], bridge.tools
     # Preserve the actual A, B, C and D task byte for byte (R3/R5/R6/R11).
-    if previous is not None:
-        wire = json.loads(previous.content)
-        if wire.get("tools") == bridge.tools:
-            messages = [Message(**m) for m in wire["messages"]]
-            messages.append(Message(role="assistant", content=report))
+    if (last := _last_prompt(bridge.tools)) is not None:
+        messages, tools = [Message(**m) for m in last[0]], last[1]
+        messages.append(Message(role="assistant", content=report))
     task = _CLOSING.format(report=report)
     if contract:
         task += (f"\nReturn a tool call to {contract[0]} with {contract[1]} starting with "
@@ -1311,13 +1341,17 @@ def _close(body: dict[str, Any], bridge: client_tools.ClientBridge, request: str
     for attempt in range(2 if contract else 1):
         with inferenze.etichetta("chiusura"), llm.gpu_slot(model):
             reply = model.invoke(messages=messages, assistant_message=Message(role="assistant"),
-                                 tools=bridge.tools, tool_choice=choice)
-        calls = reply.tool_calls or textual_tool_calls(str(reply.content or ""), bridge.tools)
+                                 tools=tools, tool_choice=choice)
+        try:
+            calls = reply.tool_calls or textual_tool_calls(str(reply.content or ""), bridge.tools)
+        except RuntimeError:
+            # The work is already done: an unreadable closing text is one more invalid reply,
+            # answered by the retry and then by the delivery below, never the end of the session.
+            calls = []
         if contract:
             arguments = _terminal_call(calls, contract, bridge.tools)
             if arguments is not None:
-                result = bridge.call(contract[0], arguments, closing=True)
-                return result if str(result).startswith("Delivery stopped once:") else None
+                return _delivery_outcome(bridge, contract[2], bridge.call(contract[0], arguments, closing=True))
             if attempt == 0:
                 # Solo coda nuova: anche una risposta invalida resta materiale delimitato.
                 messages.append(Message(role="user", content=(
@@ -1330,8 +1364,65 @@ def _close(body: dict[str, Any], bridge: client_tools.ClientBridge, request: str
         arguments = {parameter: command}
         schema = next(t["function"]["parameters"] for t in bridge.tools if t["function"]["name"] == name)
         ClientValidator(schema).validate(arguments)
-        result = bridge.call(name, arguments, closing=True)
-        return result if str(result).startswith("Delivery stopped once:") else None
+        return _delivery_outcome(bridge, command, bridge.call(name, arguments, closing=True))
+
+
+# Refused deliveries in one turn, whatever their text, after which the turn stops asking.
+_DELIVERY_REFUSALS_MAX = 3
+
+
+def _refused_without_status(command: str, text: str) -> bool:
+    """Whether an answer with no exit code says the delivery command did not run.
+
+    An accepted delivery may quote a patch full of error words, so only an error that opens
+    the answer, or the shell naming the command itself as missing, counts.
+    """
+    name = re.escape(command.split()[0])
+    return bool(re.search(
+        r"\A\s*(?:NOT EXECUTED: |Traceback \(most recent call last\):"
+        r"|(?:[^\s:]+:\s*)*(?:error|fatal|exception)\s*:)"
+        rf"|^(?![ +\-])(?:[^\n:]*:)*[ \t]*{name}: (?:command )?not found\s*$"
+        rf"|^(?![ +\-])[^\n]*'{name}' is not recognized as ", text, re.IGNORECASE | re.MULTILINE))
+
+
+def _delivery_outcome(bridge: client_tools.ClientBridge, command: str, result: Any) -> str | None:
+    """None when the client took the delivery, else the hold that sends its error back to the worker."""
+    from kairos.core.verifica_completamento import execution_record
+
+    text = str(result)
+    if text.startswith("Delivery stopped once:"):
+        return text
+    record = execution_record('', {}, result)
+    status = record.get('exit_code')
+    if status == 0 or (status is None and not _refused_without_status(command, text)):
+        return None
+    output = record['esito'].strip()
+    times = bridge.completion_state.get('delivery_refusals', 0) + 1
+    bridge.completion_state['delivery_refusals'] = times
+    if times >= _DELIVERY_REFUSALS_MAX:
+        bridge.completion_state['delivery_refused_for_good'] = True
+        return None
+    return (f"Delivery stopped once: the client answered the delivery command `{command}` with an error, "
+            f"so the session is still open and the work is not delivered yet. Client output:\n{output}")
+
+
+# The engine's own recap of a stopped run (daimon.riassunto_lavoro_fermato), whole or in part.
+_RECAP = re.compile(
+    r"^[ \t]*(?:" + re.escape(LAVORO_INTERROTTO) + r"|\[engine\] (?:commands already run before the stop"
+    r"|output of the last command))", re.MULTILINE)
+
+
+def _without_recap(answer: str) -> str:
+    """The answer without the engine's recap: a client that runs the last line would execute it."""
+    start = _RECAP.search(answer)
+    if start is None:
+        return answer
+    head, tail = answer[:start.start()], answer[start.start():]
+    if '\n</last_output>' in tail:
+        rest = tail.rpartition('\n</last_output>')[2]
+    else:
+        rest = tail.partition('\n\n')[2]
+    return '\n\n'.join(part for part in (head.strip(), _without_recap(rest).strip()) if part)
 
 
 _DISCOVERY = threading.Lock()
@@ -1395,15 +1486,23 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
                     break
                 completed = bridge.completed_calls + int((terminal_cache or {}).get("completed_calls", 0))
                 if completed or _terminal_contract(request, bridge.tools, cache=terminal_cache) is None:
-                    gap = _close(turn.body, bridge, request, answer, terminal_cache=terminal_cache)
+                    report = answer
+                    gap = _close(turn.body, bridge, request, report, terminal_cache=terminal_cache)
                     from kairos.extensions.observability.dedalo_esecuzioni import verdetto_non_fatto
 
                     while (gap and gap.startswith("Delivery stopped once:")
                            and verdetto_non_fatto() is None):
                         if bridge.resume_workspace is None:
-                            raise RuntimeError("Cannot resume delivery: no previous workspace execution")
-                        answer = bridge.resume_workspace(_delivery_hold_note(gap))
-                        gap = _close(turn.body, bridge, request, answer, terminal_cache=terminal_cache)
+                            break  # no worker ran in this turn: the router below starts one on the gap
+                        report = bridge.resume_workspace(_delivery_hold_note(gap))
+                        # A stopped worker reports to the engine: the client keeps the last real answer.
+                        if _without_recap(report or "") == report:
+                            answer = report
+                        gap = _close(turn.body, bridge, request, report, terminal_cache=terminal_cache)
+                    if bridge.completion_state.pop("delivery_refused_for_good", False):
+                        answer = ("Work not delivered: the client keeps answering the delivery command with "
+                                  "an error.\n\n" + answer)
+                        break
                     if not gap:
                         break
                     # Held after the restart cap: a new router would start counting from zero.
@@ -1435,7 +1534,7 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
                         "No client tool has been executed in this conversation. The previous report "
                         "is unverified. Execute the requested work with the client's tools before finishing."))],
                 )
-        event = ("done", answer)
+        event = ("done", _without_recap(answer) or "The run ended without a final report.")
     except BaseException as exc:  # noqa: BLE001 — every outcome must reach the waiting request
         event = ("error", exc)
     finally:
@@ -1448,11 +1547,13 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
     bridge.outbox.put(event)
 
 def _usage(execution: EngineExecution) -> dict[str, Any]:
-    """Tokens spent since the previous response of this turn."""
-    now = copy.deepcopy(execution.usage or inferenze.empty_usage())
-    delta = inferenze.usage_delta(now, execution.reported)
-    execution.reported = now
-    return delta
+    """Tokens, cost and model calls since the previous response of this turn."""
+    calls = list((execution.usage or {}).get("calls") or ())
+    new, execution.reported = calls[execution.reported:], len(calls)
+    total = {**inferenze.sum_usage(new), "calls": new}
+    if getattr(execution.usage, "unpriced", False):
+        total.pop("cost", None)
+    return total
 
 
 def advance(turn: Any, history: str, failure: type[Exception], *,
@@ -1489,6 +1590,9 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         _record_test_run(execution, str(turn.resume_result or ""))
     if resuming:
         forget_missing_scripts(execution, str(turn.resume_result or ""))
+        if (execution.last_call and not execution.last_call[2]
+                and _LOST_WORK_LINE.search(str(turn.resume_result or ""))):
+            execution.lost_work_told = len(execution.saved_patches)
     # One outward response consumes one client step, independently of internal model calls.
     # HTTP receipt replays are handled by the channel without entering advance again.
     execution.client_steps += 1
@@ -1525,6 +1629,9 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         result = execution.held_check_output + str(turn.resume_result or "")
         execution.held_check_output = ""
         notes = re.findall(r"(?m)^Delivery stopped once: (.*)", result)
+        lost = _LOST_WORK_LINE.findall(result)
+        untold = execution.lost_work_told < len(execution.saved_patches)
+        execution.lost_work_told = len(execution.saved_patches)
         record = execution.bridge.completion_state.get("completion_reproduction", {})
         # The total includes only attributable creations since the initial snapshot.
         # If the probe is missing, the tracked count remains the available evidence.
@@ -1533,7 +1640,9 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
             r'delivery-tracked-diff:\s*0 tracked paths', result)))
         if record.get("completion_has_edit") and empty_delivery:
             notes.insert(0, _EMPTY_DELIVERY.removeprefix('Delivery stopped once: '))
-            notes[1:1] = re.findall(r"(?m)^\[kairos\] (.*A git command discarded .*)", result)
+            notes[1:1] = lost
+        elif untold:
+            notes[0:0] = lost
         if own := _new_files_written(result, execution.bridge.completion_state.get("completion_history", [])):
             notes.append(_NEW_FILES_DELIVERED.format(files=', '.join(own)))
         if notes:

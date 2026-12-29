@@ -19,11 +19,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from kairos import config
-from kairos.core import annullo, gusci, llm, perimetro
+from kairos.core import annullo, gusci, ingresso, llm, perimetro
 from kairos.core.registries import register_channel
-from kairos.core.router_engine import esegui_turno, Turno, ResumableTurn, advance_resumable_turn
+from kairos.core.router_engine import (
+    Turno, ResumableTurn, advance_resumable_turn, _peso_json, esegui_turno, misure_tetto, storia_nel_tetto)
 from kairos.core.daimon import ToolPause
-from kairos.extensions.channels import openai_engine
+from kairos.extensions.channels import openai_bookmark, openai_engine
 from kairos.extensions.channels.openai_tools import canonical, validate_tools, normalize_messages, retained_bytes
 from kairos.core.schemas import UserContext
 from kairos.extensions.daimones.core.hodegos import hodegos_catene
@@ -35,6 +36,7 @@ _POLL_SECONDS = 0.05
 PAUSE_TTL_SECONDS = 15 * 60
 MAX_PENDING_TURNS = 128
 MAX_RETAINED_BYTES = 64 * 1024 * 1024
+_UNLISTED_CAP = 128  # one-token calls kept for a next turn that has not arrived
 _now = time.monotonic
 _SYSTEM = "Text conversation. The current task follows the supplied material."
 _TASK = "Answer the user's request using the conversation. Return only the answer."
@@ -92,6 +94,22 @@ def _engine_error(exc: EngineFailure) -> JSONResponse:
     return _error(str(exc), 'engine_failure', 500, story=story)
 
 
+def _exchange_shell(exchange: list[dict[str, Any]]) -> str:
+    """A closed exchange that starts with the bytes its question had as the request shell.
+
+    The model server already holds those bytes, so the next turn recomputes from the answer on.
+    The question stays JSON when plain text would lose something or split the shell.
+    """
+    question = exchange[0]
+    text = question['content']
+    if (question.keys() != {'role', 'content'} or question['role'] != 'user' or not isinstance(text, str)
+            # The line breaks around a shell complete a marker that sits at either end of the text.
+            or not text.strip() or llm.SEPARATORE_GUSCI in f'\n{text}\n'):
+        return json.dumps(exchange, ensure_ascii=False)
+    rest = exchange[1:]
+    return text + ('\n' + json.dumps(rest, ensure_ascii=False) if rest else '')
+
+
 def _history(messages: list[dict[str, Any]]) -> str:
     """One exchange per shell; preserve already rendered shells on the append path."""
     blocks: list[str] = []
@@ -100,11 +118,11 @@ def _history(messages: list[dict[str, Any]]) -> str:
         if message['role'] in {'system', 'developer'}:
             continue
         if message['role'] == 'user' and exchange:
-            blocks.append(json.dumps(exchange, ensure_ascii=False))
+            blocks.append(_exchange_shell(exchange))
             exchange = []
         exchange.append(message)
     if exchange:
-        blocks.append(json.dumps(exchange, ensure_ascii=False))
+        blocks.append(_exchange_shell(exchange))
     return llm.SEPARATORE_GUSCI.join(blocks)
 
 
@@ -127,6 +145,7 @@ class Turn:
     execution: ResumableTurn | None = None
     resume_result: str | None = None
     story: list = field(default_factory=list)
+    bookmark: openai_bookmark.NextTurnBookmark | None = None
 
     def stop(self) -> None:
         self.cancelled.set()
@@ -197,6 +216,7 @@ def _run_turn(turn: Turn, conversation: Conversation) -> tuple[Any, dict[str, An
     selected = hodegos_catene.REQUEST_MODEL.set(body['model'])
     context_token = gusci.CTX_TURNO.set(ctx)
     story: list[dict[str, Any]] = []
+    limit = body.get('max_completion_tokens', body.get('max_tokens', 4096))
     try:
         with annullo.turno(turn.scope), perimetro.ambito(ctx.perimetro), \
                 traccia_gusci.capture_story() as story, inferenze.capture_usage() as usage:
@@ -205,27 +225,43 @@ def _run_turn(turn: Turn, conversation: Conversation) -> tuple[Any, dict[str, An
                     raise annullo.TurnoAnnullato()
                 annullo.controlla()
 
+            sent: tuple[Any, Any] | None = None
+
             def execute(system: str, instruction: str, phase: str) -> str:
+                nonlocal sent
                 check_cancelled()
                 if phase != 'D':
                     raise RuntimeError(f'Unsupported text-only engine phase: {phase}')
                 # Explicit model selection also protects direct calls and translation retries.
                 with inferenze.etichetta(phase):
                     answer = llm.complete_one(body['model'], instruction, system,
-                        max_tokens=body.get('max_completion_tokens', body.get('max_tokens', 4096)),
+                        max_tokens=limit,
                         senza_pensiero=True)
+                if openai_bookmark.wanted((usage['calls'] or [{}])[-1]):
+                    # Set by the LocalRouter transport only: a cloud provider leaves nothing to repeat.
+                    sent = (gusci.ULTIMA_RICHIESTA_HTTP.get(), gusci.ULTIMO_MODELLO_LOCALE.get())
                 check_cancelled()
                 if not answer.strip():
                     raise RuntimeError('Engine returned an empty answer')
                 return answer
 
             check_cancelled()
-            answer = esegui_turno(guscio_a=_SYSTEM, contesto='', storia_recente=history,
+            from kairos.extensions.daimones.core.hodegos import hodegos
+
+            ceiling = hodegos.tetto_storia(body['model'])
+            # Nothing follows the answer: reserve only what the HTTP guard adds to the body, plus
+            # 512 tokens for the turn's facts and the JSON fields. A large max_tokens is a ceiling,
+            # not a promise (the guard answers for the fit): it takes only what lies above the
+            # fixed history ceiling.
+            reserve = (None if ceiling is None else
+                       min(limit + config.margine_contesto(ceiling) + 512,
+                           max(ceiling - config.ROUTER_TETTO_TOKEN, 0) + config.ROUTER_RISERVA_TOKEN))
+            extra = '\n\n'.join(m['content'] for m in messages if m['role'] in {'system', 'developer'})
+            answer = esegui_turno(tetto_token=ceiling, riserva_token=reserve, guscio_a=_SYSTEM, contesto='', storia_recente=history,
                 richiesta=messages[-1]['content'], prompt_empatico='', sovracontesto='',
                 esecutore=execute, daimon_disponibili={}, salta_orientamento=True,
                 coda_volatile='', cappello_c='', cappello_d='', carattere_d='',
-                istruzione_finale=_TASK, compito_d_extra='\n\n'.join(
-                    m['content'] for m in messages if m['role'] in {'system', 'developer'}), lang='en')
+                istruzione_finale=_TASK, compito_d_extra=extra, lang='en')
             check_cancelled()
             if not isinstance(answer, str) or not answer.strip():
                 raise RuntimeError('Engine returned an empty answer')
@@ -239,6 +275,14 @@ def _run_turn(turn: Turn, conversation: Conversation) -> tuple[Any, dict[str, An
             conversation.messages = messages + [{'role': 'assistant', 'content': answer}]
             block = _history([messages[-1], conversation.messages[-1]])
             conversation.history = llm.SEPARATORE_GUSCI.join(filter(None, (history, block)))
+            if sent is not None and None not in sent:
+                closed, limits = conversation.history, misure_tetto(ceiling, reserve)
+                # The cut leaves room for the new question, unknown here: the last one stands for its size.
+                fixed = f"{_SYSTEM}\n\n{ingresso.riduci(messages[-1]['content'])}"
+                turn.bookmark = openai_bookmark.NextTurnBookmark(
+                    *sent, _SYSTEM, lambda: storia_nel_tetto(
+                        closed, fixed, _TASK + extra, limits, _peso_json(_SYSTEM), messages[-1]['content']),
+                    conversation.messages)
             return answer, dict(usage)
     except Exception as exc:
         if turn.cancelled.is_set() or isinstance(exc, annullo.TurnoAnnullato):
@@ -350,7 +394,7 @@ def _validate(body: Any) -> str | None:
     if not isinstance(body, dict):
         return 'Expected a JSON object'
     allowed = {'model', 'messages', 'stream', 'stream_options', 'max_tokens', 'max_completion_tokens',
-               'tools', 'tool_choice', 'parallel_tool_calls', 'chat_template_kwargs', 'seed',
+               'tools', 'tool_choice', 'parallel_tool_calls', 'chat_template_kwargs', 'seed', 'usage',
                *openai_engine.SAMPLING_FIELDS}
     if set(body) - allowed:
         return 'Unsupported parameter(s): ' + ', '.join(sorted(set(body) - allowed))
@@ -395,6 +439,10 @@ def _validate(body: Any) -> str | None:
     if (not isinstance(options, dict) or set(options) - {'include_usage'}
             or not isinstance(options.get('include_usage', False), bool)):
         return 'Only stream_options.include_usage is supported'
+    accounting = body.get('usage', {})
+    if (not isinstance(accounting, dict) or set(accounting) - {'include', 'calls'}
+            or not all(isinstance(value, bool) for value in accounting.values())):
+        return 'Only usage.include and usage.calls (booleans) are supported'
     for key in ('max_tokens', 'max_completion_tokens'):
         if key in body and (type(body[key]) is not int or body[key] < 1):
             return f'{key} must be a positive integer'
@@ -420,6 +468,12 @@ def create_app() -> FastAPI:
     records: OrderedDict[str, PausedTurn] = OrderedDict()
     call_index: dict[str, PausedTurn] = {}
     expired: OrderedDict[tuple[str, str], float] = OrderedDict()
+    bookmark: openai_bookmark.NextTurnBookmark | None = None  # the last one sent, running or done
+    # The calls no turn has listed yet, one entry per conversation that may continue: chats alternate.
+    unlisted: OrderedDict[tuple[str | None, str], list[dict[str, Any]]] = OrderedDict()
+
+    def conversation_key(header: str | None, messages: list) -> tuple[str | None, str]:
+        return header, hashlib.sha256(canonical(messages).encode('utf-8')).hexdigest()
 
     def cleanup() -> None:
         now = _now()
@@ -472,6 +526,22 @@ def create_app() -> FastAPI:
             return None
         return ids if set(ids) - set(config.OPENAI_SERVE_MODELS) else None
 
+    def continues_held_turn(body: dict[str, Any], identity: str) -> bool:
+        """Whether the request answers a call of a turn this process holds, for the same key and model.
+
+        Its model was in the catalog when the turn began: reading the catalog again could only lose
+        the work. The continuation checks still decide whether the answer is accepted.
+        """
+        messages = body['messages']
+        if messages[-1]['role'] == 'tool':
+            call_id = messages[-1]['tool_call_id']
+        elif len(messages) >= 2 and messages[-2].get('tool_calls'):
+            call_id = messages[-2]['tool_calls'][0]['id']  # user feedback in place of the tool result
+        else:
+            return False
+        held = call_index.get(call_id)
+        return held is not None and held.identity == identity and held.turn.body['model'] == body['model']
+
     def unavailable() -> JSONResponse:
         return _error('LocalRouter catalog is unavailable', 'service_unavailable', 503)
 
@@ -488,9 +558,12 @@ def create_app() -> FastAPI:
 
     @app.post('/v1/chat/completions')
     async def completions(request: Request) -> Response:
+        nonlocal bookmark
         denied = authorize(request)
         if denied is not None:
             return denied
+        if bookmark is not None:
+            bookmark.cancel()  # before the body is even read: a user's turn never waits for it
         limit = config.OPENAI_MAX_BODY_BYTES
         declared = request.headers.get('content-length', '')
         if declared.isdigit() and int(declared) > limit:
@@ -517,7 +590,8 @@ def create_app() -> FastAPI:
         if invalid:
             return _error(invalid, 'unsupported_request', 400)
         model = body['model']
-        if model not in config.OPENAI_SERVE_MODELS:
+        identity = hashlib.sha256(request.headers['authorization'].encode()).hexdigest()
+        if model not in config.OPENAI_SERVE_MODELS and not continues_held_turn(body, identity):
             ids = await catalogue()
             # The catalog holds only localrouter: ids: an undeclared cloud id is unknown, not unavailable.
             if ids is None and model.startswith('localrouter:'):
@@ -526,7 +600,6 @@ def create_app() -> FastAPI:
             if model.rsplit(':', 1)[-1].casefold() == 'kairos' or model not in ids:
                 return _error(f'Model {model!r} was not found', 'model_not_found', 404)
         cleanup()
-        identity = hashlib.sha256(request.headers['authorization'].encode()).hexdigest()
         conversation_id = request.headers.get('x-kairos-conversazione')
         messages = body['messages']
         # Some clients reject an unusable call with user feedback instead of a tool result.
@@ -604,6 +677,10 @@ def create_app() -> FastAPI:
                 records.pop(turn.scope, None)
                 conversation.paused = False
             return _error('Model queue is full', 'queue_full', 429)
+        if bookmark is not None:
+            bookmark.cancel()  # again: one can have started while this body was arriving
+        # The call after the previous answer, when this turn continues that conversation.
+        before = conversation_key(conversation_id, messages[:-1])
         pending[model] = pending.get(model, 0) + 1
         conversation.users += 1
         trim_conversations()
@@ -666,6 +743,11 @@ def create_app() -> FastAPI:
                             conversation.messages = body['messages'] + [message]
                             conversation.history = _history(conversation.messages)
                             conversation.paused = False
+                    if before in unlisted:
+                        # Listed where it was useful, outside the totals: clients read those as context size.
+                        usage = {**usage, 'calls': [*unlisted[before], *usage.get('calls', [])]}
+                    if not body.get('usage', {}).get('calls'):
+                        usage = {key: value for key, value in usage.items() if key != 'calls'}
                     response = {**base, 'object': 'chat.completion', 'choices': [
                         {'index': 0, 'message': message, 'finish_reason': finish_reason}], 'usage': usage}
                     if record is not None:
@@ -686,6 +768,7 @@ def create_app() -> FastAPI:
                             raise ProtocolFailure('Retained state capacity reached', 'pending_capacity', 429)
                     if record is not None and not record.pending_id:
                         records.pop(turn.scope, None)
+                    unlisted.pop(before, None)  # once: a turn asked again does not repeat it
                     return response
             except EngineFailure as exc:
                 if record is not None and resume and call_id not in record.failures:
@@ -713,9 +796,19 @@ def create_app() -> FastAPI:
         task = asyncio.create_task(run())
         tasks.add(task)
         def finished(done: asyncio.Task) -> None:
+            nonlocal bookmark
             tasks.discard(done)
-            if not done.cancelled():
-                done.exception()  # A disconnected client has no response consumer.
+            # A disconnected client has no response consumer.
+            if done.cancelled() or done.exception() is not None or turn.bookmark is None:
+                return
+            if not any(pending.values()):  # no turn of any model is waiting for the server
+                bookmark = turn.bookmark
+                key = conversation_key(conversation_id, bookmark.expected)
+                unlisted[key] = bookmark.calls  # filled by the call's thread when it completes
+                unlisted.move_to_end(key)
+                while len(unlisted) > _UNLISTED_CAP:
+                    unlisted.popitem(last=False)
+                bookmark.start()
         task.add_done_callback(finished)
         if not body.get('stream', False):
             def outcome() -> JSONResponse:

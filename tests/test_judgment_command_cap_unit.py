@@ -24,7 +24,7 @@ def test_merged_judgment_survives_windows_command_cap(start, monkeypatch, known_
     assert client.bridge.windows_client
     oversized = [c for c in client.calls if len(c) > cl.CLIENT_COMMAND_LIMIT]
     assert len(oversized) == (0 if known_windows else 1)
-    client.bridge.call('bash', {'command': 'cat helper.py'})
+    client.bridge.call('bash', {'command': 'python3 helper.py'})
     begin = len(client.calls)
     seen = steps._judgment('Look at third.py again.')
     assert seen['diff'] and 'helper.py' in seen['facts']
@@ -44,7 +44,7 @@ def test_a_missing_section_header_cannot_become_the_diff_wrapper(start):
     steps._judgment()
     # Reenable the merged command to isolate delivery clipping without the initial cache.
     client.bridge.completion_state.pop('judgment_output_clipped', None)
-    client.bridge.call('bash', {'command': 'cat helper.py'})
+    client.bridge.call('bash', {'command': 'python3 helper.py'})
     seen = steps._judgment('Measure the wrapped diff.')
     alone = steps.run_sh(steps.vc.DELIVERY_DIFF_PROBE, cwd=client.repo, env=client.env,
                          capture_output=True, text=True)

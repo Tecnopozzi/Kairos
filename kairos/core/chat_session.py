@@ -432,9 +432,9 @@ def contesto_filone(scope: str, filone: str | None,
     return blocco, troncati
 
 
-_GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
-_MESI = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
-         "agosto", "settembre", "ottobre", "novembre", "dicembre")
+_GIORNI = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MESI = ("January", "February", "March", "April", "May", "June", "July",
+         "August", "September", "October", "November", "December")
 
 
 def _quanto_fa(delta: timedelta) -> str:
@@ -448,12 +448,12 @@ def _quanto_fa(delta: timedelta) -> str:
     if s < 300:
         return ""                                   # conversazione viva: non si dice
     if s < 3600:
-        return f"circa {s // 60} minuti fa"
+        return f"about {s // 60} minutes ago"
     if s < 86400:
         ore = s // 3600
-        return "circa un'ora fa" if ore == 1 else f"circa {ore} ore fa"
+        return "about an hour ago" if ore == 1 else f"about {ore} hours ago"
     giorni = s // 86400
-    return "ieri" if giorni == 1 else f"{giorni} giorni fa"
+    return "yesterday" if giorni == 1 else f"{giorni} days ago"
 
 
 def ultimo_turno_utente(scope: str) -> datetime | None:
@@ -468,10 +468,10 @@ def ultimo_turno_utente(scope: str) -> datetime | None:
     return None
 
 
-def adesso_per_il_prompt(scope: str = "", *, includi_ora: bool = True, lang: str = "it") -> str:
-    """Che giorno e che ora è, per la coda volatile dopo B1.
+def adesso_per_il_prompt(scope: str = "", *, includi_ora: bool = True, iso: bool = False) -> str:
+    """La data (`includi_ora=False`) o l'ora di adesso, in inglese come tutto cio' che legge il modello.
 
-    ⚠️ Non è una cortesia: senza, il modello **indovina l'anno del proprio
+    ⚠️ Non è una cortesia: senza la data, il modello **indovina l'anno del proprio
     addestramento**. Misurato sul server locale l'08/08 — gemma metteva `periodo="2025"`
     (o "2024") negli argomenti dei tool invece di "2026", a tutti i budget di
     ragionamento. Sceglieva lo strumento giusto, quindi ogni verifica del tipo
@@ -479,26 +479,26 @@ def adesso_per_il_prompt(scope: str = "", *, includi_ora: bool = True, lang: str
     nell'argomento, e sui soldi significa leggere l'anno sbagliato.
 
     ⚠️ Non va in **A**, **B** o **B1**. La cache si invalida dal punto in cui il
-    testo cambia: l'orario deve quindi stare nella coda volatile, dopo tutto il
-    prefisso riusabile.
+    testo cambia: la data sta nel guscio ORA, dopo tutto il prefisso riusabile, e
+    l'ora solo in D. D legge anche ORA: qui la data non si ripete.
+
+    `iso`: la data come la riceve il canale OpenAI, senza giorno della settimana.
     """
     ora = datetime.now(config.TZ)
-    if lang != "it":
-        clock = f"Current time: {ora:%H:%M}. " if includi_ora else ""
-        return f"[{clock}Today is {ora:%Y-%m-%d}. This year means {ora.year}; this month means {ora:%Y-%m}.]"
-    testa = f"Adesso sono le {ora:%H:%M} di " if includi_ora else "Oggi è "
-    righe = [f"{testa}{_GIORNI[ora.weekday()]} "
-             f"{ora.day} {_MESI[ora.month - 1]} {ora.year}. "
-             f"«Quest'anno» significa {ora.year}, «questo mese» "
-             f"{_MESI[ora.month - 1]} {ora.year}."]
+    if not includi_ora:
+        if iso:
+            return f"[Today is {ora:%Y-%m-%d}. This year means {ora.year}; this month means {ora:%Y-%m}.]"
+        mese = _MESI[ora.month - 1]
+        return (f"[Today is {_GIORNI[ora.weekday()]} {ora.day} {mese} {ora.year}. "
+                f"«This year» means {ora.year}, «this month» means {mese} {ora.year}.]")
+    righe = [f"Current time: {ora:%H:%M}."]
     # Il gap: se l'utente torna dopo ore o giorni, il tono del rientro cambia.
     # Sotto i 5 minuti non si dice: la conversazione è viva e nominarlo è rumore.
     #
-    # Best-effort come il resto del modulo: il gap è un di più, la DATA è il
-    # minimo indispensabile. Se leggere la sessione fallisce (DB non inizializzato,
-    # file corrotto) si perde il gap, non il turno — un orologio rotto non deve
-    # impedire a Kairos di rispondere.
-    if includi_ora and scope:
+    # Best-effort come il resto del modulo: se leggere la sessione fallisce (DB non
+    # inizializzato, file corrotto) si perde il gap, non il turno — un orologio rotto
+    # non deve impedire a Kairos di rispondere.
+    if scope:
         try:
             ultimo = ultimo_turno_utente(scope)
         except Exception:
@@ -507,7 +507,7 @@ def adesso_per_il_prompt(scope: str = "", *, includi_ora: bool = True, lang: str
         if ultimo is not None:
             quando = _quanto_fa(datetime.now(timezone.utc) - ultimo)
             if quando:
-                righe.append(f"L'ultima volta che ti ha scritto è stato {quando}.")
+                righe.append(f"The user last wrote {quando}.")
     return "[" + " ".join(righe) + "]"
 
 

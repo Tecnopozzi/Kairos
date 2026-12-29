@@ -294,6 +294,12 @@ ANTILOOP_STREAM = os.environ.get("KAIROS_ANTILOOP_STREAM", "0").strip().lower() 
 SEGNALIBRO_FINE_PROMPT = os.environ.get(
     "KAIROS_SEGNALIBRO_FINE_PROMPT", "0",
 ).strip().lower() not in {"0", "false", "no", "off"}
+# After an answer the OpenAI endpoint sends the next turn's prefix with one output token, so the
+# server reads the closed exchange while the user reads the answer. "auto": only a server whose
+# replies carry llama.cpp `timings`; "on": every localrouter: server, paid gateways included.
+_next_turn_bookmark = os.environ.get("KAIROS_NEXT_TURN_BOOKMARK", "auto").strip().lower()
+NEXT_TURN_BOOKMARK = ("off" if _next_turn_bookmark in {"0", "false", "no", "off"} else
+                      "on" if _next_turn_bookmark in {"1", "true", "yes", "on"} else "auto")
 # La chat dell'admin conserva la traccia anche quando la raccolta globale e'
 # spenta. Gli altri utenti mantengono il comportamento precedente.
 TRACCIA_GUSCI_ADMIN = os.environ.get(
@@ -365,6 +371,29 @@ def _soglia(nome: str) -> int:
 
 # La capacita' locale ha una sola fonte, anche quando il profilo attivo e' cloud.
 CONTESTO_TOKEN = _PROFILI["locale"]["CONTESTO_TOKEN"]
+# Zero when the operator set nothing: only then the window declared by the server rules alone.
+CONTESTO_CONFIGURATO = int(os.environ.get("KAIROS_CONTESTO_TOKEN") or 0)
+
+
+def finestra_contesto(servita: int | None) -> int | None:
+    """Context window of a model: the one its server declares, never above the configured one.
+
+    The local default (CONTESTO_TOKEN) stands in only for a server that declares nothing;
+    on the cloud profile an undeclared window stays unknown.
+    """
+    if PROFILO != "locale":
+        return servita or None
+    if servita and CONTESTO_CONFIGURATO:
+        return min(servita, CONTESTO_CONFIGURATO)
+    return servita or CONTESTO_TOKEN
+
+
+def margine_contesto(contesto: int) -> int:
+    """Tokens the HTTP guard keeps free in a window: the configured reserve, scaled down only for small windows."""
+    margine = MARGINE_CONTESTO_TOKEN
+    return min(margine, max(contesto // 16, contesto - (margine - margine // 16)))
+
+
 # Giro 7, 123 chiamate delle corse 00/01: JSON caratteri/prompt_tokens minimo
 # 2,936/2,943, mediane 3,699/3,798. Il rapporto 2,75 lascia un margine del
 # 6,3% sotto il minimo misurato (byte/token minimo 2,98). Contare BYTE UTF-8
@@ -506,7 +535,9 @@ DEDALO_STRUMENTI = os.environ.get("KAIROS_DEDALO_STRUMENTI", "demiurgo").strip()
 # la risposta. La stima del testo recuperato usa 3 caratteri/token.
 # 28/09: qwen3.6 sul server GPU portato a 32.768 (VRAM invariata: 14,6 GB). La testa
 # unica (strumenti + A) pesa ~10.400 token: con 16.384 non restava spazio.
-ROUTER_TETTO_TOKEN = int(os.environ.get("KAIROS_ROUTER_TETTO_TOKEN", "32768"))
+# Used only when nobody knows the model's window; KAIROS_ROUTER_TETTO_TOKEN overrides the window too.
+ROUTER_TETTO_IMPOSTATO = bool(os.environ.get("KAIROS_ROUTER_TETTO_TOKEN"))
+ROUTER_TETTO_TOKEN = int(os.environ.get("KAIROS_ROUTER_TETTO_TOKEN") or 32768)
 ROUTER_RISERVA_TOKEN = int(os.environ.get("KAIROS_ROUTER_RISERVA_TOKEN", "6000"))
 # Quando RIPESCA sostituisce parte della storia, questa quota dello spazio
 # variabile resta garantita al materiale recuperato.
@@ -730,6 +761,11 @@ LOCALROUTERS_YAML = _percorso("KAIROS_LOCALROUTERS_YAML", CONFIG_DIR / "localrou
 SERVER_GPU = os.environ.get("KAIROS_SERVER_GPU", "").strip()
 
 
+# The key is optional, but «Authorization: Bearer » with nothing after it is not a legal header:
+# the HTTP client refuses to send it. A server without a key ignores this placeholder.
+_NO_KEY = "sk-local"
+
+
 def localrouter_servers() -> dict[str, dict[str, str]]:
     """Pool ordinato {nome: {base, key}}. Ricaricato a ogni chiamata (è piccolo)."""
     if LOCALROUTERS_YAML.exists():
@@ -739,11 +775,11 @@ def localrouter_servers() -> dict[str, dict[str, str]]:
         for name, cfg in raw.items():
             base = str((cfg or {}).get("base", "")).rstrip("/")
             if base:
-                out[str(name)] = {"base": base, "key": str((cfg or {}).get("key", ""))}
+                out[str(name)] = {"base": base, "key": str((cfg or {}).get("key") or "") or _NO_KEY}
         if out:
             return out
     if LOCALROUTER_API_BASE:
-        return {"casa": {"base": LOCALROUTER_API_BASE, "key": LOCALROUTER_API_KEY}}
+        return {"casa": {"base": LOCALROUTER_API_BASE, "key": LOCALROUTER_API_KEY or _NO_KEY}}
     return {}
 
 

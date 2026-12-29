@@ -33,7 +33,7 @@ def test_judge_gets_identical_wrapped_delivery_from_a_merged_command(start):
     header, trailer = '<returncode>0</returncode>\n<output>\n', '</output>'
     client = start(clip=lambda output: header + output + trailer)
     _judgment()
-    client.bridge.call('bash', {'command': 'cat helper.py'})
+    client.bridge.call('bash', {'command': 'python3 helper.py'})
     seen = _judgment('Check third.py again.')
     assert 'engine-section' in client.calls[-1]
     alone = run_sh(vc.DELIVERY_DIFF_PROBE, cwd=client.repo, env=client.env, capture_output=True, text=True)

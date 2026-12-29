@@ -1,0 +1,23 @@
+[project]
+name = "framework-handoff-proof"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "openai-agents==0.20.0",
+    "langgraph==1.3.6",
+    "langchain-openai==1.8.11",
+    "langgraph-supervisor==0.0.31",
+    "agno==2.6.19",
+    "autogen-agentchat==0.7.5",
+    "autogen-ext[openai]==0.7.5",
+    "kairos-engine",
+    "pytest==9.2.0",
+    "tokenizers<1",
+    "jinja2>=3.1.6",
+]
+
+[tool.uv.sources]
+kairos-engine = { path = "../..", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["."]

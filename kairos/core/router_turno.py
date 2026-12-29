@@ -57,6 +57,14 @@ def _input_context(
     return hodegos.input_context(sorted(ruoli))
 
 
+def _tetto_storia() -> int | None:
+    """History ceiling of the model answering this turn; None keeps the router's fixed one."""
+    from kairos.extensions.daimones.core.hodegos import hodegos
+
+    modelli = hodegos.catena("chat", fonte="runtime")
+    return hodegos.tetto_storia(modelli[0], lavoro=True) if modelli else None
+
+
 def _esegui_cerca_scritto(nome: str, testo: str | None, strumenti: list) -> str | None:
     """Esegue il «[CERCA: …]» scritto dal daimon che sa navigare invece di chiamare lo strumento.
 
@@ -225,6 +233,17 @@ def _verdetto(result: Result) -> str:
         return result.user_message
     errore = result.data.get("error")
     return f"{result.status}: {errore}" if errore else result.status
+
+
+def _ricorda_daimon_fallito(nome: str, result: Result) -> None:
+    """A failed daimon records NOT DONE, so whoever speaks next cannot report the work as done."""
+    from kairos.core import guardia_uscita
+    from kairos.extensions.observability import dedalo_esecuzioni
+
+    # Only the daimon knows whether it ran: without its word it may have done part of the work.
+    what = "did not start" if result.data.get("not_started") else "stopped before finishing"
+    guardia_uscita.scatto("router.daimon_fallito", nome)
+    dedalo_esecuzioni.ricorda_verdetto("NON FATTO", f"The work {what}: {_verdetto(result)}")
 
 
 def _ciclope():
@@ -553,7 +572,10 @@ def _esegui(
                         # The phase ended on a tool call that became a handoff: its text is empty, not
                         # missing. spec.handle would run the phase again and replace that handoff.
                         return ""
-                return _verdetto(spec.handle(task, ctx))
+                result = spec.handle(task, ctx)
+                if result.status == "problema":
+                    _ricorda_daimon_fallito(nome, result)
+                return _verdetto(result)
         # I gusci parlanti (orientamento, sintesi, D) passano da un agente CON
         # gli strumenti diretti: `llm.complete_role` non accetta tool, e senza
         # di essi il Guscio A rispondeva «Ok, segnato» senza salvare niente —
@@ -692,10 +714,10 @@ def _esegui(
         coda_volatile = None
         ora_d = None
         if config.GUSCI_NUOVI:
-            clock_options = {"lang": "en"} if not ctx.lang else {}
-            ora_d = chat_session.adesso_per_il_prompt(scope, **clock_options)
+            ora_d = chat_session.adesso_per_il_prompt(scope if ctx.lang else "")
             # 19/10 (autore): l'ora solo in D; A/B/C hanno la data (il minuto cambiava ricerca e risposta a
             # temperatura 0, arena 6). Chi ne ha bisogno la chiede con lo strumento current_time.
+            clock_options = {} if ctx.lang else {"iso": True}
             parti_volatili = [chat_session.adesso_per_il_prompt(scope, includi_ora=False, **clock_options)]
             filone = str(ctx.extra.get("filone") or "").strip()
             if filone:
@@ -716,6 +738,7 @@ def _esegui(
             lang=ctx.lang,
             richiesta_precedente=precedente,
             input_context_tokens=_input_context(ctx, richiesta, precedente, lavori_daimon),
+            tetto_token=_tetto_storia(),
             prompt_empatico=(_components.component("response_prompt", PROMPT_EMPATICO)
                              if ctx.lang else PROMPT_EMPATICO),
             sovracontesto=_sovracontesto(ctx),

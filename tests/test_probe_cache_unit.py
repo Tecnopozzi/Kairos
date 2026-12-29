@@ -75,6 +75,19 @@ def test_fingerprint_survives_a_client_trailer():
     assert output == 'out' + _TRAILER
 
 
+@pytest.mark.parametrize('before, after', [('', ''), ('\n', '\n'), ('out\n', ''), ('', '\nout\n'), ('\n\n', '\n\n')])
+def test_stat_newlines_are_optional_only_at_the_edges(before, after):
+    block = '[engine-diff-stat]\nabc\n[/engine-diff-stat]'
+    output, fingerprint = client_tools._read_diff_stat(before + block + after)
+    assert fingerprint is not None
+    assert output == before[:-1] + after[1:]
+    assert client_tools._read_diff_stat('x' + block)[1] is None
+    first = client_tools._FIRST_STAT_OUTPUT
+    block = block.replace('diff-stat', 'first-stat').replace('abc', 'a' * 40)
+    assert first.sub('', before + block + after) == before[:-1] + after[1:]
+    assert first.search('x' + block) is None
+
+
 def test_fingerprint_tells_apart_edits_of_the_same_size(tmp_path):
     repo = _repo(tmp_path)
 
@@ -100,13 +113,34 @@ def test_repeated_probe_is_answered_from_the_cache_until_a_worker_step(client):
     assert client_tools.cached_diff_probe(probe) == first
     assert client_tools.cached_diff_probe('git status --short') is not None
     assert len(client.calls) == 2
-    client.bridge.call('bash_terminal', {'command': 'cat mod.py'})
+    client.bridge.call('bash_terminal', {'command': 'python3 mod.py'})
     client_tools.cached_diff_probe('git diff HEAD --stat')  # measures the tree again
     assert client_tools.cached_diff_probe(probe) == first
     assert len(client.calls) == 4
     (client.repo / 'mod.py').write_text('value = 9\n')  # what a worker's script may do
     client.bridge.call('bash_terminal', {'command': 'python3 -c pass'})
     assert '+value = 9' in client_tools.cached_diff_probe(probe)
+    assert len(client.calls) == 6
+
+
+def test_tracking_probe_is_reused_until_the_repository_changes(client):
+    from kairos.core import proof_runs
+
+    assert proof_runs._tracked_by_git(['mod.py']) is True
+    assert proof_runs._tracked_by_git(['mod.py']) is True
+    assert len(client.calls) == 1
+    assert proof_runs._tracked_by_git(['new.py']) is False
+    assert proof_runs._tracked_by_git(['new.py']) is False
+    assert len(client.calls) == 2
+    client.bridge.call('bash_terminal', {'command': 'python3 mod.py'})
+    client_tools.cached_diff_probe('git status --short')
+    assert proof_runs._tracked_by_git(['new.py']) is False
+    assert len(client.calls) == 4
+    (client.repo / 'new.py').write_text('value = 2\n')
+    subprocess.run(['git', 'add', 'new.py'], cwd=client.repo, check=True)
+    client.bridge.call('bash_terminal', {'command': 'python3 mod.py'})
+    assert proof_runs._tracked_by_git(['new.py']) is True
+    assert proof_runs._tracked_by_git(['new.py']) is True
     assert len(client.calls) == 6
 
 

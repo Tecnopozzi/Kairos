@@ -107,7 +107,7 @@ def test_one_client_command_per_judgment_with_every_fact(start):
         alone = run_sh(probe, cwd=client.repo, capture_output=True, text=True, env=client.env)
         assert text == alone.stdout and text
     # The next judgment, after a worker step and with another reason, costs one command again.
-    client.bridge.call('bash', {'command': 'cat helper.py'})
+    client.bridge.call('bash', {'command': 'python3 helper.py'})
     _judgment('Look at helper.py again.', ('python helper.py',))
     assert len(client.calls) == 4
     assert not any('"reasons": ""' in command for command in client.calls)
@@ -192,7 +192,7 @@ def test_facts_lost_in_a_clipped_output_are_measured_alone(start):
     assert _named(ciclope) == {'helper.py': ['request'], 'third.py': ['judge_reason']}
     # Known from now on: the next judgment does not pay for another merged command.
     merged = sum('engine-section' in command for command in client.calls)
-    client.bridge.call('bash', {'command': 'cat helper.py'})
+    client.bridge.call('bash', {'command': 'python3 helper.py'})
     _judgment('Look at helper.py again.')
     assert merged == 1 == sum('engine-section' in command for command in client.calls)
 
@@ -236,7 +236,7 @@ def test_no_repository_is_remembered_without_shipping_installers(start):
         assert seen['no_repository']
         assert max(map(len, client.calls[begin:])) < 3000
         assert client.bridge.completion_state.get('location_repository') is False
-        client.bridge.call('bash', {'command': 'cat mod.py'})
+        client.bridge.call('bash', {'command': 'python3 mod.py'})
     # Remembering absence must still notice a repository created by the worker.
     client.bridge.call('bash', {'command': 'git init -q'})
     assert 'client repository' in cl.review_locations({'storia_chiamate': []})['location_measurement']
@@ -249,12 +249,12 @@ def test_head_and_tail_clipping_disables_merged_measurements(start):
     client = start(clip=clip)
     _judgment()
     (client.repo / 'mod.py').write_text(''.join(f'VALUE_{n} = {n}\n' for n in range(2000)))
-    client.bridge.call('bash', {'command': 'cat helper.py'})
+    client.bridge.call('bash', {'command': 'python3 helper.py'})
     seen = _judgment('Measure the large delivery.')
     assert client.bridge.completion_state.get('judgment_output_clipped') is True
     alone = run_sh(vc.DELIVERY_DIFF_PROBE, cwd=client.repo, capture_output=True, text=True, env=client.env)
     assert seen['diff'] == alone.stdout
     merged = sum('engine-section' in command for command in client.calls)
-    client.bridge.call('bash', {'command': 'cat helper.py'})
+    client.bridge.call('bash', {'command': 'python3 helper.py'})
     _judgment('Measure again.')
     assert sum('engine-section' in command for command in client.calls) == merged

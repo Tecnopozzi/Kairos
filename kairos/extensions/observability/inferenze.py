@@ -74,10 +74,20 @@ def usage_is_sound(value: Any, key: str = "usage") -> bool:
     return True
 
 
+class _Usage(dict):
+    """The totals of a request; what is known about them stays off the wire."""
+
+    pending: dict[str, Any] | None = None  # the record of the call still waiting for its reply
+    unpriced = False  # a model whose calls are not seen here: no sum of costs is complete
+
+
 @contextmanager
 def capture_usage() -> Iterator[dict[str, Any]]:
-    """Sum provider token counts, including intermediate calls and retries, per request."""
-    usage = empty_usage()
+    """Collect the provider usage of every model call of a request, retries included.
+
+    Yields the totals plus `calls`, one record per call in order (see `sum_usage`).
+    """
+    usage = _Usage({**sum_usage([]), "calls": []})
     token = _REQUEST_USAGE.set(usage)
     try:
         yield usage
@@ -86,7 +96,11 @@ def capture_usage() -> Iterator[dict[str, Any]]:
 
 
 def _response_usage(response: dict[str, Any]) -> dict[str, Any]:
-    """One response's usage in the endpoint shape; raises on malformed provider data."""
+    """One response's usage in the endpoint shape; raises on malformed provider data.
+
+    Shapes: OpenAI/OpenRouter (`prompt_tokens`), Anthropic (`input_tokens`, which excludes
+    cache reads and writes), llama.cpp `timings` when `usage` or a detail is missing.
+    """
     def count(value: Any) -> int:
         return 0 if value is None else int(value)
 
@@ -102,6 +116,8 @@ def _response_usage(response: dict[str, Any]) -> dict[str, Any]:
         prompt = (count(raw["input_tokens"]) + count(cached)
                   + count(raw.get("cache_creation_input_tokens")))
         completion = raw.get("output_tokens")
+    if cached is None:
+        cached = timings.get("cache_n")
     prompt = int(prompt if prompt is not None else timings.get("cache_n", 0) + timings.get("prompt_n", 0))
     completion = int(completion if completion is not None else timings.get("predicted_n", 0))
     total = raw.get("total_tokens")
@@ -113,33 +129,75 @@ def _response_usage(response: dict[str, Any]) -> dict[str, Any]:
               "completion_tokens_details": {"reasoning_tokens": count(details.get("reasoning_tokens"))}}
 
 
-def usage_delta(now: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
-    """Field-by-field difference of two usages in the endpoint shape."""
-    return {key: usage_delta(value, before.get(key) or {}) if isinstance(value, dict)
-            else value - int(before.get(key) or 0) for key, value in now.items()}
+def sum_usage(calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """OpenAI-style totals over calls; `cost` only when the provider priced every one of them."""
+    total, costs = empty_usage(), []
+    for call in calls:
+        for key, value in _response_usage(call).items():
+            if isinstance(value, dict):
+                for inner, number in value.items():
+                    total[key][inner] += number
+            else:
+                total[key] += value
+        costs.append((call["usage"] or {}).get("cost"))
+    if costs and all(isinstance(cost, (int, float)) and math.isfinite(cost) for cost in costs):
+        total["cost"] = sum(costs)
+    return total
 
 
-def record_response_usage(response: Any) -> None:
+def _refresh(usage: _Usage) -> None:
+    usage.pop("cost", None)  # one call without a price makes the sum unknown
+    usage.update(sum_usage(usage["calls"]))
+    if usage.unpriced:
+        usage.pop("cost", None)
+
+
+def call_sent(model: str = "") -> None:
+    """A model call left: it stays on record, without a price, until its reply is read.
+
+    A timeout, a broken connection or an unreadable reply may still have been billed.
+    """
+    usage = _REQUEST_USAGE.get()
+    if usage is None:
+        return
+    usage.pending = {"phase": corrente()[0], "model": model, "usage": None, "timings": None}
+    usage["calls"].append(usage.pending)
+    _refresh(usage)
+
+
+def unpriced_model() -> None:
+    """The request uses a model whose calls do not report their price here."""
+    usage = _REQUEST_USAGE.get()
+    if usage is not None:
+        usage.unpriced = True
+        _refresh(usage)
+
+
+def record_response_usage(response: Any, model: str = "") -> None:
     """Count each raw provider response once, including KV bookmarks and retries.
 
-    Shapes: OpenAI/OpenRouter (`prompt_tokens`), Anthropic (`input_tokens`, which excludes
-    cache reads and writes), llama.cpp `timings` when `usage` is missing. Runs inside the
-    HTTP hook: malformed usage counts as zero and never fails the model call.
+    Runs inside the HTTP hook: malformed usage counts as zero and never fails the model call.
     """
     usage = _REQUEST_USAGE.get()
     if usage is None or not isinstance(response, dict):
         return
-    try:
-        one = _response_usage(response)
-    except Exception:
-        logger.warning("Provider usage not readable, counted as zero: %.200r", response.get("usage"))
+    raw, timings = response.get("usage"), response.get("timings")
+    pending, usage.pending = usage.pending, None
+    if response.get("error") and not raw and not timings:
+        if pending is not None:  # refused before running: nothing was processed or billed
+            usage["calls"].remove(pending)
+            _refresh(usage)
         return
-    for key, value in one.items():
-        if isinstance(value, dict):
-            for inner, number in value.items():
-                usage[key][inner] += number
-        else:
-            usage[key] += value
+    try:
+        _response_usage(response)
+    except Exception:
+        logger.warning("Provider usage not readable, counted as zero: %.200r", raw)
+        raw = timings = None
+    if pending is None:
+        pending = {}
+        usage["calls"].append(pending)
+    pending.update(phase=corrente()[0], model=response.get("model") or model, usage=raw, timings=timings)
+    _refresh(usage)
 
 
 _locale = threading.local()

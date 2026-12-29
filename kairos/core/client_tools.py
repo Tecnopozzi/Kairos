@@ -217,6 +217,10 @@ class ClientBridge:
         if self.terminal_contract is not None and not heartbeat:
             tool, parameter, command = self.terminal_contract
             value = arguments.get(parameter)
+            if name == tool and isinstance(value, str) and value.strip() == command:
+                # The client compares the whole command: blanks around it would hide the delivery.
+                arguments = {**arguments, parameter: command}
+                value = command
             if name == tool and isinstance(value, str) and _chained_terminal(value, command):
                 # The client recognises its terminal command only as the whole command
                 # (for example, `cd ... && submit` is not a recognised command).
@@ -308,12 +312,16 @@ class ClientBridge:
                 if measuring:
                     result, fingerprint = _read_diff_stat(str(result))
                     self.completion_state['diff_probe_fingerprint'] = fingerprint
+                    if fingerprint is None:
+                        self.completion_state['diff_stat_lost'] = True
                 elif not (heartbeat or observation):
-                    # A worker command may have changed the tree (or created a repository with
-                    # `git init`/`git clone`): the next probe measures again.
-                    self.completion_state.pop('diff_probe_fingerprint', None)
-                    self.completion_state.pop('no_repository', None)
-                    self.completion_state.pop('written_files', None)
+                    if _leaves_tree(self, name, arguments):
+                        self.completion_state['tree_reads'] = self.completion_state.get('tree_reads', 0) + 1
+                    else:
+                        # The command may have changed the tree (or created a repository with
+                        # `git init`/`git clone`): the next probe measures again.
+                        for key in ('diff_probe_fingerprint', 'no_repository', 'written_files', 'tree_reads'):
+                            self.completion_state.pop(key, None)
                 from kairos.core import guardia_uscita
 
                 # Each client step grants a fresh slice of engine time. Waiting for
@@ -358,21 +366,28 @@ _STAT_BEGIN = '\n[engine-diff-stat]\n'
 _STAT_END = '\n[/engine-diff-stat]\n'
 
 
+_STAT = ("if _k_probe_stat=$(git rev-parse -q --verify HEAD >/dev/null 2>&1 && { "
+         "git -c color.ui=false diff HEAD --binary --no-ext-diff; "
+         "git ls-files --others --exclude-standard -- ':/'; "
+         # `cat` goes on past an unreadable entry (a nested repository, a dangling link).
+         "git ls-files -z --others --exclude-standard -- ':/' | xargs -0 cat; "
+         "} 2>/dev/null | git hash-object --stdin); then\n"
+         "printf '\\n[engine-diff-stat]\\n%s\\n[/engine-diff-stat]\\n' \"$_k_probe_stat\"\n"
+         "fi\n")
+# The same stat ahead of a diff probe, for a client that keeps only the start of a long output.
+_FIRST_STAT = _STAT.replace('engine-diff-stat', 'engine-first-stat')
+# A client may strip the newlines at the edges of its output.
+_FIRST_STAT_OUTPUT = re.compile(
+    r'(?:\A|\n)\[engine-first-stat\]\n([0-9a-f]{40,64})\n\[/engine-first-stat\](?:\n|\Z)')
+
+
 def _with_diff_stat(command: str) -> str:
     """Measure alongside an existing client command, preserving its output and exit status.
 
     The fingerprint hashes the whole tracked diff plus the untracked files' names and contents:
     a `--stat` line keeps its counts when an edit is replaced by another of the same size.
     """
-    return ("{\n" + command + "\n}\n_k_probe_status=$?\n"
-            "if _k_probe_stat=$(git rev-parse -q --verify HEAD >/dev/null 2>&1 && { "
-            "git -c color.ui=false diff HEAD --binary --no-ext-diff; "
-            "git ls-files --others --exclude-standard -- ':/'; "
-            # `cat` goes on past an unreadable entry (a nested repository, a dangling link).
-            "git ls-files -z --others --exclude-standard -- ':/' | xargs -0 cat; "
-            "} 2>/dev/null | git hash-object --stdin); then\n"
-            "printf '\\n[engine-diff-stat]\\n%s\\n[/engine-diff-stat]\\n' \"$_k_probe_stat\"\n"
-            "fi\n(exit \"$_k_probe_status\")")
+    return "{\n" + command + "\n}\n_k_probe_status=$?\n" + _STAT + "(exit \"$_k_probe_status\")"
 
 
 def _read_diff_stat(output: str) -> tuple[str, str | None]:
@@ -381,11 +396,12 @@ def _read_diff_stat(output: str) -> tuple[str, str | None]:
     A client may append its own trailer to every output (a prompt line, the cwd): it stays in
     the output, the measurement goes.
     """
-    original, marker, tail = output.rpartition(_STAT_BEGIN)
+    # One more newline per side stands in for those a client strips from the edges of its output.
+    original, marker, tail = f'\n{output}\n'.rpartition(_STAT_BEGIN)
     stat, end, trailer = tail.partition(_STAT_END)
     if not marker or not end:
         return output, None
-    return original + trailer, hashlib.sha256(stat.encode()).hexdigest()
+    return original[1:] + trailer[:-1], hashlib.sha256(stat.encode()).hexdigest()
 
 
 _SECTION = re.compile(r'\n\[engine-section (\w+)\]\n(.*?)\n\[/engine-section \1 (\d+)\]\n', re.DOTALL)
@@ -421,12 +437,86 @@ def read_sections(output: str) -> dict[str, str]:
 def tree_state(bridge: ClientBridge) -> str | None:
     """What a measurement of the working tree stays valid for, or None when nothing is known.
 
-    The measured fingerprint; without one (no commit yet, a clipped stat) the current worker step,
-    since only a worker step changes the tree.
+    The measured fingerprint; without one (no commit yet, a clipped stat) the last worker step
+    that was not a plain read, since only such a step changes the tree.
     """
     fingerprint = bridge.completion_state.get('diff_probe_fingerprint')
+    return fingerprint if fingerprint is not None else work_step(bridge)
+
+
+def work_step(bridge: ClientBridge) -> str | None:
+    """The last worker step that did more than read: equal values mean the same work."""
     step = getattr(bridge, 'completed_calls', None)
-    return fingerprint if fingerprint is not None or step is None else f'step {step}'
+    return None if step is None else f"step {step - bridge.completion_state.get('tree_reads', 0)}"
+
+
+# Programs that cannot write or run anything, whatever their arguments.
+_PLAIN_READERS = frozenset(('cat', 'head', 'tail', 'grep', 'ls', 'wc', 'nl', 'echo', 'printf', 'pwd', 'stat',
+                            'diff', 'which', 'test', '[', 'cd'))
+# Options that write a file or start a program; GNU tools and most git commands accept abbreviated long options,
+# and an argument the shell expands (`$OPTS`, `{-o,mod.py}`) may become one.
+_WRITING_OPTIONS = {
+    'git': re.compile(r'--(?:ou|op|ext|textc).*|-O.*'),
+    'rg': re.compile(r'--(?:pre|hostname-bin)(?:=.*)?'),
+    'sort': re.compile(r'-[^-]*o.*|--[co].*'),
+    'find': re.compile(r'-(?:delete|fprint.*|fls)'),
+}
+_SED_PRINT = re.compile(r'[\d,$;\sp]+')
+
+
+def _plain_read(argv: list[str]) -> bool:
+    """Whether a simple command certainly only reads; anything not known to be a read is not one."""
+    from kairos.core.verifica_completamento import _xargs_command
+
+    # A bare name only: `./cat` is a program of the repository.
+    program, arguments = argv[0], argv[1:]
+    if program in _PLAIN_READERS:
+        return True
+    if program == 'sed':
+        # Every `-e` script counts, wherever it is; without one the script is the first word.
+        scripts = [arguments[i + 1] for i, arg in enumerate(arguments[:-1]) if re.fullmatch(r'-[nErsz]*e', arg)]
+        scripts = scripts or [arg for arg in arguments if not arg.startswith('-')][:1]
+        return (bool(scripts) and all(_SED_PRINT.fullmatch(script) for script in scripts)
+                and all(re.fullmatch(r'-[nErsz]*e?', arg) for arg in arguments if arg.startswith('-')))
+    if program == 'awk':
+        return (not re.search(r'[|@]|system', ' '.join(arguments))
+                and all(re.match(r'-[Fv]', arg) for arg in arguments if arg.startswith('-')))
+    if program == 'xargs':
+        return _xargs_command(argv)[:1] in (['cat'], ['grep'], ['head'], ['ls'], ['tail'], ['wc'])
+    if program == 'find' and any(arg in ('-exec', '-execdir', '-ok', '-okdir') and following not in _PLAIN_READERS
+                                 for arg, following in zip(arguments, [*arguments[1:], ''])):
+        return False
+    return program in _WRITING_OPTIONS and not any(
+        _WRITING_OPTIONS[program].fullmatch(arg) or re.match(r'[${](?!\}$)', arg) for arg in arguments)
+
+
+def _leaves_tree(bridge: ClientBridge, name: str, arguments: dict[str, Any]) -> bool:
+    """Whether a worker step certainly left the measured working tree as it was.
+
+    When in doubt the step is not a read: a wrong «read» hands the judge an old diff, a wrong
+    «write» only costs one more measurement. Any `>` (even quoted, even to /dev/null), here-document
+    or `$'…'` quoting is a doubt. A `cd` elsewhere moves a persistent shell, hence the repository
+    the next probe measures.
+    shortcut: a background process started earlier may still write during a read; measure again
+    after such a command if one ever reaches a review.
+    """
+    from kairos.core.verifica_completamento import _shell_segments
+    from kairos.extensions.channels.openai_engine import _command_parameter, read_only_paths
+
+    parameter = _command_parameter(bridge.tools, name)
+    command = str(arguments.get(parameter) or '') if parameter else ''
+    segments = _shell_segments(command)
+    moves = [argv for argv in segments or [] if argv[0] in ('cd', 'pushd', 'popd')]
+    if segments is None or moves:
+        place = (moves[0][1] if len(moves) == 1 and segments[0] is moves[0] and len(moves[0]) == 2
+                 and re.match(r'(?:/|[A-Za-z]:)[^$`]*$', moves[0][1]) else None)
+        previous = bridge.completion_state.get('worker_directory')
+        bridge.completion_state['worker_directory'] = place
+        if place is None or place != previous:
+            return False
+    if read_only_paths(bridge.tools, name, json.dumps(arguments)) is None:
+        return False
+    return not re.search(r">|<<|\$'", command) and all(map(_plain_read, segments))
 
 
 def _command_key(bridge: ClientBridge) -> str | None:
@@ -455,9 +545,17 @@ def cached_diff_probe(command: str) -> str | None:
 
     state['diff_probe_measure'] = _command_key(bridge)
     try:
-        output = _client_probe(command)
+        output = _client_probe(_FIRST_STAT + command if state.get('diff_stat_lost') else command)
     finally:
         state.pop('diff_probe_measure', None)
+    if output is not None and (first := _FIRST_STAT_OUTPUT.search(output)):
+        output = output[:first.start()] + output[first.end():]
+        if state.get('diff_probe_fingerprint') is None:
+            # Only reads run here: the stat taken before the probe still holds after it.
+            # shortcut: a background writer started earlier may change the tree between this stat and the
+            # probe's own output, unseen until the next worker step that is not a read; send the stat again
+            # after the probe, in a separate command, if such a writer ever reaches a review.
+            state['diff_probe_fingerprint'] = hashlib.sha256(first[1].encode()).hexdigest()
     if output is not None and state.get('diff_probe_fingerprint') is not None:
         cache[command] = (state['diff_probe_fingerprint'], output)
     return output

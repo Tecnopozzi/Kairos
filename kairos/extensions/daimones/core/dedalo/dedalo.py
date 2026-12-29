@@ -4687,7 +4687,7 @@ def handle(task: Task, ctx: UserContext) -> Result:
     if agent is None:
         return Result(task_id=task.id, status="problema",
                       user_message='I cannot reach the model right now. Try again shortly.',
-                      data={"daimon": "dedalo"})
+                      data={"daimon": "dedalo", "not_started": True})
     try:
         text = run_daimon_agent(agent, task_prompt(task), name="dedalo", ctx=ctx)
     except Exception as exc:

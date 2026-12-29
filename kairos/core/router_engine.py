@@ -375,6 +375,9 @@ _ISTRUZIONE_FILONE_INCERTO = (
 _RITORNO_FINALE = "\x00ritorno-finale-del-ciclo"
 _STORIA_TAGLIATA = "[older turns not visible]\n"
 _MARGINE_STIMA_TOKEN = 128
+# What a turn with tools cannot do without: the shortest answer the HTTP guard falls back to
+# (512 tokens) and the schemas and engine notes of its calls.
+_RISERVA_STRETTA_TOKEN = 1280
 _DOMANDA_NOME = re.compile(r"^(?:come\s+mi\s+chiamo|what['’]s\s+my\s+name|what\s+is\s+my\s+name)\s*[?!.]*$", re.IGNORECASE)
 _NOME_RICORDATO = re.compile(
     r"(?m)^\s*-\s*(?:mi\s+chiamo|my\s+name\s+is)\s+([^\n,.;!?]+)", re.IGNORECASE,
@@ -398,30 +401,112 @@ def _assicura_identita_ricordata(
     return msg("router.identita_ricordata", lingua, name=nome.group(1).strip())
 
 
-def _limita_storia(storia: str | None, caratteri: int) -> str | None:
-    """Conserva la coda della storia entro lo spazio rimasto nel prompt.
+def _peso_json(testo: str) -> int:
+    """UTF-8 bytes of the text inside the JSON body, as the HTTP guard counts them."""
+    return len(json.dumps(testo, ensure_ascii=False).encode("utf-8")) - 2
 
-    La storia arriva a gusci, uno scambio per pezzo (`chat_session.blocchi_gusci`):
-    si tolgono scambi interi dalla testa, mai un pezzo di uno, o un separatore
-    tagliato a meta' resterebbe nel testo come spazzatura.
+
+# Bytes each history shell adds as a message of its own (label and JSON fields, rounded up).
+_PESO_GUSCIO = 128
+
+
+def _limita_storia(storia: str | None, spazio: int, pagina: int = 0) -> str | None:
+    """Keep the tail of the history within `spazio` bytes, dropping whole pages of old exchanges.
+
+    Pages are counted from the first exchange and close when they reach `pagina` bytes, so
+    their borders depend only on turns that never change. Between two cuts the history grows
+    only at the end and the cached prefix stays valid (R10); with `pagina` 0 every exchange
+    is a page. An exchange is never split, or half a separator would stay in the text.
     """
     from kairos.core.llm import SEPARATORE_GUSCI
 
-    if storia is None or len(storia) <= caratteri:
+    if storia is None:
         return storia
-    spazio = max(0, caratteri - len(_STORIA_TAGLIATA))
     pezzi = storia.split(SEPARATORE_GUSCI)
-    if len(pezzi) == 1:
-        return _STORIA_TAGLIATA + storia[-spazio:] if spazio else ""
+    pesi = [_peso_json(p) + _PESO_GUSCIO for p in pezzi]
+    resto = sum(pesi)
+    if resto <= spazio:
+        return storia
+    spazio = max(0, spazio - _peso_json(_STORIA_TAGLIATA))
+    inizio, aperta = 0, 0
+    for i, peso in enumerate(pesi[:-1], 1):
+        aperta += peso
+        if aperta >= pagina:
+            resto, inizio, aperta = resto - aperta, i, 0
+            if resto <= spazio:
+                return _STORIA_TAGLIATA + SEPARATORE_GUSCI.join(pezzi[inizio:])
+    # The open page alone is too large: its older exchanges leave one by one.
+    while inizio < len(pezzi) - 1:
+        resto, inizio = resto - pesi[inizio], inizio + 1
+        if resto <= spazio:
+            return _STORIA_TAGLIATA + SEPARATORE_GUSCI.join(pezzi[inizio:])
+    # Not even the last exchange fits: keep its tail, the request may refer to it.
+    spazio -= _PESO_GUSCIO
     ultimo = pezzi[-1]
-    while pezzi and len(SEPARATORE_GUSCI.join(pezzi)) > spazio:
-        pezzi.pop(0)
-    if not pezzi:
-        # L'ultimo scambio da solo non entra: se ne tiene la coda, come prima
-        # (un pezzo solo non ha separatori da spezzare). Vuota, la storia
-        # perderebbe proprio lo scambio a cui la richiesta si riferisce.
-        return _STORIA_TAGLIATA + ultimo[-spazio:] if spazio else ""
-    return _STORIA_TAGLIATA + SEPARATORE_GUSCI.join(pezzi)
+    if spazio <= 0:
+        return _STORIA_TAGLIATA.strip()  # never silent: D must know there was a history
+    if _peso_json(ultimo) > spazio:
+        basso, alto = 0, len(ultimo)
+        while basso < alto:
+            medio = (basso + alto + 1) // 2
+            basso, alto = (medio, alto) if _peso_json(ultimo[-medio:]) <= spazio else (basso, medio - 1)
+        ultimo = ultimo[-basso:] if basso else ""
+    return _STORIA_TAGLIATA + ultimo
+
+
+def misure_tetto(tetto_token: int | None, riserva_token: int | None) -> tuple[int, int, float, bool]:
+    """Ceiling, reserve, bytes per token the history is cut with, and whether the caller declared the reserve."""
+    from kairos import config
+
+    # Bytes per token of the HTTP guard, which on the cloud profile counts a measured window in bytes.
+    byte_per_token = (1.0 if tetto_token is not None and config.PROFILO != "locale"
+                      else config.CARATTERI_PER_TOKEN)
+    tetto = config.ROUTER_TETTO_TOKEN if tetto_token is None else tetto_token
+    riserva = config.ROUTER_RISERVA_TOKEN if riserva_token is None else riserva_token
+    # A reserve meant for a large window must not take the whole of a small one.
+    return tetto, min(riserva, tetto // 2), byte_per_token, riserva_token is not None
+
+
+def storia_nel_tetto(storia: str, fisso: str, istruzione: str, misure: tuple[int, int, float, bool],
+                     stabile: int, richiesta: str) -> str:
+    """The history shells that fit beside the fixed material and the task.
+
+    `stabile` is the weight of the material that is the same in every turn.
+    """
+    from kairos import config
+    from kairos.core.llm import SEPARATORE_GUSCI
+
+    tetto_token, riserva_token, byte_per_token, riserva_dichiarata = misure
+    capienza = max(0, int((tetto_token - riserva_token - _MARGINE_STIMA_TOKEN) * byte_per_token))
+    # The history's share must not depend on this turn's request, or a long one followed by
+    # a short one moves the cut back. It leaves free what never changes and, for the request,
+    # as much as the largest exchange so far: the next turn's history already contains it.
+    scambi = [_peso_json(parte) for parte in storia.split(SEPARATORE_GUSCI)]
+    per_il_turno = min(capienza // 2, max(capienza // 4, max(scambi)))
+    # The last exchange may be larger than the share: it stays whole when the window holds it.
+    condivisa = capienza - stabile - per_il_turno
+    if not riserva_dichiarata:
+        # Under a wide HTTP margin the limit below binds at ordinary sizes, and the share
+        # would follow this turn's request. Keep room here for one as large as the largest
+        # exchange, twice: in the material and in the worker's task.
+        stretta = config.margine_contesto(tetto_token) + _RISERVA_STRETTA_TOKEN
+        massimo = int((tetto_token - stretta - _MARGINE_STIMA_TOKEN) * byte_per_token)
+        condivisa = min(condivisa, massimo - stabile - _peso_json(istruzione) - 2 * max(scambi))
+    quota = max(capienza // 4, condivisa,
+                scambi[-1] + _PESO_GUSCIO + _peso_json(_STORIA_TAGLIATA))
+    # A longer request may eat into the default reserve, down to what the turn really needs:
+    # the margin of the HTTP guard, the shortest answer, the request once more in the
+    # worker's task. A reserve declared by the caller is already that need.
+    libero = capienza
+    if not riserva_dichiarata:
+        libero = massimo - _peso_json(ingresso.riduci(richiesta))
+    libero -= _peso_json(fisso) + _peso_json(istruzione)
+    spazio = max(0, min(quota, libero))
+    # Half of the smallest share leaves together: a page as large as the share would
+    # empty it. Like the share, it does not depend on this turn's request; when that
+    # leaves less than two pages, exchanges leave one by one and all that fit stay.
+    pagina = max(capienza // 4, capienza // 2 - stabile) // 2
+    return _limita_storia(storia, spazio, pagina if spazio >= 2 * pagina else 0)
 
 
 def _compito(*pezzi: str) -> str:
@@ -605,12 +690,13 @@ _CAMPI_VERDETTO = (
     # Citation lines end the field before them: a DEDALO_TASK is never read with them.
     "REQUIREMENT_RESULTS",
     "REQUIREMENT_DIFF",
+    "CONSEGNA",
 )
 
 _ALIAS_CAMPI_VERDETTO = {
     "ESITO": "OUTCOME", "SEGNALE": "SIGNAL", "IPOTESI": "HYPOTHESIS",
     "COMPITO_DEDALO": "DEDALO_TASK", "MOTIVO": "REASON", "REGOLA": "RULE",
-    "QUANDO": "WHEN", "STRUMENTI": "TOOLS",
+    "QUANDO": "WHEN", "STRUMENTI": "TOOLS", "CONSEGNA": "DELIVERY",
 }
 
 
@@ -2659,7 +2745,9 @@ def _missing_deliverable(notes: str, answer: str) -> str:
 def _appunti_per_d(risposta: str) -> str:
     """Cio' che l'orientamento lascia a D: gli appunti dopo RISPONDI:, o tutto."""
     trovato = _RISPONDI.search(risposta or "")
-    return (trovato.group(1) if trovato else (risposta or "")).strip()
+    appunti = (trovato.group(1) if trovato else (risposta or "")).strip()
+    # «nothing» e' la parola che l'istruzione chiede quando non c'e' niente da dire: non e' un appunto.
+    return "" if appunti.strip(" .\"'«»*`").lower() == "nothing" else appunti
 
 
 def _istruzione_orientamento(richiesta: str, *, risponde_d: bool = False) -> str:
@@ -2712,8 +2800,8 @@ def _istruzione_finale(richiesta: str) -> str:
     # perdevano (GAIA rigiocate, 17/10).
     lingua = _lingua_richiesta(richiesta) or "English"
     return (f"Answer the user's request: «{richiesta}»\n"
-            f"The request is in {lingua}: write your whole answer in {lingua}. "
-            "If the request says how the answer must end or look, end it exactly that way.")
+            "If the request says how the answer must end or look, end it exactly that way.\n"
+            f"The request is in {lingua}: write your whole answer in {lingua}.")
 
 
 # ponytail: solo italiano e inglese, le due lingue di Kairos oggi; con una terza serve un rilevatore vero.
@@ -4254,10 +4342,7 @@ def esegui_turno(
         ripristina_registro_consegna()
     # Anche dentro un ciclo di Dedalo serve sapere da quando corre il turno (daimon.py).
     guardia_uscita.stato_estensioni()["tempo_turno_inizio"] = tempo_dedalo.inizio
-    if tetto_token is None:
-        tetto_token = config.ROUTER_TETTO_TOKEN
-    if riserva_token is None:
-        riserva_token = config.ROUTER_RISERVA_TOKEN
+    tetto_token, riserva_token, *_ = misure = misure_tetto(tetto_token, riserva_token)
     if max_daimon is None:
         max_daimon = config.ROUTER_MAX_DAIMON
     if not client_tools.protected():
@@ -4298,6 +4383,8 @@ def esegui_turno(
     # Il budget del filone limita B da solo; il provider conta anche A, cappelli,
     # istruzione e schemi tool. La riserva copre questi ultimi, qui si riduce la
     # sola parte sacrificabile: la storia recente, mantenendo i turni più nuovi.
+    from kairos.core.llm import SEPARATORE_GUSCI
+
     if storia_recente is not None:
         fisso = with_system_tail(guscio_a, contesto)
         fisso = with_system_tail(fisso, ingresso.riduci(richiesta))
@@ -4309,16 +4396,11 @@ def esegui_turno(
         istruzione = _istruzione_orientamento(
             "" if daimon_eredita_ab and coda_volatile is None else ingresso.riduci(richiesta)
         )
-        spazio_storia = max(
-            0,
-            (tetto_token - riserva_token - _MARGINE_STIMA_TOKEN) * 2
-            - len(fisso)
-            - len(istruzione)
-            - 8,
-        )
-        storia_recente = _limita_storia(storia_recente, spazio_storia)
-
-    from kairos.core.llm import SEPARATORE_GUSCI
+        if salta_orientamento:
+            istruzione = istruzione_finale
+        stabile = sum(_peso_json(parte or "")
+                      for parte in (guscio_a, contesto, cappello_c, istruzione_filone))
+        storia_recente = storia_nel_tetto(storia_recente, fisso, istruzione, misure, stabile, richiesta)
 
     # Schema del 30/09: col motore a gusci ogni guscio (B, B1, ogni risultato
     # C) e' un pezzo a se', e sul locale un messaggio a se': i segnalibri della
@@ -5480,8 +5562,11 @@ def esegui_turno(
                     + ("\nSTOP: " + stopped if stopped else ""))
 
         lingua_d = _lingua_richiesta(richiesta) or "English"
-        istruzione = with_system_tail(
-            istruzione, f"The request is in {lingua_d}: write your whole answer in {lingua_d}.")
+        riga_lingua = f"The request is in {lingua_d}: write your whole answer in {lingua_d}."
+        # Ultima riga e una volta sola: il passaggio a uno specialista e la voce accodano testo dopo quella di
+        # `_istruzione_finale`. rpartition: la riga del motore viene dopo la richiesta citata.
+        prima, trovata, dopo = istruzione.rpartition("\n" + riga_lingua)
+        istruzione = with_system_tail(prima + dopo if trovata else istruzione, riga_lingua)
         if guardia_uscita.stato_estensioni().get("progetti_inizio_turno"):
             guardia_uscita.scatto("router.archivia_prove_inizio_d")
             from kairos.extensions.daimones.core.dedalo.dedalo import archivia_prove_del_turno
@@ -5605,14 +5690,16 @@ def esegui_turno(
         materiale_d = sovracontesto
         if prima_risposta:
             materiale_d = with_system_tail(
-                materiale_d, f"[prima risposta] {prima_risposta}"
+                materiale_d, f"[first answer] {prima_risposta}"
             )
         if appunti_orientamento:
             materiale_d = with_system_tail(
                 materiale_d,
                 f"[notes from whoever read the request] {appunti_orientamento}",
             )
-        materiale_d = with_system_tail(materiale_d, guardia_uscita.blocco())
+        # With no daimon to call, nobody can have worked: there are no facts to report.
+        if daimon_disponibili:
+            materiale_d = with_system_tail(materiale_d, guardia_uscita.blocco())
         voce_d = (cappello_d if cappello_d is not None
                   else with_system_tail(prompt_empatico, _REGOLE_VOCE))
         if coda_volatile is not None:
@@ -5703,16 +5790,17 @@ def esegui_turno(
             # One client command measures what every check below reads.
             demiurgo_giudice.measure_locations(guardia_uscita.stato_estensioni().get('completion_history', []))
         reproduction_gap = reproduction_fact = ''
+        from kairos.core.verifica_completamento import richiamo_riproduzione, stato_riproduzione
+
         if ((client_tools.active() is not None or not client_tools.protected())
                 and review_reason not in _JUDGE_DECIDES):
-            from kairos.core.verifica_completamento import richiamo_riproduzione, stato_riproduzione
-
             # Missing evidence goes to the judge too; it can still invalidate a proposed DONE.
             reproduction_gap = richiamo_riproduzione(stato_riproduzione())
             # Once a red check ran again the overturn is given once: the judge still reads the gap while
             # it holds, so unchanged evidence makes an identical request and reuses the verdict.
             reproduction_fact = reproduction_gap or richiamo_riproduzione(stato_riproduzione(), once=False)
         short_judge = client_tools.active() is not None
+        reading = False  # only the short judge can ask what the request delivers
         if short_judge:
             from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
             from kairos.extensions.observability import traccia_gusci
@@ -5742,13 +5830,17 @@ def esegui_turno(
                                                         bool(reproduction_fact))
             if measured:
                 facts += '\n' + measured
+            reading = judge.nothing_written(history, diff)
+            if reading:
+                facts += '\n' + judge.results_after_last_write(history)
             if reproduction_fact:
-                facts += '\nReproduction evidence gap: ' + reproduction_fact
+                facts += ('\nReproduction evidence gap' + (' (applies when a change is requested)' if reading else '')
+                          + ': ' + reproduction_fact)
             judge.save_log(prompt_c or '', history)
             claims = re.findall(r'(?ms)^\[dedalo\] ?(.*?)(?=\n\[(?:engine|demiurgo|dedalo)\]|\n<<<GUSCIO>>>|\Z)', prompt_c or '')
             shells = judge.request_shells(richiesta, judge_diff, facts, claims[-1] if claims else '')
             # The independent bare judge uses S0 evidence and puts its whole task last (R6).
-            system, prompt = judge.request_call(shells)
+            system, prompt = judge.request_call(shells, reading=reading)
             if client_review_cache is not None and client_review_request == (system, prompt):
                 guardia_uscita.scatto('router.judge_reused_identical_evidence')
                 client_review_cache = (client_steps, *client_review_cache[1:])
@@ -5797,6 +5889,9 @@ def esegui_turno(
             if verdetto.compito:
                 guardia_uscita.scatto("router.verdetto_illeggibile_compito_tenuto")
             verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, gap, verdetto.compito or _COMPITO_ASSENTE)
+        elif verdetto.esito == 'FATTO' and reading and judge.answers_request(grezzo):
+            guardia_uscita.scatto('router.consegna_di_sola_lettura')
+            stato_riproduzione()['answer_delivery'] = len(history)
         elif verdetto.esito == 'FATTO' and (gap := reproduction_gap or _completion_gap(
                 richiesta, grezzo, judge_decides=review_reason in _JUDGE_DECIDES, room=worker_round_affordable())):
             if _solo_citazioni_mancanti(richiesta, grezzo, gap):
@@ -6857,6 +6952,10 @@ def esegui_turno(
                                else with_system_tail(turno.prefisso_stabile(), prompt_c))
             grezzo, verdetto = verifica_con_demiurgo(
                 system_verifica, segnale, completamento=True, review_reason=proposta.get("reason", ""))
+            if (verdetto.esito and verdetto.ipotesi != _MOTIVO_VERDETTO_MANCANTE
+                    and (reviewed := client_tools.active()) is not None):
+                # Only a readable verdict on the work spares the next budget review, never a periodic Ciclope check.
+                reviewed.completion_state['reviewed_work_step'] = client_tools.work_step(reviewed)
             guardia_uscita.registra_daimon("demiurgo", grezzo)
             prompt_c = _unisci(prompt_c, f"[demiurgo] {_verdict_for_material(grezzo, verdetto.esito)}", separatore)
             turno.pota("C", prompt_c)
@@ -7902,7 +8001,7 @@ def esegui_turno(
     if prima_risposta:
         materiale = with_system_tail(
             materiale,
-            f"[prima risposta] {prima_risposta}",
+            f"[first answer] {prima_risposta}",
         )
     if appunti_orientamento:
         materiale = with_system_tail(

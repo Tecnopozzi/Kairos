@@ -1,0 +1,29 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+___ test_real_framework_consumes_script_and_changes_head[agno-record_agno-7] ___
+
+arm = 'agno', driver = <function record_agno at 0x731996b13c40>, count = 7
+
+    @pytest.mark.parametrize('arm,driver,count', [
+        ('openai_agents', proof.record_openai, 4),
+        ('langgraph', proof.record_langgraph, 7),
+        ('agno', proof.record_agno, 7),
+    ])
+    def test_real_framework_consumes_script_and_changes_head(arm, driver, count):
+        script = proof.conversation(2)
+        replies, labels = proof.scripted_replies(arm, script)
+        with proof.local_only(), proof.Proxy(replies) as server:
+            driver(server.url, script)
+            assert len(server.bodies) == count * 2 and not server.replies
+            for (turn, role), body in zip(labels, server.bodies):
+                assert proof.role_proof.ROLES[role] in body['messages'][0]['content']
+                if turn == 2:
+>                   assert any(m['role'] == 'user' and m.get('content') == script[0]['request']
+                               for m in body['messages'])
+E                   assert False
+E                    +  where False = any(<generator object test_real_framework_consumes_script_and_changes_head.<locals>.<genexpr> at 0x7319957b5ee0>)
+
+test_framework_handoff_unit.py:79: AssertionError
+=========================== short test summary info ============================
+FAILED test_framework_handoff_unit.py::test_real_framework_consumes_script_and_changes_head[agno-record_agno-7]
+1 failed, 6 deselected in 16.36s

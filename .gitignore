@@ -7,3 +7,5 @@ dist/
 # Runtime data when KAIROS_PROJECT_DIR or KAIROS_DATA_DIR point inside the checkout.
 data/
 config/
+# Artefacts written by examples/run_all.py.
+results/
