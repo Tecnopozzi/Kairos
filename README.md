@@ -3,6 +3,7 @@
 > **The paper:** *The Role's Instructions at the End of the System Prompt, as Anthropic Advises, Hide a Door. I Looked Inside. A New Way of Doing Inference?*,
 > by Luca Iacopozzi. [English PDF](paper/unico.pdf) · [Italian PDF](paper/unico_it.pdf) (the original).
 > Every number in it is a macro computed by a script from data in this repository.
+> Archived on Zenodo: [doi:10.5281/zenodo.25800445](https://doi.org/10.5281/zenodo.25800445).
 
 ## Check the paper in five minutes
 
