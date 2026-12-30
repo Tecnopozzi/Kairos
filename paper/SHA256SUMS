@@ -1125,10 +1125,10 @@ b7d5cd107c81e8ee0d4f21a25657e1e088e59bb8f0c6096ba03ee2ea371fac95  ./latex/shared
 ba0744b33edcbafde1d86678b09a269cc6b7f87ae68f08c281f3667935834847  ./latex/unico/body.tex
 9a06dc1384c821ccdf1bf394069aaca68abbc4b8112b73bd1b2a42bc8e02ab60  ./latex/unico_it/body.tex
 8c9cec4f81e8c92d3ff2c655c57f49885529dfdac36340d19f6d502562fd8aa7  ./latex/unico_it/main.tex
-e6662af57eaeb28a5f2c15e4ccdfde61e22738dcb17f70c2c8da06f01ae831be  ./latex/unico_it/part_a.tex
+32d145b69760c51a4d2a71b3acb9c119d70949c19d893fc11cf81a7a633e26cc  ./latex/unico_it/part_a.tex
 70156bf7017148528832a25cbbb0dcf14437bc794e9751d144214ad8b9096b52  ./latex/unico_it/part_b.tex
 c3a66807d38f69e4a91d190b86d01c8fc2b86ae52182174f68dfe5dce95d05fd  ./latex/unico/main.tex
-66289309a50807aa8becc19bb4f47346d64557707e4a46da4df7ee1ae03956e4  ./latex/unico/part_a.tex
+559914eccea3d34787e0c2de85d424363dcbf955a4c3a32df9e7c3bf2a30ca05  ./latex/unico/part_a.tex
 e093939261661d2b01b03e43934b644ca9e059c7c3e69f595d3175e7de1cf332  ./latex/unico/part_b.tex
 4f70530222117cf703bc87008b68446ba9df6ce164707c0802887f35a59d3cb0  ./README.md
 4f2ad4c13caf0f9378402bc2fff2f47a5bb8a9f1d489647938a14e30126cb93e  ./sources/docs/dati/framework_handoff/LEGGIMI.md
@@ -1147,5 +1147,5 @@ b6eaf82ae4533ea67d29ada8553f5b84de934c460ba5069e17b7aaba30a9759b  ./sources/mate
 67062b3b3308edc2d7e1cdd1de1afc1f0b0367fc5dad208eaac1ec3728c777c0  ./sources/materiale/claude2_2312/M281_nativa/req/requests-native-10.json
 54ded492cb449c9111084f1811f5d90e91089dca096b94ea045a053d850ad1a9  ./sources/materiale/paper_rilascio/fonti/gusci_015dev1_3012.md
 8763522f3baf64a31fa6727c94de2c5d78cc75d3d8c5758f5cea444f19561b43  ./sources/materiale/PONTE_2026-11-23.md
-f1a425fa0faf435e754cc47c1f0c4c8b2b6bdfaf785dcd26245d0452aa61442c  ./unico_it.pdf
-d7572e2d4a712c735350f0ad9c206041b475ffdc3bd8c5184561e7e8f1fdb8cc  ./unico.pdf
+536a1a8d257f6691b04065386e297d8ed353e3032effcebbd6323c169e21a791  ./unico_it.pdf
+29967d6622e8393b9d37da0df2e71abd773cbfcb56ce471f85a18b5555373060  ./unico.pdf
