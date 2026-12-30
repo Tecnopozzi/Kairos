@@ -1483,8 +1483,8 @@ def dati_test(argv: list[str], output: str) -> dict[str, Any]:
     return risultato
 
 
-#: 16/11: Dedalo scriveva un check che passava sul codice rotto, dichiarava «gia'
-#: corretto» e il giudice lo prendeva per buono mentre i test veri fallivano.
+
+
 NON_RIPRODUCE = (
     "your check passes on the unchanged code, so it does not reproduce the real failure: "
     "use the failing inputs and expected values from the error output in the request, and the same "
@@ -1497,8 +1497,8 @@ NON_ESEGUITO = (
 )
 
 
-#: Uscite che non sono un test fallito ma un runner che non ha provato niente (jest «0 matches»,
-#: go «[build failed]»...): non riproducono nessun guasto. 16/11, calcolo numerico.
+
+
 _NON_UN_FALLIMENTO = re.compile(
     r"\b0 matches\b|No tests found|\[build failed\]|\[setup failed\]|no test files|"
     r"Cannot find module|ModuleNotFoundError|command not found",
@@ -1506,9 +1506,9 @@ _NON_UN_FALLIMENTO = re.compile(
 )
 
 
-#: 18/11: un controllo scritto a mano stampava «Match: false» ed usciva 0; il motore lo
-#: dava per verde («your check passes on the unchanged code», 19 volte) e il lavoro giusto veniva annullato.
-#: Un controllo che stampa da solo una differenza e' un controllo rosso, qualunque sia l'exit code.
+
+
+
 _DIFFERENZA_STAMPATA = re.compile(
     # «OK: no MarkupError» e' un successo; «no» conta solo se non apre una frase.
     r"\b(?:match(?:es|ed)?|equals?|same|correct|pass(?:ed)?|ok)\s*[:=]\s*(?:false\b|no\b(?![ \t]+\w))|"
@@ -1516,10 +1516,10 @@ _DIFFERENZA_STAMPATA = re.compile(
     r"\b(?:FP|FN|false[ _-]*(?:positives?|negatives?)|falsi[ _-]*(?:positivi|negativi)|"
     r"differences?|differenze|mismatches|errors?|errori)\s*[:=]\s*[1-9]\d*\b|"
     r"\bMISMATCH(?:ES)?\b(?!\s*[:=]\s*(?:0|false|no)\b)|\b[1-9]\d*\s+mismatch\w*|"
-    # 18/11: «FAIL: What is? -> 'unknown operation' (expected 'syntax error')» con exit 0.
+
     r"(?m-i:^\s*FAIL(?:ED|URE)?\s*:(?!\s*0\b))|"
-    # 20/11, pod: «Test 2 failed: Expected 3, got 2», «Test 1 (verse 1): FAIL», «✗ Measure 1…» con exit 0.
-    # Fuori dalle virgolette: una riga di sorgente stampata (`throw new Error("Test 1 failed:`) non conta.
+
+
     r"(?m:^[^\"'`\n]*?(?<!\b0 )(?<!\bno )\bfail(?:ed|s)?\b[ \t]*(?::(?![ \t]*0\b)|$))|(?m:^[ \t]*[✗✘❌])",
     re.IGNORECASE,
 )
@@ -1556,10 +1556,10 @@ def _verde(evento: dict[str, Any]) -> bool:
     return evento.get("exit_code") == 0 and not _rosso(evento) and evento.get("passati") != 0
 
 
-#: 17/11: l'overflow nasceva dentro `toEqual` di jest e 27 controlli
-#: scritti a mano non lo facevano scattare. Il framework che ha dato l'errore vero, riconosciuto
-#: dalla forma dell'uscita (mai dal nome di un esercizio). Java escluso: il runner (gradle/mvn)
-#: non gira nella gabbia, un controllo con `main` e' l'unico possibile.
+
+
+
+
 _FRAMEWORK_ERRORE = (
     ("jest", re.compile(r"expect\(received\)|Test Suites:|\bjest\b|●.*›")),
     ("pytest", re.compile(r"={3,} FAILURES ={3,}|short test summary info|^E {3}", re.M)),
@@ -1574,16 +1574,16 @@ NON_STESSO_STRUMENTO = (
 )
 
 
-#: 17/11: quando l'errore vero e' di compilazione/import il test non e' nemmeno partito: la
-#: riproduzione e' la build stessa e un controllo scritto a mano non aggiunge niente
-#: (tre progetti: 16-27 rifiuti «scrivi prima un controllo»).
+
+
+
 _ERRORE_DI_BUILD = re.compile(
     r"\[build failed\]|\[setup failed\]|\bcannot import name\b|\bImportError\b|ModuleNotFoundError|"
     r"\b(?:SyntaxError|IndentationError|TabError)\b|does not provide an export named|Cannot find module|"
     r"\berror\[E\d+\]|\bcould not compile\b|\bcannot find symbol\b|"
     r"\.java:\d+: error:|\.java:\[\d+,\d+\].*(?:does not exist|cannot find symbol)|"
     r"\.\w+:\d+:(?:\d+:)? (?:fatal )?error:|\bundefined reference\b|\bcompileJava FAILED\b|"
-    # 20/11, pod rust: il test atteso e' un errore di compilazione che non arriva; la prova e' la build.
+
     r"\bto fail to compile\b.*\bsucceeded\b",
 )
 
@@ -1616,7 +1616,7 @@ def _posizioni_build_rotta(testo: str) -> list[str]:
     return [p.replace("\\", "/") for p in (posizioni or _POSIZIONE_DI_ERRORE.findall(testo))]
 
 
-#: Solo i compilatori: un import mancante (python, js) resta esente come il 17/11.
+
 _ERRORE_DI_COMPILATORE = re.compile(
     r"\berror\[E\d+\]|\bcould not compile\b|\bcannot find symbol\b|\.\w+:\d+:\d+: (?:fatal )?error:|"
     r"\bundefined reference\b|\bcompile\w*Java FAILED\b|\.java:\d+: error:|\[build failed\]",
@@ -1643,9 +1643,9 @@ def build_nel_test(testo: str) -> bool:
     )
 
 
-#: 19/11: la verifica che boccia e' lo scaffolding di Dedalo, non la soluzione («found packages
-#: beer (beer_song.go) and main (check.go)»: il suo `check.go` nella stessa cartella del codice). Il nome
-#: `check`/`check_test` e' quello che le istruzioni di Dedalo danno alla sua prova.
+
+
+
 _PROVA_DI_DEDALO = re.compile(r"(?i)^check(?:_test)?$")
 _CONFLITTO_DI_PACCHETTI = re.compile(
     r"\bfound packages\s+\S+\s+\(([^)\s]+)\)\s+and\s+\S+\s+\(([^)\s]+)\)|\bconflicting package declarations\b"
@@ -1752,8 +1752,8 @@ _VALORE_ATTESO = re.compile(r"^.*\bExpected\b.*$", re.M)
 _TRA_VIRGOLETTE = re.compile(r'"([^"\n]{4,})"')
 
 
-#: 20/11 (pod): pytest/unittest scrivono «AssertionError: 'ricevuto' != 'atteso'» (o
-#: `assert x == 'atteso'`): l'atteso e' a destra del confronto, senza riga «Expected».
+
+
 _ATTESO_A_DESTRA = re.compile(r"^(?:E\s+)?(?:AssertionError: |assert ).*?[!=]=\s*(['\"])([^'\"\n]{4,})\1\s*$", re.M)
 
 
@@ -1793,14 +1793,14 @@ def rosso_riproduttivo(prima: list[dict[str, Any]], framework: str = "", codici:
     Con un framework noto vale solo un rosso dato dallo stesso framework; se quel runner e' stato
     provato e non ha provato niente (non installato, nessun test trovato) vale qualunque rosso.
     """
-    # 20/11 (pod): Dedalo lancia pytest col Python di Kairos (`sys.executable -m pytest`);
-    # senza pytest installato il controllo pytest e' impossibile e il giro verificato a mano si annullava.
+
+
     if framework == "pytest" and importlib.util.find_spec("pytest") is None:
         framework = ""
     if framework == BUILD_NEL_TEST:
-        # Un controllo che non compila sul codice invariato e' la riproduzione (ceiling: senza codici
-        # d'errore nell'uscita vera, anche un suo errore di battitura). 18/11: il vero era
-        # E0373, il controllo rifaceva il tipo da se' e cadeva su un suo E0310: coi codici, solo lo stesso.
+
+
+
         if any(e.get("exit_code") not in (0, None) and "command not found" not in (e.get("output") or "")
                and (not codici or any(c in (e.get("output") or "") for c in codici))
                for e in prima):
@@ -1815,9 +1815,9 @@ def rosso_riproduttivo(prima: list[dict[str, Any]], framework: str = "", codici:
         return NON_RIPRODUCE if prima else NON_ESEGUITO
     if not framework or any(framework_di_comando(e.get("comando") or []) == framework for e in rossi):
         return ""
-    # 19/11: il controllo a mano stampava l'atteso vero del banco
-    # («Wrong turn order: X went twice») e veniva rifiutato perche' non era jest. Mostrare il valore
-    # atteso dell'errore vero e' la riproduzione, qualunque sia lo strumento.
+
+
+
     if codici and any(c in (e.get("output") or "") for e in rossi for c in codici):
         return ""
     if any(framework_di_comando(e.get("comando") or []) == framework for e in prima):
@@ -1846,8 +1846,8 @@ def controllo_non_riproduce(eventi: list[dict[str, Any]], prova: dict[str, Any])
         return ""
     prima = prima_della_soluzione(eventi, prova.get("giro", 0), Path(prova["gabbia"]) / prova["cwd"])
     framework = prova.get("framework", "")
-    # 20/11 (pod): «jest: not found» nella gabbia, visto solo dopo la
-    # soluzione; il rifiuto chiedeva un runner che non c'e' e il giro verificato a mano si annullava.
+
+
     if framework and any(framework_di_comando(e.get("comando") or []) == framework
                          and _RUNNER_ASSENTE.search(e.get("output") or "") for e in eventi):
         framework = ""
@@ -1863,7 +1863,7 @@ def controllo_non_valido(testo: str) -> bool:
     return any(t in testo for t in (NON_RIPRODUCE, NON_ESEGUITO, NON_RIPRODUCE_BUILD, NON_ESEGUITO_BUILD)) or "not with the test framework that produced the real error" in testo
 
 
-#: 17/11, regola 3: dopo tre rifiuti insistere sulla stessa strada non serve (calcolo numerico: 27).
+
 OSSERVA = (
     "Three of your commands or writes were refused or rejected: stop insisting on this path. Observe "
     "before you correct: run the failing case from the error output on the saved code, print the "
@@ -1918,9 +1918,9 @@ def nota_osservazione(testo: str, stato: dict[str, Any]) -> str:
     return "".join("\n\n" + n for n in note)
 
 
-#: 19/11: l'errore vero dice che una firma e' sbagliata
-#: (`MeteredFile.__init__() missing 1 required positional argument`); l'avviso
-#: «SIGNATURE CHANGED ... put them back» su quella definizione chiedeva di rimettere l'errore.
+
+
+
 _ARITA_SBAGLIATA = re.compile(
     r"\b([\w.]+)\(\) (?:missing \d+ required|takes \d+|got an unexpected keyword)"
     r"|(?:not enough|too many) arguments in call to ([\w.]+)"
@@ -1947,8 +1947,8 @@ def nota_nomi_mancanti(richiesta: str, stato: dict[str, Any]) -> str:
     return "\n\n" + NOMI_UNO_PER_VOLTA
 
 
-#: Regola 7 (18/11): l'uscita d'errore riporta un valore col carattere di sostituzione
-#: (`invalid rank: 4�`): una stringa e' stata tagliata a meta' di un carattere multibyte.
+
+
 CARATTERE_TAGLIATO = (
     "The error output contains the replacement character \ufffd: a text value was cut or decoded in "
     "the middle of a multi-byte character (slicing or indexing a string by bytes, or reading it with the "
@@ -2332,8 +2332,8 @@ def verifica_progetti(turno: Turno | None, progetti: list[str]) -> tuple[bool, s
                       (Path(e["gabbia"]) / e["cwd"]).resolve() == Path(progetto).resolve()]
         compilazioni = [e for e in pertinenti if e["verifica"] == "compilazione"]
         prove = [e for e in pertinenti if e["verifica"] == "esecuzione"]
-        # 18/11: `go test -run Check` senza test («no tests to run», exit 0) non e' una prova
-        # e non cancella quella buona di prima: conta l'ultima corsa che ha eseguito qualcosa.
+
+
         prova = next((e for e in reversed(prove) if not _a_vuoto(e)), prove[-1] if prove else None)
         # A run killed before finishing (timeout, launch failure) has no outcome: it neither
         # confirms nor refutes the bytes, so it does not replace the last completed run.
@@ -2362,8 +2362,8 @@ def verifica_progetti(turno: Turno | None, progetti: list[str]) -> tuple[bool, s
         righe.append(f"project: {progetto}")
         if project_tests.get(progetto):
             righe.append(dedalo_project_tests.signal(project_tests[progetto]))
-        # 07/12: checkpoints commit every write, so a diff against HEAD is empty by design;
-        # the work saved is judged against the head the project had when the turn started.
+
+
         testa = guardia_uscita.stato_estensioni().get("dedalo_testa_turno", {}).get(Path(progetto).name)
         cambiati = _sorgenti_cambiati(Path(progetto), testa) if testa else None
         if cambiati is not None:
@@ -2473,9 +2473,9 @@ def _segnali_verifica(payload: dict[str, Any], _ctx: Any) -> dict[str, Any]:
                 verifica += "\nexamples comparison: NOT RECORDED; explicit input/output examples are available."
         payload.setdefault("righe", []).append(verifica)
         payload.setdefault("firma", []).append(verifica)
-        # 16/11: due cicli che riscrivono lo stesso file e
-        # compilano uguale davano la stessa firma, e il motore si fermava per «nessun segnale
-        # nuovo» senza rileggere la seconda modifica. Il codice cambiato e' un segnale nuovo.
+
+
+
         payload["firma"].append("codice:" + "|".join(str(impronta_albero(Path(r))) for r in progetti))
     return payload
 

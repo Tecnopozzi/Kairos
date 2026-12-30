@@ -1,10 +1,6 @@
-"""Protocols a class already implements, when Dedalo adds or changes a special method in it.
+"""Protocols a class already implements when a special method changes.
 
-09/12, SWE race: Dedalo added a special method to a class that already implemented another
-protocol. Its own check exercised the new method alone and compared fields; it never passed the
-object the new method returned through the protocol the class already had, and that combination
-was broken. The signal is in the code, not in the request: the same class already defines other
-special methods, and the objects the changed method returns must work with them too.
+Returned objects must remain compatible with the other protocols on the class.
 Pure functions over Python source; the caller reads the files.
 """
 

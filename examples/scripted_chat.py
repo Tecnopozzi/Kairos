@@ -18,16 +18,28 @@ def _text(rng: random.Random, sentences: int) -> str:
                     f"{rng.choice(REASONS)}." for _ in range(sentences))
 
 
-def conversation(turns: int) -> list[dict[str, str]]:
-    """The fixed conversation: one request and one scripted answer per role for each turn."""
+def conversation(turns: int, user: int = 1) -> list[dict[str, str]]:
+    """The fixed conversation of one user: one request and one scripted answer per role for each turn.
+
+    User 1 has the original chat. Every other user starts further along the prompt list and gets other answers.
+    """
     requests = json.loads(PROMPTS.read_text(encoding="utf-8"))
     if not 1 <= turns <= len(requests):
         raise ValueError(f"--turns must be between 1 and {len(requests)}")
+    if not 1 <= user <= len(requests):
+        raise ValueError(f"user must be between 1 and {len(requests)}")
+    requests = requests[user - 1:] + requests[:user - 1]
     script = []
     for number, request in enumerate(requests[:turns], 1):
-        rng = random.Random(number)
+        # A string seed: random.Random no longer accepts a tuple.
+        rng = random.Random(number if user == 1 else f"{user}-{number}")
         script.append({"request": request, "router": "HANDOFF worker: work out what the request asks for",
                        "worker": _text(rng, 14) + "\nHANDOFF reviewer: check the figures against the request",
                        "reviewer": _text(rng, 4) + "\nSUMMARY: the result was checked and can go out",
                        "writer": _text(rng, 8)})
     return script
+
+
+def interleaved(calls: list[dict]) -> list[dict]:
+    """Users talking at once: turn t of user 1, of user 2, ..., then turn t+1; the role order inside a turn stays."""
+    return sorted(calls, key=lambda call: (call["turn"], call.get("user", 1)))

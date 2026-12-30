@@ -1,0 +1,6 @@
+# Kairos model profile for the KAIROS arm (KAIROS_PROFILI_MODELLI_YAML).
+# Public run (g-harness-evals opus-stop-gate-52, opus-plain): effort high, max output 128000,
+# no temperature sent (Pi 1.5.0 sends none unless configured).
+"openrouter:anthropic/claude-opus-5.5":
+  reasoning_effort: high
+  max_tokens: 128000

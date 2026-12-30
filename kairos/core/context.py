@@ -22,15 +22,15 @@ TAG_PASSO_DI_RICERCA = "passo_di_ricerca"
 
 # Anti-allucinazione: cosa Kairos PUÒ e NON può fare oggi (preciso sui media).
 
-#: Dove il modello deve cercare il compito di adesso.
-#:
-#: Sta in A — che e' in testa per forza su ogni fornitore (su Anthropic `system`
-#: e' un parametro, su Gemma il template lo fonde nel primo messaggio utente) e
-#: che e' cachato, quindi queste righe costano zero e le legge chiunque.
-#:
-#: Serve perche' il compito arriva PER ULTIMO, dopo tutto il materiale: un
-#: modello che cercasse le istruzioni qui sopra troverebbe solo contesto.
-#: 17/10: in inglese, come tutto cio' che il motore scrive per il modello (daimon in inglese, 12/10).
+
+
+
+
+
+
+
+
+
 DOVE_SONO_LE_ISTRUZIONI = (
     "## Where your instructions are\n"
     "Everything that follows is MATERIAL: what can be done, who is speaking, "
@@ -126,10 +126,10 @@ def guscio_a() -> str:
     rifiuta un tool sopra il `min_access` dell'utente. Elencare tutto qui è ciò
     che rende A identico per tutti; il livello di chi scrive lo dice B.
     """
-    # Schema del 30/09: A comincia col prompt finto — le istruzioni sono in
-    # fondo — e contiene solo cio' che serve a tutti. Chi e' Kairos e come
-    # parla (concisione, carattere) e' di D: con CARATTERE_IN_D va nel suo
-    # compito (`voce_di_kairos`).
+
+
+
+
     parti = [DOVE_SONO_LE_ISTRUZIONI]
     if not config.CARATTERE_IN_D:
         parti.extend(voce_di_kairos())
@@ -184,8 +184,8 @@ def _prototipo_tool(spec: Any) -> Callable[..., str]:
         for nome, schema in proprieta.items()
     ]
     strumento.__signature__ = inspect.Signature(parametri)  # type: ignore[attr-defined]
-    # Senza, get_type_hints() non vede i parametri della firma: validate_call di
-    # agno solleva KeyError e agno scarta lo strumento in silenzio (28/09).
+
+
     strumento.__annotations__ = {p.name: p.annotation for p in parametri} | {"return": str}
     return strumento
 
@@ -284,14 +284,14 @@ def strumenti_di_testa(
 
     if ingresso.attivo(ctx):
         ammessi["read_request"] = ingresso.lettore(ctx)
-    # 19/10 notte: nei gusci la fase C si chiama «C:<daimon>» (router_turno -> run_guscio) e non passava `daimon`:
-    # il navigatore riceveva ancora «web_search belongs to navigatore: HANDOFF navigatore» e chiudeva in 20 s.
+
+
     daimon = daimon or (fase[2:] if fase.startswith("C:") else "")
     propri_daimon: set[str] = set()
     if daimon:
-        # 18/10: il navigatore dichiara `web_search` e la testa gliela
-        # elenca, ma la fase non gliela dava: «belongs to navigatore: HANDOFF
-        # navigatore», a se stesso. Non cercava mai e D rispondeva «Data not found».
+
+
+
         try:
             propri = registries.get_daimon(daimon).tools
         except KeyError:
@@ -300,10 +300,10 @@ def strumenti_di_testa(
         for nome in propri:
             if nome in specs:
                 ammessi.setdefault(nome, nome)
-        # 17/11, time-conversion e board-counting: Dedalo chiamava web_search, il rifiuto lo rimandava al navigatore e il
-        # turno chiudeva con D senza che i risultati tornassero a Dedalo («Ho risolto» a meta' lavoro). Una ricerca
-        # chiesta da un daimon e' un passo DENTRO il suo lavoro: il risultato (gia' riassunto, con le fonti) torna
-        # a lui, che riprende. Vale per ogni strumento che si dichiara tale con il tag; il tetto e' quello suo.
+
+
+
+
         for nome, spec in specs.items():
             if TAG_PASSO_DI_RICERCA in getattr(spec, "tags", ()):
                 propri_daimon.add(nome)
@@ -315,9 +315,9 @@ def strumenti_di_testa(
         """Daimon che dichiara il tool nel proprio manifest."""
         if nome in proprietari:
             return proprietari[nome]
-        # «daimon_dedalo» e' il modo agente di chiamare dedalo: nei gusci si
-        # chiama col PASSO A, e senza questo rimando C diceva «non posso
-        # accedere a Dedalo in questa fase» e si fermava (external-task del 30/09).
+
+
+
         if nome.startswith("daimon_") and any(
             nome[7:] in {spec.name, spec.model_name}
             for spec in registries.all_daimones()
@@ -379,8 +379,8 @@ def strumenti_di_testa(
 
         if speso is None or spec.name not in propri_daimon:
             return lancia(*args, **kwargs)
-        # 06/11, arena 10: web_search del navigatore passava da qui senza _con_tetto: 96 ricerche in un solo giro
-        # contro un tetto dichiarato di 8, e il turno e' finito a tempo senza risposta.
+
+
         from kairos.core.daimon import _con_tetto
 
         lancia.__name__ = spec.name
@@ -420,9 +420,9 @@ def strumenti_di_testa(
 
         def esegui_chiamata(*args: Any, **kwargs: Any) -> Any:
             if nome not in ammessi:
-                # Labirinto 29/09: il demiurgo ha chiamato 154 volte consegna_file
-                # di dedalo. Il rifiuto non passa da daimon._con_tetto, quindi
-                # ne' le ripetute ne' il Ciclope lo vedevano: il conto sta qui.
+
+
+
                 alternative = ", ".join(sorted(ammessi)) or "no tool"
                 return _rifiuta_strumento(
                     ctx, nome, rifiuto(nome, alternative),

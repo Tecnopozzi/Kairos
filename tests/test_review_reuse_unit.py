@@ -11,7 +11,7 @@ from kairos.extensions.daimones.core.ciclope.ciclope import AVANZA, Verdetto
 from kairos.extensions.daimones.core.ciclope.ciclope_guard import PERIOD, observe
 
 from test_judgment_client_steps_unit import _commit, _judgment, pytestmark, start
-from test_review_lotto_f_resti_cieco_unit import _register_daimones, _with_analysis, clean_registries
+from test_request_orders_and_judge_evidence_unit import _register_daimones, _with_analysis, clean_registries
 
 
 def _worker(client, *commands: str) -> int:

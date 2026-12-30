@@ -11,28 +11,28 @@ INTESTAZIONE_APPUNTI = re.compile(
 )
 CAMPO_PROFILO = re.compile(r"(?im)^\s*(?:Utente|Tono|User|Tone)\s*:")
 MARCATORE_CERCA = re.compile(r"(?im)^\s*(?-i:SEARCH)\s*:\s*\S")
-#: «[CERCA: …]» scritto da chi legge la richiesta. Dal 01/10 (l'admin) non esce piu'
-#: all'utente col risultato del web: la ricerca la fa il daimon che dichiara la
-#: capacita' sotto, come gli altri, e poi parla D.
+
+
+
 CERCA_QUADRE = re.compile(r"\[\s*(?-i:SEARCH)\s*:\s*(.+?)\]", re.IGNORECASE | re.DOTALL)
 CAPACITA_DEL_CERCA = "browse_web"
 VOCE_PIANO = re.compile(
     r"(?im)^\s*\d+[.)]\s*(?:Cerco|Verifico|Controllo|Consulto|Analizzo|"
     r"Individuo|Trovo|"
-    # 17/10: con le istruzioni in inglese il modello scrive i suoi appunti in inglese
+
     r"(?:I(?:'ll| will)\s+)?(?:Search|Check|Verify|Look\s+up|Consult|Analy[sz]e|Identify|Find))\b"
 )
 SCELTA_ESPLICITA = re.compile(
     r"(?im)^\s*(?:Dimmi tu|Cosa vuoi che faccia|Quale preferisci|"
     r"Tell me|What would you like me to do|Which (?:one )?do you prefer)\b"
 )
-# Un GENERA_FILE per un formato da ufficio non produce niente (il marcatore fa
-# solo testo, pdf, json, csv): il file lo fa dedalo (Labirinto 30/09, Excel).
-# Neanche un PDF scritto a mano («%PDF-1.4 …»): il marcatore lo impagina come
-# testo e consegna un file vuoto di senso (Labirinto 30/09, sudoku).
-# Nemmeno il codice sorgente: senza Dedalo nessuno lo prova, e sul banco external-task
-# l'orientamento scriveva un bottle_song.py vuoto in chat invece di passare a lui (30/09).
-# ponytail: elenco fisso dei formati d'ufficio; se GENERA_FILE ne impara uno, va tolto da qui.
+
+
+
+
+
+
+
 GENERA_FILE_FORMATO_DEDALO = re.compile(
     r'\[(?-i:CREATE_FILE\s+name)="[^"]+\.(?:xlsx|xls|docx|doc|pptx|ppt|png|jpe?g|svg|py|go|java|js|ts|rs|cpp|cc|c|h|rb|sh)"|'
     # anche dopo un titolo, un BOM o l'apertura di un blocco di codice
@@ -51,9 +51,9 @@ ANNUNCIO_FILE = re.compile(
     r"document|spreadsheet|chart|presentation)\b",
     re.IGNORECASE,
 )
-# Una risposta che e' SOLO «Vediamo il progetto e i test.»: il lavoro non e'
-# cominciato (30/09, external-task dentro Kairos). Solo se e' tutta la risposta: in
-# testa a una spiegazione «Vediamo…» e' normale.
+
+
+
 SOLO_ANNUNCIO = re.compile(
     r"(?:Vediamo|Guardo|Leggo|Analizzo|Esamino|Apro|Controllo|Verifico|"
     r"Let me (?:see|look|read|check|open|analy[sz]e)|Let's (?:see|look))\b[^\n.!?:]{0,150}\.",
@@ -79,9 +79,9 @@ INCAPACITA_CAPACITA = re.compile(
     r"riesco\s+a\s+(?:\w+\s+){0,2}?|"
     r"ho\s+(?:ancora\s+)?(?:la\s+)?capacit[aà]\s+di\s+)"
     r"(?:generare|creare|produrre|inviare|fare|convertire|stampare)\s+"
-    # Solo davanti a un file: «non posso creare contenuti di quel tipo», «non
-    # riesco a stampare direttamente», «non posso fare una diagnosi» sono
-    # rifiuti o limiti veri, non capacita' da costruire (review cloud 30/09).
+
+
+
     r"(?:[\w']+\s+){0,3}?(?:file|pdf|document[oi]|excel|fogli?o?|grafic[oi]|"
     r"presentazion[ei]|immagin[ei]|word|e-?mail)\b|"
     r"\bnon\s+ho\s+(?:lo|uno|gli|degli)\s+strument[oi]\s+(?:per|di|che)\b|"
@@ -125,10 +125,10 @@ If nothing is relevant, answer exactly: INVARIATO
 Otherwise answer only with the corrected plan, without the === PIANO === marker.
 Keep the format, the «done when» criteria, the executors and the «WHEN DONE» line."""
 
-# 08/10 sera, banco del Demiurgo: con la sola regola nel prompt il Demiurgo chiedeva
-# all'utente anche dove la richiesta non lo dice (percorso delle foto, dettagli di
-# zipper). La domanda prima del lavoro passa solo se la richiesta invita a chiedere.
-# ponytail: italiano e inglese; un file per lingua quando ne servono altre.
+
+
+
+
 INVITO_A_CHIEDERE = re.compile(
     r"\b(?:chiedimi|chiedi(?:mi)?\s+prima|prima\s+(?:di\s+\w+\s+)?(?:chiedi|conferma)\w*|"
     r"confermami|fammi\s+sapere\s+prima|domandami|"

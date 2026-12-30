@@ -62,12 +62,12 @@ _RIFERIMENTI_PASSATI = re.compile(
     re.IGNORECASE,
 )
 
-# La congiunzione in TESTA è il modo più comune di continuare un discorso in
-# italiano parlato: «E di luce?», «E poi?», «Ma quanto viene?». Misurato sul
-# banco reale il 10/08: «E di luce?» dava filone=None — rispondeva giusto ma
-# perdeva il filo, e con lui il contesto del turno dopo.
-# Solo in testa, di proposito: dentro la frase «e» è una congiunzione qualsiasi
-# («gas e luce») e aggancerebbe tutto a tutto.
+
+
+
+
+
+
 _CONGIUNZIONE_INIZIALE = re.compile(
     r"^\s*(?:e|ed|ma|però|pero|anche|allora|and|but|also|then)\b",
     re.IGNORECASE,

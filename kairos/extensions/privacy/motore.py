@@ -57,9 +57,9 @@ class Trasporto:
 
         ctx = gusci.CTX_TURNO.get()
         self.scope = ctx.memory_scope if ctx is not None else ''
-        # Senza scope la mappa vive nel processo, non nella chiamata: lo stesso segnaposto resta lo stesso
-        # valore da un'inferenza all'altra (E5 17/11: il modello riscrive «[URL_4]» visto in una chiamata
-        # precedente, la mappa della chiamata nuova non lo conosce e il segnaposto finisce nel codice).
+
+
+
         self.mappa: dict[str, str] = {} if self.scope else _MAPPA_SENZA_SCOPE
 
     def proteggi(self, testo: str) -> str:

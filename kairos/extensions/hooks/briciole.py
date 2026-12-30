@@ -120,15 +120,15 @@ def quadro(scope: str, ultimi: int = 20) -> dict[str, int]:
     return fuori
 
 
-# Se dopo aver tolto la briciola non resta NIENTE, il modello non ha risposto:
-# ha scritto solo il giudizio. Visto l'11/08 mettendo nel contesto un permesso
-# lungo («puoi aprire con una scusa…»): L1 tornava `[briciola: disteso,
-# aggiunta: si]` e basta, e all'utente arrivava il vuoto.
-#
-# ⚠️ NON è un caso raro: **76 volte su 2.686 risposte** da agosto (2,8%), e si
-# concentra sulle conferme secche — «Fatto», «ok perfetto» — dove il modello
-# non ha niente da aggiungere e scrive solo il marcatore. Misurato il 18/08:
-# «ok perfetto» falliva **6 giri su 6**. Vietarlo nel prompt aiuta poco (2/12).
+
+
+
+
+
+
+
+
+
 
 
 

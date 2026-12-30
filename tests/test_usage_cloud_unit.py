@@ -266,6 +266,8 @@ def test_tool_turn_reports_usage_of_every_call(mode, wire, monkeypatch, tmp_path
     monkeypatch.setattr(llm, "complete_one", lambda *a, **k: "done after a.txt")
     monkeypatch.setattr(openai_engine, "_ensure_extensions", lambda: None)
     monkeypatch.setattr(openai_engine, "_close", lambda *a, **k: None)
+    # Snapshot probes do not invoke the provider and are outside usage accounting.
+    monkeypatch.setattr(openai_engine, "_initial_file_check", lambda *a: None)
     monkeypatch.setattr(openai_engine, "_worker_guards", lambda execution, name, arguments, engine: arguments)
     body = {"model": "google:gemini-x", "tools": [_SHELL],
             "messages": [{"role": "user", "content": "list the files"}]}

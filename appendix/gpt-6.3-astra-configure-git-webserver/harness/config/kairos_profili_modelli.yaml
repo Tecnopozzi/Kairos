@@ -1,0 +1,4 @@
+# GPT-6.3 Astra: public main call parity; no temperature.
+"openrouter:openai/gpt-6.3-astra":
+  reasoning_effort: high
+  max_tokens: 128000

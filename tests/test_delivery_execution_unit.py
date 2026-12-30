@@ -473,7 +473,9 @@ def test_refused_closing_submit_resumes_the_worker(workspace: Path, monkeypatch:
         if len(rounds) == 1:
             # Green after the edit only for red_guard; otherwise the reproduction stays missing.
             check = 'VALUE != 1' if refusal in {'red_guard', 'input_budget'} else 'VALUE == 2'
-            repro = 'PYTHONPATH=src ' + _python(f'from widget import VALUE; assert {check}; print(VALUE)')
+            bridge.call('bash_terminal', {'command': "cat > test_repro.py << 'EOF'\nfrom widget import VALUE\n"
+                                                     f'def test_repro():\n    assert {check}\nEOF'})
+            repro = f'PYTHONPATH=src {PYTHON} -m pytest -q -p no:cacheprovider test_repro.py'
             bridge.call('bash_terminal', {'command': repro})
             bridge.call('bash_terminal', {'command': "sed -i 's/VALUE = 1/VALUE = 3/' src/widget/__init__.py"})
             bridge.call('bash_terminal', {'command': repro})

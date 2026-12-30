@@ -253,11 +253,11 @@ def _build_agent(ctx, inbound, *, session_id: str | None = None,
         db=_agno_db(str(config.DB_PATH)),
         session_id=sid,
         user_id=ctx.user_id,
-        # `senza_daimon`: serve al ponte a gusci, dove i daimon NON si chiamano
-        # come tool ma si delegano con «PASSO A <nome>» (fase C). Gli strumenti
-        # diretti (memoria, web, ...) invece servono anche li': senza, il
-        # Guscio A rispondeva a parole «Ok, segnato» SENZA salvare nulla —
-        # promemoria 0/12 contro 12/12 dell'agente, misurato il 30/08.
+
+
+
+
+
         tools=tools,
         system_message=system,
         additional_input=messaggi,
@@ -388,17 +388,17 @@ def run_guscio(ctx, inbound, system: str, istruzione: str,
     elif not client_tools.protected() and nome.startswith("C:"):
         con_strumenti = True
     if not con_strumenti:
-        # Il Guscio D deve solo PARLARE: prende il verdetto gia' prodotto e lo
-        # dice con la voce di Kairos. Dargli gli strumenti non serve e costa —
-        # ogni chiamata con tool rispedisce contesto + schema e itera nel
-        # tool-loop. Misurato il 30/08: coi tool su TUTTI i gusci parlanti i
-        # token in ingresso passano da 10.082 a ~75.300 per turno.
+
+
+
+
+
         from kairos.extensions.observability import inferenze
         testa_nuda = gusci.TESTA_NUDA.get()
         with inferenze.etichetta(nome):
-            # Pensiero spento salvo richiesta esplicita: chi parla dice il
-            # verdetto, non ragiona. Acceso, gemma spendeva i 4.000 token nel
-            # ragionamento e tornava vuoto (banco allucinazioni 24/09, 6/13).
+
+
+
             scelta = pensiero
             if testa_nuda:
                 scelta = False
@@ -478,8 +478,8 @@ def run_guscio(ctx, inbound, system: str, istruzione: str,
                 agent.system_message = None
                 agent.build_context = False
                 agent.additional_input = [*messaggi_prima, *aggiunti]
-    # 09/12 C14 (KAIROS_DEDALO_CONVERSAZIONE): a later fresh Dedalo continues the previous one's
-    # conversation unchanged, with only the new instructions appended (dedalo/conversazione.py).
+
+
     from kairos.extensions.daimones.core.dedalo import conversazione
 
     in_conversazione = (

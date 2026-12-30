@@ -810,6 +810,29 @@ def reproduction_pair(history: Sequence[dict[str, Any]]) -> dict[str, Any]:
                                           and _check_command(line) not in changed]}
 
 
+def _repository_test(command: str) -> bool:
+    """A test runner on the repository's tests, not a worker's script nor a test file in a temporary directory."""
+    from kairos.core.verifica_completamento import _pytest_run
+
+    if _pytest_run(command) is None and not runner_di(command):
+        return False
+    return not any(t.startswith('/tmp/') or _WINDOWS_TEMP.search(t) for t in _run_targets(command))
+
+
+def required_reproduction(pair: dict[str, Any]) -> dict[str, Any]:
+    """The pair reduced to the checks a delivery must turn green: repository tests.
+
+    A worker's exploratory script may be wrong itself: its outcomes are facts for the judge, never a requirement.
+    """
+    reds = [run for run in pair['red_on_original'] if _repository_test(run['command'])]
+    commands = {run['command'] for run in reds}
+    return {**pair, 'red_on_original': reds,
+            'changed_after_red': [],  # Holds inline scripts only.
+            **{key: [c for c in pair[key] if c in commands] for key in (
+                'passing_after_last_edit', 'failing_after_last_edit', 'source_unavailable_after_last_edit',
+                'attempted_after_last_edit', 'not_rerun_after_last_edit')}}
+
+
 # Programs that write, move or deliver files without running the code under work.
 _NOT_A_RUN = ('edit', 'replace', 'tee', 'cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'truncate',
               'install', 'patch', 'apply_patch', 'true', 'false', ':', 'sleep', 'submit', 'finish',
@@ -921,7 +944,7 @@ def reruns_after_edit(history: Sequence[dict[str, Any]]) -> list[dict[str, Any]]
     """Checks run on the original code and again, with the same recorded source, after the last source edit.
 
     A script without a runner summary still has an outcome: its output before and after the edit,
-    and its exit status when the client reports one (conan-19735: «Pass: False» then «Pass: True»
+    and its exit status when the client reports one (a reproduction case: «Pass: False» then «Pass: True»
     was recorded UNKNOWN and the worker was asked to rewrite the same cases).
     """
     from kairos.core.verifica_completamento import _clean_output, _executed, normalise_volatile_output
@@ -1312,7 +1335,7 @@ def _most_relevant(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def requirement_proof_facts(request: str, history: list[dict[str, Any]], diff: str = '') -> dict[str, Any]:
     """Measured facts on whether the proofs on the final source revision exercise the request.
 
-    See docs/cure/PROVA_REQUISITO_INTERFACE.md for the record format and the finding kinds.
+    See requirement_proofs() for the record format and the finding kinds.
     """
     from kairos.core.verifica_completamento import (
         _TEST_PATH, _clean_output, _executed, _node_status, _running_line, delivery_lines, regressions)

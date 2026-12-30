@@ -1,4 +1,4 @@
-"""New untracked files written in the task are counted and shown to the worker before delivery (conan-19735)."""
+"""New untracked files written in the task are counted and shown to the worker before delivery (a reproduction case)."""
 from __future__ import annotations
 
 import json

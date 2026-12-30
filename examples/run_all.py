@@ -24,6 +24,8 @@ PROOFS = {
     "conversation_replay": "conversation_replay/run.py",
     "long_chat_cache": "long_chat_cache/bench.py",
     "adherence": "adherence/run.py",
+    "try_it": "try_it/try_it.py",
+    "framework_handoff": "framework_handoff/run.py",
 }
 
 
@@ -39,12 +41,19 @@ def results_folder(root: Path) -> Path:
 
 
 def command(proof: str, args: argparse.Namespace, output: Path) -> list[str]:
+    if proof == "try_it":
+        return [sys.executable, str(HERE / PROOFS[proof]), "--out", str(output.with_suffix(".jsonl")),
+                "--model", args.model, *(["--dry-run"] if args.dry_run else [])]
     line = [sys.executable, str(HERE / PROOFS[proof]), "--output", str(output)]
+    if proof == "framework_handoff":
+        line = [sys.executable, str(HERE / PROOFS[proof]), "replay", "--input", str(args.handoff_input),
+                "--output", str(output)]
     if proof == "head_identity":  # it calls no model
         return line
     line += ["--base-url", args.base_url, "--model", args.model]
     line += ["--api-key-env", args.api_key_env] if args.api_key_env else []
-    line += ["--extra-body", args.extra_body] if args.extra_body else []
+    # Il replay conserva il corpo catturato: cambia soltanto il modello.
+    line += ["--extra-body", args.extra_body] if args.extra_body and proof != "framework_handoff" else []
     line += ["--dry-run"] if args.dry_run else []
     if proof == "long_chat_cache":
         line += ["--kairos-url", args.kairos_url, "--kairos-key-env", args.kairos_key_env]
@@ -68,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kairos-url", default="http://127.0.0.1:9201/v1", help="a running engine, for long_chat_cache")
     parser.add_argument("--kairos-key-env", default="KAIROS_OPENAI_API_KEY")
     parser.add_argument("--extra-body", default="", metavar="JSON", help="fields added to every request to the model")
+    parser.add_argument("--handoff-input", type=Path, default=HERE / "framework_handoff" / "requests.json",
+                        help="framework_handoff capture to replay; record --users in its own environment first")
     parser.add_argument("--results", type=Path, default=Path("results"))
     parser.add_argument("--dry-run", action="store_true", help="fake answers and numbers, no model called")
     args = parser.parse_args(argv)

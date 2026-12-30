@@ -15,7 +15,7 @@ from kairos.extensions.channels import openai_engine
 from kairos.extensions.daimones.core.ciclope import completion_locations as cl
 
 pytestmark = pytest.mark.skipif(SH is None, reason='the probes are POSIX sh')
-# Measured on the 5060 (22/12/2026): `sh.exe -c` started by a native program keeps 8191 characters.
+
 _WINDOWS_CUT = 8191
 _TOOL = {'type': 'function', 'function': {'name': 'bash', 'parameters': {
     'type': 'object', 'properties': {'command': {'type': 'string'}}, 'required': ['command']}}}

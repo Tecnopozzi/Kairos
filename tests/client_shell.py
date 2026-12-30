@@ -73,7 +73,7 @@ def run_sh(command: str, *, env: dict[str, str] | None = None, bash: bool = Fals
     """Run a client command in the POSIX sh, like ``shell=True`` does on Linux (``bash``: there, bash instead of sh).
 
     On Windows the command goes through a file: a native launcher cuts ``sh -c`` at 8191 characters
-    (docs/GOTCHA_5060.md), a ceiling that only the tests about it should meet.
+    (the client shell command-length limit), a ceiling that only the tests about it should meet.
     """
     if os.name != 'nt':
         return subprocess.run(['bash', '-c', command] if bash else command, shell=not bash, env=env, **kwargs)

@@ -1,0 +1,56 @@
+{
+  "agent_errors": [],
+  "agent_exit": 0,
+  "agent_timeout_s": 900,
+  "arm": "curato2",
+  "cache_read": 497336,
+  "cache_write": 0,
+  "calls": 43,
+  "chat_calls": 42,
+  "complete": true,
+  "cost": 1.0729424,
+  "cpus": "1",
+  "dry_run": false,
+  "end": "2026-12-23T02:45:42Z",
+  "engine_sha": "95cb72117b06788f430f5e778d2560de0a53b475",
+  "engine_version": "0.1.1",
+  "harness": "pi 1.5.0",
+  "image": "alexgshaw/configure-git-webserver@sha256:9e48389b917fd4650dda1f64406bd7198bbf20dc1c6b0e5c4d81a3c16369f88c",
+  "log": "curato2_gara1.log",
+  "log_sha256": "4e2f509db9cc91945aebeb2d67e0c66931e0e9caf7e8924ab2dd2ab8eee42da4",
+  "memory_mb": "2048",
+  "model": "openrouter:openai/gpt-6.3-astra",
+  "observations": [],
+  "providers": [
+    "OpenAI"
+  ],
+  "reward": 1,
+  "reward_file": 1,
+  "role": "declared race",
+  "run": "curato2_20261223T024142Z",
+  "source_sha256": {
+    "agent/pi.txt": "f98e279f763216a445280bb225fd7a6afe1c5164db828f17dfdffec18fdd017c",
+    "run_meta.json": "8de0dc6e0ec1182280f3ecb0eafd6a8d1ad2082d6c86c341a2f69450a0f4b297",
+    "summary.json": "ec81ae2f76ebb523d736b332c0fd74e1e304f60873dd74eebb5bcedf1ccc7168",
+    "verifier/ctrf.json": "f9d994d0d35bae2a07b2a00f23f253084f9cae9d5af27c2deee9f22550b4924e",
+    "verifier/reward.txt": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+  },
+  "start": "2026-12-23T02:41:47Z",
+  "steps": 46,
+  "test_summary": {
+    "failed": 0,
+    "passed": 1,
+    "skipped": 0,
+    "tests": 1
+  },
+  "tests": [
+    {
+      "name": "test_outputs.py::test_hello_html_exists",
+      "status": "passed"
+    }
+  ],
+  "tokens_in": 554394,
+  "tokens_out": 7610,
+  "verifier_timeout_s": 900,
+  "verify_exit": 0
+}

@@ -14,6 +14,10 @@ aider
   ([Aider docs](https://aider.chat/docs/llms/openai-compat.html)).
 - Aider sends no `tools`: its requests take the engine's direct-answer path,
   not the full tool loop (see [Using as an endpoint](../../docs/USING_AS_ENDPOINT.md)).
+- To run the full engine on Aider's files, start the engine with
+  `KAIROS_OPENAI_SENZA_STRUMENTI=dedalo` and use Aider's `whole` edit format
+  (`--edit-format whole`). Off by default, because it runs code on the engine's
+  machine: read [Aider without tools](../../docs/USING_AS_ENDPOINT.md#aider-without-tools) first.
 - The engine accepts the request fields Aider sends (checked below). Any other
   field gets `400 unsupported_request`; if you add `extra_params` in a model
   settings file, keep to the fields that page lists.

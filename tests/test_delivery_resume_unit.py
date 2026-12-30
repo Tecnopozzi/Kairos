@@ -286,6 +286,8 @@ def test_interruption_restores_only_the_same_delivery(delivery, monkeypatch, bou
 def test_remote_reads_reach_first_resumed_worker_without_host_access(delivery, monkeypatch, absolute, edit, dialect='posix'):
     """Only the shell subprocess opens repository files; the engine sees bridge replies alone."""
     monkeypatch.setattr(config, 'CLIENT_RED_CHECK_FIRST', False)
+    # Diff and repository-test measurements have their own tests; keep only the read-refresh probe.
+    monkeypatch.setattr(router_engine, '_client_probe', lambda *_: None)
     tool = json.loads(json.dumps(_TOOL))
     if edit == 'relative_cwd':
         tool['function']['parameters']['properties']['cwd'] = {'type': 'string'}
@@ -513,6 +515,8 @@ def test_channel_advance_counts_resume_probe_in_150_step_budget(delivery, monkey
     """A real outward probe consumes one step; a resume without reads consumes none."""
     monkeypatch.setattr(config, 'OPENAI_CLIENT_STEP_LIMIT', 150)
     monkeypatch.setattr(config, 'CLIENT_RED_CHECK_FIRST', False)
+    # Diff and repository-test measurements have their own tests; keep only the read-refresh probe.
+    monkeypatch.setattr(router_engine, '_client_probe', lambda *_: None)
     monkeypatch.setattr(openai_engine, '_ensure_extensions', lambda: None)
     monkeypatch.setattr(openai_engine, '_terminal_contract', lambda *a, **k: ('bash', 'command', 'submit'))
     # These independent guards install scripts and measure test edits, outside this read-refresh test.
@@ -609,8 +613,8 @@ def test_native_windows_resume_reads_fresh_client_content(delivery, monkeypatch,
 @pytest.mark.parametrize('history, expected', [
     (['cd C:/Users/u/repo && cat notes.txt'], ['C:/Users/u/repo/notes.txt']),
     (['cd C:/Users/u/repo', 'cd src', 'cat notes.txt'], ['C:/Users/u/repo/src/notes.txt']),
-    (['cd /home/u/repo', 'cd C:/Users/u/repo && cat notes.txt'], ['C:/Users/u/repo/notes.txt']),
-    (['cd /home/u/repo', 'cat D:\\\\data\\\\notes.txt'], ['D:/data/notes.txt']),
+    (['cd /srv/users/u/repo', 'cd C:/Users/u/repo && cat notes.txt'], ['C:/Users/u/repo/notes.txt']),
+    (['cd /srv/users/u/repo', 'cat D:\\\\data\\\\notes.txt'], ['D:/data/notes.txt']),
 ])
 def test_posix_client_drive_paths_are_absolute_reads(history, expected):
     """Git Bash on Windows accepts drive paths; they anchor reads like /c/... would."""

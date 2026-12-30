@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from _examples_offline import offline_network
+
 import importlib.util
 import json
 import threading

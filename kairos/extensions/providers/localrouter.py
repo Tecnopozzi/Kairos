@@ -19,7 +19,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 from agno.models.openai.like import OpenAILike
@@ -241,7 +241,16 @@ class _OpenAILikeMisurato(OpenAILike):
 
     def _parse_provider_response(self, response, **kwargs):
         self._ultima_grezza = response      # prima che Agno la converta
-        return super()._parse_provider_response(response, **kwargs)
+        parsed = super()._parse_provider_response(response, **kwargs)
+        message = response.choices[0].message
+        content = message.content
+        if isinstance(content, str) and "</think>" in content and not content.lstrip().startswith("<think>"):
+            # Agno treats any closing marker as reasoning, even inside quoted text.
+            # Only a leading block is inline reasoning; otherwise keep the server's fields.
+            parsed.content = content
+            reasoning = getattr(message, "reasoning_content", None)
+            parsed.reasoning_content = reasoning if reasoning is not None else getattr(message, "reasoning", None)
+        return parsed
 
     def _format_message(self, message, compress_tool_results: bool = False):
         """Una chiamata con argomenti JSON rotti non torna al server com'e'.
@@ -276,9 +285,10 @@ class _OpenAILikeMisurato(OpenAILike):
             params["temperature"] = temperatura
         from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
         if judge.RESPONSE.get() is not None:
-            params.update(logprobs=True, top_logprobs=100)
+            # 20 is the OpenAI API ceiling; Ollama and LM Studio reject more with HTTP 400.
+            params.update(logprobs=True, top_logprobs=20)
         # Percorso stream+antiloop (spento di default): solo fasi con strumenti.
-        # Prima di accenderlo: verificare che la 5060 smetta di generare alla
+        # Prima di accenderlo: verificare che local model server smetta di generare alla
         # chiusura del client (vedi referto antiloop).
         if config.ANTILOOP_STREAM and gusci.MAX_TOKENS_FASE.get() is not None:
             params["stream"] = True
@@ -394,36 +404,36 @@ class _TrasportoSegnalibro(httpx.BaseTransport):
                 voci = risposta.json().get("data", [])
             finally:
                 risposta.close()
-            for voce in voci:
-                if voce.get("id") == modello:
-                    contesto = hodegos.finestra_servita(voce)
-                    if not contesto and len(voci) == 1:
-                        contesto = self._contesto_da_props(richiesta, headers)
-                    if contesto:
-                        self._contesti[chiave] = contesto
-                        return contesto
+            for voce in hodegos.with_windows(voci, self._ask(richiesta, headers), modello):
+                if voce.get("id") == modello and (contesto := hodegos.finestra_servita(voce)):
+                    self._contesti[chiave] = contesto
+                    return contesto
         except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
             logger.warning("effective context unavailable for %r (%s)", modello, type(exc).__name__)
-            return self._contesti.get(chiave)
-        return None
+        return self._contesti.get(chiave)
 
-    def _contesto_da_props(self, richiesta: httpx.Request, headers: httpx.Headers) -> int | None:
-        """llama-server gives the window of its only model in /props, not in the list."""
+    def _ask(self, richiesta: httpx.Request, headers: httpx.Headers) -> Callable[..., Any]:
+        """The server's native endpoints, read through the transport of the chat (see ``with_windows``)."""
         from kairos.extensions.daimones.core.hodegos import hodegos
 
-        base = richiesta.url.path.removesuffix("chat/completions").removesuffix("v1/")
-        domanda = httpx.Request("GET", richiesta.url.copy_with(path=base + "props"),
-                                headers=headers, extensions={
-                                    **richiesta.extensions,
-                                    "timeout": httpx.Timeout(hodegos.CATALOG_READ_S).as_dict()})
-        risposta = self._trasporto.handle_request(domanda)
-        try:
-            risposta.read()
-            risposta.request = domanda
-            risposta.raise_for_status()
-            return hodegos.finestra_servita({}, risposta.json()) or None
-        finally:
-            risposta.close()
+        base = richiesta.url.path.removesuffix("/chat/completions").removesuffix("/v1")
+        short = {**richiesta.extensions, "timeout": httpx.Timeout(hodegos.CATALOG_READ_S).as_dict()}
+
+        def ask(path: str, body: dict[str, Any] | None = None) -> Any:
+            domanda = httpx.Request(
+                "GET" if body is None else "POST", richiesta.url.copy_with(path=base + path),
+                headers=headers, json=body, extensions=short if body is None else richiesta.extensions)
+            risposta = self._trasporto.handle_request(domanda)
+            try:
+                risposta.read()
+                risposta.request = domanda
+                return risposta.raise_for_status().json()
+            except (httpx.HTTPStatusError, ValueError):
+                return None
+            finally:
+                risposta.close()
+
+        return ask
 
     def _window_shrank(self, richiesta: httpx.Request, risposta: httpx.Response) -> bool:
         """Whether a refused chat was sized for a window the gateway no longer serves.
@@ -929,8 +939,8 @@ def build_model_for(base: str, key: str, model_name: str) -> OpenAILike:
         base_url=base + "/v1",
         default_headers=config.client_headers_locale(),
         **valori,
-        # Sempre esplicito: R11 vale anche a scatola nera spenta. Lo stesso
-        # build_model_for e' usato dai modelli Agno e da _complete_localrouter.
+
+
         http_client=_client_localrouter(),
     )
     modello._kairos_tetto_server = config.localrouter_tetto_token(base)

@@ -1,0 +1,56 @@
+{
+  "agent_errors": [],
+  "agent_exit": 0,
+  "agent_timeout_s": 900,
+  "arm": "kairos",
+  "cache_read": 586311,
+  "cache_write": 0,
+  "calls": 46,
+  "chat_calls": 45,
+  "complete": true,
+  "cost": 1.1675404000000003,
+  "cpus": "1",
+  "dry_run": false,
+  "end": "2026-12-22T19:22:05Z",
+  "engine_sha": "421027b87c198c65a74ecad07a89dcb356a33c18",
+  "engine_version": "0.1.1",
+  "harness": "pi 1.5.0",
+  "image": "alexgshaw/configure-git-webserver@sha256:9e48389b917fd4650dda1f64406bd7198bbf20dc1c6b0e5c4d81a3c16369f88c",
+  "log": "kairos3.log",
+  "log_sha256": "b0d689b4b9f9fd81469d8e1ce072160a7af4a9a8dca882fffc15515cce8e0dc6",
+  "memory_mb": "2048",
+  "model": "openrouter:openai/gpt-6.3-astra",
+  "observations": [],
+  "providers": [
+    "OpenAI"
+  ],
+  "reward": 1,
+  "reward_file": 1,
+  "role": "initial series",
+  "run": "kairos_20261222T191801Z",
+  "source_sha256": {
+    "agent/pi.txt": "e7f8cbbe01f597c7e77176281ca58391cc1c13eeb70c02ba4d7357f39c19de54",
+    "run_meta.json": "f62fb98d7988b914d46a5c865cecea78b23ec3daf8fa09b9a1d2ccc82cbdc910",
+    "summary.json": "fa6464dcc7181a8e92635292c5a884333166e2044c3ab62c4640087127f0fa2d",
+    "verifier/ctrf.json": "d493cad08d760d852332d3f02717c4b49b8f310557fce8d3908ae7bcddfec678",
+    "verifier/reward.txt": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+  },
+  "start": "2026-12-22T19:18:03Z",
+  "steps": 41,
+  "test_summary": {
+    "failed": 0,
+    "passed": 1,
+    "skipped": 0,
+    "tests": 1
+  },
+  "tests": [
+    {
+      "name": "test_outputs.py::test_hello_html_exists",
+      "status": "passed"
+    }
+  ],
+  "tokens_in": 648014,
+  "tokens_out": 7928,
+  "verifier_timeout_s": 900,
+  "verify_exit": 0
+}

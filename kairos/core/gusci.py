@@ -26,10 +26,10 @@ from typing import Any
 # Verifica decisionale: stessa testa, strumenti non eseguibili.
 SOLA_VERIFICA: ContextVar[bool] = ContextVar("sola_verifica", default=False)
 
-#: Il materiale della fase in corso (A, B, B1, risultati C), messo dal motore.
-#: Chi lavora DENTRO una fase senza passare dal motore — il Ciclope, Dedalo che
-#: scrive i file — lo riprende uguale e mette il suo prompt in fondo: cosi'
-#: trova in cache tutto cio' che la fase aveva gia' calcolato (schema del 30/09).
+
+
+
+
 MATERIALE: ContextVar[str] = ContextVar("materiale_gusci", default="")
 # Conversazioni private dei daimon nel solo turno corrente. Il registro C
 # continua a contenere soltanto i risultati (R7), non COMPITO e tool-loop.
@@ -40,9 +40,9 @@ CHIAVE_RIEPILOGHI = "riepiloghi_motore:dedalo"
 #: Chi sta vivendo il turno: serve a rifare la stessa testa di strumenti, che
 #: il template mette PRIMA del system (se cambia, non si riusa niente).
 CTX_TURNO: ContextVar[Any] = ContextVar("ctx_turno", default=None)
-#: I daimon a cui la fase ha cercato di prendere uno strumento. Il motore la
-#: mette a una lista vuota prima dell'orientamento: se C tocca gli strumenti di
-#: dedalo e poi chiude senza PASSO A, il lavoro era suo (external-task del 30/09).
+
+
+
 RIMANDI: ContextVar[list[str] | None] = ContextVar("rimandi_gusci", default=None)
 #: Solo la D tentata prima di C puo' riaprire il lavoro tramite i rimandi.
 D_PRIMA_DI_C: ContextVar[bool] = ContextVar("d_prima_di_c_gusci", default=False)
@@ -129,9 +129,9 @@ def chiamata_in_fondo(
     if not materiale or ctx is None:
         return context.con_guscio_a(system_proprio), prompt, None
     if istruzioni_dopo:
-        # Il giudice legge per ultime le SUE istruzioni: con l'elenco delle
-        # azioni in fondo il modello continuava il lavoro di chi giudicava
-        # (Ciclope che scriveva «PASSO A dedalo», Labirinto del 30/09).
+
+
+
         return materiale, f"{prompt}\n\n{system_proprio.strip()}", ctx
     return materiale, f"{system_proprio.strip()}\n\n{prompt}", ctx
 

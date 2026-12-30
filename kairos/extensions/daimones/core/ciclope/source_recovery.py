@@ -179,7 +179,7 @@ def _lookup(names: list[str]) -> dict[str, list[Any] | None] | None:
     Git Bash started by a native Windows program cuts a command at 8191 characters: a request with very
     many names is unmeasured there.
     Consequence: request_sources() then falls back to the request's literal names. Only absolute paths
-    outside the repository are dropped: relative examples still count (docs/GOTCHA_5060.md).
+    outside the repository are dropped: relative examples still count (the client shell command-length limit).
     """
     from kairos.core.router_engine import _client_probe
 

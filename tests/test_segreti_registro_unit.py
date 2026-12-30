@@ -61,9 +61,9 @@ def test_non_provider_exception_text_stays_in_the_log(caplog):
     from kairos.extensions.channels.openai_api import EngineFailure
 
     with caplog.at_level(logging.ERROR, logger="kairos.openai_api"):
-        failure = EngineFailure(FileNotFoundError(2, "No such file", "/home/luca/secret/path.txt"), [])
+        failure = EngineFailure(FileNotFoundError(2, "No such file", "/srv/private/secret/path.txt"), [])
     assert str(failure) == "Internal engine error"
-    assert "/home/luca/secret/path.txt" in caplog.text
+    assert "/srv/private/secret/path.txt" in caplog.text
 
 
 @pytest.mark.parametrize("key,ok", [("", False), ("a", False), ("x" * 15, False), ("x" * 16, True)])

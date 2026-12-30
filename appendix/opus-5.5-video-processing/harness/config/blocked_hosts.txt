@@ -1,0 +1,20 @@
+# Hosts forced to 127.0.0.1 via docker --add-host (both arms).
+# Exact names from the public blocklist (scripts/frontier-harbor/pin.json egress.blocklist);
+# wildcards (*.tbench.ai, *.harborframework.com, *-aiplatform...) cannot be expressed with --add-host.
+tbench.ai
+www.tbench.ai
+harborframework.com
+www.harborframework.com
+hub.harborframework.com
+joelniklaus-harness-leaderboard.hf.space
+datasets-server.huggingface.co
+api.anthropic.com
+api.openai.com
+generativelanguage.googleapis.com
+aiplatform.googleapis.com
+api.x.ai
+openrouter.ai
+api.meta.ai
+play.googleapis.com
+cursor.sh
+downloads.cursor.com

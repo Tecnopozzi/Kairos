@@ -11,12 +11,12 @@ messages:
     problema: Sorry, something went wrong. Please try again shortly.
   router:
     identita_ricordata: 'Your name is {name}.'
-    nessun_modello: 'I can''t think: none of the configured models answered. Check
-      the key in the configurator (/installazione) or the local gateway if you use
-      one; the logs show the line «TUTTE le catene ... esaurite».'
-    scudo_assente: 'I can''t think: Outis stopped a cloud destination because the
-      shield model that removes personal data is missing. Install it from the configurator
-      (/installazione, step «Proteggo i tuoi dati»).'
+    nessun_modello: 'No configured model answered. Check the model id returned by
+      /v1/models, the upstream server URL and API key, and the engine logs.'
+    scudo_assente: 'The cloud call was blocked because KAIROS_SICUREZZA=protetto
+      requires a registered PII filter and none is available. Use a local model,
+      register a PII filter, or explicitly set KAIROS_SICUREZZA=aperto to allow
+      cloud calls without personal-data filtering.'
     non_completo: I cannot complete the answer. Try again shortly.
     confusa: I got confused while answering, please try again.
     appunti_ripetuti: 'I got stuck preparing the answer: can you repeat?'

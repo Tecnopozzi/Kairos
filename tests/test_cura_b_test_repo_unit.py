@@ -221,7 +221,7 @@ def test_the_budget_notice_carries_the_tests_and_returns_their_fact(repo, client
     assert completion.regressions(client.completion_state['completion_history']) == []
 
 
-# 5. Second round of the review (25/12): cap, empty second launch, -x, time cap, work nodes, cut listings.
+
 
 
 def _new_step(client):
@@ -328,7 +328,7 @@ def test_a_cut_listing_establishes_no_new_failure():
     assert not entry['complete'] and entry['new_red'] == []
 
 
-# 6. Third round of the review (25/12): coloured output, the no-test fact, the two surviving mutations.
+
 
 
 def _break(repo):

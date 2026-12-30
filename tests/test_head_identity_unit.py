@@ -61,7 +61,7 @@ def test_a_trace_without_heads_does_not_pass():
 
 
 def test_a_folder_name_is_not_an_identity():
-    assert rules.check([[_call("D", "[worker] wrote /home/me/Kairos/a.py")]])["passed"]
+    assert rules.check([[_call("D", "[worker] wrote /srv/users/me/Kairos/a.py")]])["passed"]
 
 
 def _sent(system, tools, task="x"):

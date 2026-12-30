@@ -217,8 +217,8 @@ DEDALO_COMPILATORI_IN_CONTAINER = os.environ.get(
 AION_PAUSA_UTENTE_S = max(0.0, float(os.environ.get("KAIROS_AION_PAUSA_UTENTE_S", "10")))
 # Unica radice di lavoro per Dedalo e Demiurgo. Non crea/sposta file storici.
 DEDALO_ROOT = percorso_gabbia_dedalo()
-# Telemetria di Agno SPENTA salvo scelta esplicita (17/10, autore): a ogni turno manda a os-api.agno.com agente, sessione,
-# modello e funzioni usate (non i testi). Per un assistente che tiene tutto in casa, nessuna chiamata esterna di default.
+
+
 os.environ.setdefault("AGNO_TELEMETRY", "false")
 
 logger = logging.getLogger("kairos.config")
@@ -243,10 +243,10 @@ AUTOANALISI_MODELLO = os.environ.get("KAIROS_AUTOANALISI_MODELLO", "").strip()
 TRACCIA_GUSCI = os.environ.get("KAIROS_TRACCIA_GUSCI", "0").strip().lower() in {
     "1", "true", "yes", "on",
 }
-# Scatola nera: la richiesta ESATTA mandata al modello (messaggi, strumenti,
-# parametri) e la risposta grezza, accanto alla traccia. Solo su richiesta (l'admin
-# 01/10): pesa ~50 KB a chiamata. Serve a riprovare un'inferenza fallita sullo
-# stesso ingresso.
+
+
+
+
 SCATOLA_NERA = os.environ.get("KAIROS_SCATOLA_NERA", "0").strip().lower() in {
     "1", "true", "yes", "on",
 }
@@ -259,8 +259,8 @@ CONTINUA_TRONCATE = os.environ.get("KAIROS_CONTINUA_TRONCATE", "0").strip().lowe
 RIPROVA_RAGIONAMENTO_TRONCATO = os.environ.get(
     "KAIROS_RIPROVA_RAGIONAMENTO_TRONCATO", "1",
 ).strip().lower() in {"1", "true", "yes", "on"}
-# Ordered retry operations (at most two are used); no model-specific policy or persistent profile changes.
-# lower_effort twice: at the cap ceiling (Dedalo 8192) medium alone still trapped Inkling, low freed it (06/12).
+
+
 REASONING_RETRY_STEPS = tuple(
     step.strip() for step in os.environ.get(
         "KAIROS_REASONING_RETRY_STEPS", "increase_cap,lower_effort,lower_effort",
@@ -281,16 +281,16 @@ JUDGE_DONE_MIN_P = min(1.0, max(0.0, float(os.environ.get("KAIROS_JUDGE_DONE_MIN
 
 LLM_CALL_TIMEOUT_S = max(0.0, float(os.environ.get("KAIROS_LLM_CALL_TIMEOUT_S", "0")))
 # Streaming + interruzione al primo scatto del rilevatore. Spento finche' non
-# si verifica che la 5060 smetta di generare alla chiusura del client.
+# si verifica che local model server smetta di generare alla chiusura del client.
 ANTILOOP_STREAM = os.environ.get("KAIROS_ANTILOOP_STREAM", "0").strip().lower() in {
     "1", "true", "yes", "on",
 }
-# R11: llama.cpp puo' ripartire soltanto da un checkpoint. Prima di una
-# generazione locale una richiesta minima identica lascia il checkpoint alla
-# fine del prompt. Spento di default dal 13/10: su rust-simple-cipher (server GPU,
-# qwen3.6) senza segnalibro la cache copre lo stesso il 90% del prompt e la
-# lettura resta ~0,6 s a chiamata, mentre i segnalibri raddoppiavano i token
-# mandati (989k contro 245k). Si riaccende con KAIROS_SEGNALIBRO_FINE_PROMPT=1.
+
+
+
+
+
+
 SEGNALIBRO_FINE_PROMPT = os.environ.get(
     "KAIROS_SEGNALIBRO_FINE_PROMPT", "0",
 ).strip().lower() not in {"0", "false", "no", "off"}
@@ -316,25 +316,25 @@ SCATOLE_RIPIEGO = _percorso(
     "KAIROS_SCATOLE_RIPIEGO", str(TRACCE_ROOT / "scatole_da_importare.jsonl"),
 )
 TRACCIA_GUSCI_GIORNI = int(os.environ.get("KAIROS_TRACCIA_GUSCI_GIORNI", "7"))
-# Production log of model calls, separate from the factory's black boxes. On by default
-# (decision 23/12/2026), KAIROS_REGISTRO=0 turns it off: it stores prompt text (secrets
-# masked) for REGISTRO_ORE hours.
+
+
+
 REGISTRO = os.environ.get("KAIROS_REGISTRO", "1").strip() != "0"
 REGISTRO_ROOT = _percorso("KAIROS_REGISTRO_ROOT", str(DATA_DIR / "registro"))
 REGISTRO_ORE = float(os.environ.get("KAIROS_REGISTRO_ORE", "24"))
-# Quanto contesto di un filone entra nel Guscio B, misurato in TOKEN e non in
-# turni: dieci "va bene" sono 40 token, dieci risposte operative con dentro
-# un elenco di documenti sono ottomila. A turni o si spreca meta' finestra o la
-# si sfonda, e non si sa mai quale delle due.
-#
-# ⚠️ Il budget NON puo' prendersi tutto lo spazio utile: il picco di contesto e'
-# B+C insieme (la conversazione PIU' il lavoro del daimon) e si tocca PRIMA che
-# la potatura C/C2→D entri in gioco — che oggi per giunta non e' implementata.
-# Sfondare li' e' l'errore gia' visto in produzione il 29/07.
-#
-# Lo strappo evita di troncare per pochissimo: se il filone sfora il budget di
-# meno di STRAPPO token entra intero, e ci si risparmia un giro di recupero.
-# Stima token = caratteri/4, la stessa convenzione di chat_session.fill_ratio.
+
+
+
+
+
+
+
+
+
+
+
+
+
 FILONE_BUDGET_TOKEN = int(os.environ.get("KAIROS_FILONE_BUDGET_TOKEN", "6000"))
 FINE_TURNO = os.environ.get("KAIROS_FINE_TURNO", "1").strip().lower() not in {
     "0", "off", "false", "no",
@@ -345,9 +345,9 @@ FILONE_STRAPPO_TOKEN = int(os.environ.get("KAIROS_FILONE_STRAPPO_TOKEN", "800"))
 FILONE_MAX_TURNI = int(os.environ.get("KAIROS_FILONE_MAX_TURNI", "60"))
 _router_max_daimon = os.environ.get("KAIROS_ROUTER_MAX_DAIMON", "").strip()
 ROUTER_MAX_DAIMON = int(_router_max_daimon) if _router_max_daimon else None
-# 18/11 (autore): le soglie che dipendono dal modello stanno in un profilo, non sparse. «locale» = contesto del server
-# (qwen3.6 sulla 5060/3060 dal 05/10), «cloud» = finestra grande (Opus 5.5, 1M). La variabile della singola soglia,
-# se c'e', vince sul profilo. Il profilo si sceglie con KAIROS_PROFILO (le corse con un modello cloud lo accendono).
+
+
+
 PROFILO = os.environ.get("KAIROS_PROFILO", "locale").strip().casefold()
 _PROFILI = {
     "locale": {"CONTESTO_TOKEN": int(os.environ.get("KAIROS_CONTESTO_TOKEN") or 65_536),
@@ -394,16 +394,16 @@ def margine_contesto(contesto: int) -> int:
     return min(margine, max(contesto // 16, contesto - (margine - margine // 16)))
 
 
-# Giro 7, 123 chiamate delle corse 00/01: JSON caratteri/prompt_tokens minimo
-# 2,936/2,943, mediane 3,699/3,798. Il rapporto 2,75 lascia un margine del
-# 6,3% sotto il minimo misurato (byte/token minimo 2,98). Contare BYTE UTF-8
-# include anche Unicode, schemi, argomenti e id. Non e' un tokenizer:
-# altri 4096 token coprono template
-# e scarti della stima. La guardia HTTP conta sempre il corpo completo.
+
+
+
+
+
+
 CARATTERI_PER_TOKEN = 2.75
-# Un'immagine pesa al modello un forfait di token, non i byte del suo base64: una foto da
-# ~700 KB veniva stimata ~260.000 token e bloccava il turno (29/11). 4096 copre una foto grande
-# ridotta dal proiettore visivo di llama.cpp; e' una stima prudente, non un tokenizer.
+
+
+
 TOKEN_PER_IMMAGINE = 4096
 MARGINE_CONTESTO_TOKEN = CONTESTO_TOKEN // 16
 
@@ -414,11 +414,11 @@ TEMPO_TURNO_S = max(0.0, float(os.environ.get("KAIROS_TEMPO_TURNO_S", "0")))
 # Safety net for the free policy only: with neither a client step budget nor a deadline, a judge
 # that keeps answering NOT DONE (or nothing readable) would restart the worker forever.
 DEDALO_RESTART_CAP = max(1, int(os.environ.get("KAIROS_DEDALO_RESTART_CAP", "10")))
-# 10/12 (C18): fresh Dedalo works like the bare agent, until its context is full. 20 calls (30 with
-# the extension) restarted a Dedalo still making progress (race replays r000052-58: 37 call-cap stops
-# in 7 tasks). What is left only stops a loop that fills nothing (e.g. distinct calls with empty output).
+
+
+
 KAIROS_MAX_STRUMENTI_DEDALO_FRESCO = int(os.environ.get("KAIROS_MAX_STRUMENTI_DEDALO_FRESCO", "200"))
-# 08/10 notte: Dedalo fresco scrive una prima stesura senza strumenti, poi la prova.
+
 DEDALO_PRIMA_STESURA = os.environ.get("KAIROS_DEDALO_PRIMA_STESURA", "1") == "1"
 # Un solo passaggio Dedalo senza strumenti, prima del giro pesante del secondo
 # tentativo. Attivo per default; KAIROS_DEDALO_FRESCO_PRIMA=0 conserva il percorso storico.
@@ -442,54 +442,54 @@ STRADE_V2 = os.environ.get("KAIROS_STRADE_V2", "0").strip().lower() in {
     "1", "true", "yes", "on",
 }
 STRADE_V2_N = max(1, int(os.environ.get("KAIROS_STRADE_V2_N", "3")))
-# 16/11: con l'uscita d'errore vera nella richiesta, il controllo di Dedalo vale come prova solo se
-# e' ROSSO sul codice di prima della correzione (dedalo_esecuzioni.controllo_non_riproduce).
+
+
 DEDALO_RIPRODUCI = os.environ.get("KAIROS_DEDALO_RIPRODUCI", "0").strip().lower() in {
     "1", "true", "yes", "on",
 }
-# 17/11: Dedalo scriveva i file con `cat > f << EOF` in esegui_comando (4 volte),
-# aggirando registro dei creati, controllo rosso-prima e diff. 1 = ogni scrittura passa da esegui_task.
+
+
 DEDALO_NO_SCRITTURA_SHELL = os.environ.get(
     "KAIROS_DEDALO_NO_SCRITTURA_SHELL", "1"
 ).strip().lower() in {"1", "true", "yes", "on"}
 DEMIURGO_IMPARA = os.environ.get("KAIROS_DEMIURGO_IMPARA", "0") == "1"
-# 12/10: la fase D (la voce) senza la testa degli strumenti. Eccezione a R4: costa il
-# ricalcolo di A in D, toglie ~6.400 token di schemi da ogni risposta finale.
+
+
 D_SENZA_STRUMENTI = os.environ.get("KAIROS_D_SENZA_STRUMENTI", "0") == "1"
-# 12/10: Dedalo fresco chiude la corsa alla prima prova passata pulita.
+
 DEDALO_FERMA_AL_PASS = os.environ.get("KAIROS_DEDALO_FERMA_AL_PASS", "0") == "1"
-# 09/12 prototype (off by default): fresh Dedalo keeps its full history in a file inside the
-# project, excluded from delivery, and reads it before its first action (dedalo/storia_file.py).
+
+
 DEDALO_STORIA_FILE = os.environ.get("KAIROS_DEDALO_STORIA_FILE", "0") == "1"
-# 09/12 C14, on by default since 10/12 (C16): a later fresh Dedalo of the turn continues the previous
-# Dedalo conversation (cached prefix) with only the new planner instructions at the end
-# (dedalo/conversazione.py). KAIROS_DEDALO_CONVERSAZIONE=0 restores the fresh restart.
+
+
+
 DEDALO_CONVERSAZIONE = os.environ.get("KAIROS_DEDALO_CONVERSAZIONE", "1") == "1"
-# 09/12 prototype, on by default since 10/12 (C18): inside an isolated sandbox fresh Dedalo gets a real
-# bash and a str_replace editor instead of esegui_comando/esegui_task. Outside a sandbox nothing changes.
-# One policy for every daimon, read once after environment bootstrap.
+
+
+
 DEDALO_SANDBOX = os.environ.get("KAIROS_DEDALO_SANDBOX", "1") != "0"
 DEDALO_SHELL_VERA = os.environ.get("KAIROS_DEDALO_SHELL_VERA", "1") == "1"
-# 18/11 (metodo E5): il lavoro che dichiara un dubbio, o il cui controllo stampa differenze, non e' finito
-# (router_engine._metodo_e5_segnali). Spento di default; si accende con KAIROS_METODO_E5=1.
+
+
 METODO_E5 = os.environ.get("KAIROS_METODO_E5", "0").strip().lower() in {"1", "true", "yes", "on"}
 DEMIURGO_CORREGGE_DEDALO = os.environ.get(
     "KAIROS_DEMIURGO_CORREGGE_DEDALO", "1"
 ).strip().lower() in {"1", "true", "yes", "on"}
-# 16/11: lo scrittore di esegui_task(istruzioni) e' lo stesso modello di Dedalo: delegargli il file
-# intero lo genera due volte. 1 = Dedalo scrive da solo (`file`+`contenuto`, o `cerca`).
+
+
 DEDALO_SENZA_DELEGA = os.environ.get(
     "KAIROS_DEDALO_SENZA_DELEGA", "1"
 ).strip().lower() in {"1", "true", "yes", "on"}
 DEMIURGO_SCRIVE_PROMPT = os.environ.get(
     "KAIROS_DEMIURGO_SCRIVE_PROMPT", "0"
 ).strip().lower() in {"1", "true", "yes", "on"}
-# 09/10 (l'admin): gate meccanici sul FATTO (stub-API + errori T2 in RICHIESTA).
-# Spento di default; si accende con KAIROS_DEMIURGO_GATE_FATTO=1.
+
+
 DEMIURGO_GATE_FATTO = os.environ.get(
     "KAIROS_DEMIURGO_GATE_FATTO", "0"
 ).strip().lower() in {"1", "true", "yes", "on"}
-# 18/11 (E6): tetto dei token generati per risposta di Dedalo (router_engine._MAX_TOKENS_DEDALO_FRESCO).
+
 MAX_TOKENS_DEDALO = _soglia("MAX_TOKENS_DEDALO")
 # Budget caratteri: si riservano prompt, risposta INTERA, margine e un ultimo
 # risultato (la guardia scatta prima dello strumento successivo). Gli override
@@ -512,35 +512,35 @@ def finestra_daimon(*, nudo: bool, prompt_token: int = 0,
 
 TETTO_FINESTRA = _soglia("TETTO_FINESTRA") or finestra_daimon(nudo=False)
 DAIMON_FINESTRA_NUDO = (_soglia("TETTO_FINESTRA") or finestra_daimon(nudo=True))
-# 10/12 (C20): the previous Dedalo conversation continues only if the window guard, measuring the
-# resumed request like the transport (JSON UTF-8 bytes), still leaves it half a fresh Dedalo's working
-# room. Race replays r000062-71: conversations admitted by a text count of 138k characters weighed up
-# to 149k bytes on the wire, the guard left 0 room, and 12 resumes stopped at their first call.
+
+
+
+
 DEDALO_CONVERSAZIONE_SPAZIO_MINIMO = finestra_daimon(nudo=True) // 2
-# 17/11 (E5): scritture di fila al solo controllo prima di chiudere il giro (dedalo.py).
+
 SCRITTURE_SOLO_CONTROLLO = _soglia("SCRITTURE_SOLO_CONTROLLO")
-# 13/10 (l'admin): Dedalo a terra. I check locali con valori attesi non presenti
-# nella richiesta o nell'output reale non contano come prova di FATTO.
+
+
 DEDALO_A_TERRA = os.environ.get(
     "KAIROS_DEDALO_A_TERRA", "1"
 ).strip().lower() not in {"0", "false", "no", "off"}
-# 08/10 (l'admin): con zero strumenti Dedalo non puo' provare cio' che scrive (notte
-# 07->08: 0 esecuzioni su 121 Dedalo, FATTO con test rossi nel 57%). "demiurgo" = quelli
-# scelti dal Demiurgo (+ esegui_comando per il codice); "tutti" = gli
-# strumenti del suo manifest; esegui_task solo sul codice e li' sempre (25/11);
-# "nessuno" = il comportamento della notte, per confronto.
+
+
+
+
+
 DEDALO_STRUMENTI = os.environ.get("KAIROS_DEDALO_STRUMENTI", "demiurgo").strip().lower()
-# Finestra del modello locale e spazio che RIPESCA non puo' occupare: Agno
-# manda fuori dal testo anche gli schemi degli strumenti, poi serve posto per
-# la risposta. La stima del testo recuperato usa 3 caratteri/token.
-# 28/09: qwen3.6 sul server GPU portato a 32.768 (VRAM invariata: 14,6 GB). La testa
-# unica (strumenti + A) pesa ~10.400 token: con 16.384 non restava spazio.
-# Used only when nobody knows the model's window; KAIROS_ROUTER_TETTO_TOKEN overrides the window too.
+
+
+
+
+
+
 ROUTER_TETTO_IMPOSTATO = bool(os.environ.get("KAIROS_ROUTER_TETTO_TOKEN"))
 ROUTER_TETTO_TOKEN = int(os.environ.get("KAIROS_ROUTER_TETTO_TOKEN") or 32768)
 ROUTER_RISERVA_TOKEN = int(os.environ.get("KAIROS_ROUTER_RISERVA_TOKEN", "6000"))
-# Quando RIPESCA sostituisce parte della storia, questa quota dello spazio
-# variabile resta garantita al materiale recuperato.
+
+
 ROUTER_RIPESCA_QUOTA = float(os.environ.get("KAIROS_ROUTER_RIPESCA_QUOTA", "0.5"))
 # Accumuli terminali: soglie motivate in materiale/tetto_0611/REFERTO.md.
 # Sono candidati per Gnothi, senza effetti sul percorso del motore.
@@ -548,9 +548,9 @@ CICLOPE_TETTO_MIN_CAMPIONI = int(os.environ.get("KAIROS_CICLOPE_TETTO_MIN_CAMPIO
 CICLOPE_TETTO_MIN_OCCORRENZE = int(os.environ.get("KAIROS_CICLOPE_TETTO_MIN_OCCORRENZE", "3"))
 CICLOPE_TETTO_MIN_TURNI = int(os.environ.get("KAIROS_CICLOPE_TETTO_MIN_TURNI", "3"))
 CICLOPE_TETTO_QUOTA = float(os.environ.get("KAIROS_CICLOPE_TETTO_QUOTA", "0.005"))
-# Ogni quanti daimon eseguiti il Ciclope guarda il piano anche se nessuno si
-# ripete (rete di sicurezza). Deciso dall'admin il 25/09: 5, prima era 3.
-# Minimum tool steps without a write between no-edit wake signals.
+
+
+
 CICLOPE_PASSI_SENZA_EDIT = int(os.environ.get("KAIROS_CICLOPE_PASSI_SENZA_EDIT", "15"))
 # Consecutive worker client steps that only read (no file change, no code run) before the
 # planner receives the streak as a fact (external-task: greens at most 28, reds up to 61).
@@ -562,47 +562,47 @@ CICLOPE_PASSI_SENZA_MODIFICHE = int(os.environ.get("KAIROS_CICLOPE_PASSI_SENZA_M
 # Client steps left at which edits not covered by a test run get the closing order (C40).
 CICLOPE_PASSI_FINALI = int(os.environ.get("KAIROS_CICLOPE_PASSI_FINALI", "8"))
 CICLOPE_OGNI_DAIMON = int(os.environ.get("KAIROS_CICLOPE_OGNI_DAIMON", "5"))
-# 08/10 (l'admin): sotto R13 il Ciclope guarda al passaggio di mano solo quando i
-# daimon chiamati per il compito sono tanti: dal quarto in poi.
+
+
 CICLOPE_DAL_DAIMON = int(os.environ.get("KAIROS_CICLOPE_DAL_DAIMON", "4"))
 
-# I gusci nella forma del DISEGNO: A universale senza
-# persona ne' utente, l'utente in B, un cappello per ogni guscio, il daimon che
-# eredita A+B invece di ricostruirsi il prompt.
-#
-# ⚠️ IL NOME MENTE, e ha confuso anche noi: non ci sono «gusci vecchi» e «gusci
-# nuovi». `MOTORE_TURNO` decide SE usare i gusci; questo decide COME sono
-# fatti — nella forma del disegno, o in quella intermedia rimasta a meta'.
-#
-# ⛔ ACCESO DI DEFAULT DAL 18/09 (deciso dall'admin). Era un interruttore per
-# introdurre il disegno gradualmente, in un'epoca in cui la produzione girava
-# sull'agente. Quell'epoca e' finita il 17/09, quando i gusci sono diventati il
-# motore: e' rimasto acceso il ponte e spento il disegno del ponte.
-#
-# Cosa teneva spento, e perche' costava:
-# - **il cappello del Guscio C**, e dentro c'e' la POLITICA dei daimon — quella
-#   che dice «quando l'utente chiede una capacita' che non hai, non fermarti a
-#   non posso: proponi di impararla». Misurato il 18/09, settimo giro del
-#   teatrino: Kairos ha risposto «Non posso generare o risolvere puzzle» a
-#   un utente. Non disubbidiva — quell'istruzione non gli arrivava;
-# - **il prefisso A stabile**, cioe' la KV-cache: -73% di costo sul cloud e 59x
-#   meno lavoro in casa. Giravamo senza la cosa
-#   che fa il risparmio;
-# - il daimon che eredita A+B invece di ricostruirsi il prompt da zero.
-#
-# ⚠️ La misura che diceva «accenderlo peggiora, p=0,016» e' RITIRATA: i sette
-# turni peggiorati giravano sul ramo `agente`, dove questo flag non ha effetto.
-# Era rumore.
-#
-# Resta spegnibile per misurare quanto si perde senza, come `MOTORE_TURNO=agente`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 GUSCI_NUOVI = os.environ.get("KAIROS_GUSCI_NUOVI", "1").strip() in ("1", "si", "true")
 # Arianna: corregge un piano con memoria e profilo gia' presenti nel Guscio B.
 # Spento finche' il banco su dati reali non ne misura il vantaggio.
 ARIANNA = os.environ.get("KAIROS_ARIANNA", "0").strip().lower() in {
     "1", "true", "yes", "on",
 }
-# Chi e' Kairos e come parla (concisione e carattere) sta in fondo al solo
-# Guscio D, non in A: deciso dall'admin il 30/09.
+
+
 CARATTERE_IN_D = os.environ.get("KAIROS_CARATTERE_IN_D", "1").strip().lower() in {
     "1", "true", "on",
 }
@@ -625,12 +625,12 @@ ALLOWED_USER_IDS: set[int] = {
 # (DEFAULT_MODEL e CLASSIFIER_MODEL rimossi 2026-07-12: morti, zero riferimenti.
 # Il classificatore del router e ogni default seguono le catene di Hodegos.)
 
-# Temperatura di TUTTE le chiamate al modello locale. Default 0 (l'admin 01/10):
-# stesso ingresso, stessa risposta. Con la scatola nera sei fallimenti del giorno
-# (il «gatto» di Dedalo, le commesse aperte su lavori da una volta, Dedalo che
-# «non puo' scrivere codice») a 0 non si ripetevano. ⚠️ Chi fa qwen sconsiglia
-# il greedy (ripetizioni senza fine): se compaiono, e' da qui che si guarda.
-# Vuota = il comportamento di prima (0,7 negli agenti, il server nelle dirette).
+
+
+
+
+
+
 _temperatura = os.environ.get("KAIROS_TEMPERATURA", "0").strip()
 TEMPERATURA_LOCALE: float | None = float(_temperatura) if _temperatura else None
 
@@ -705,38 +705,38 @@ def carica_profili_modelli(path: Path) -> dict[str, dict[str, object]]:
 
 PROFILI_MODELLI = carica_profili_modelli(PROFILI_MODELLI_YAML)
 
-# Tetti ai risultati degli strumenti dentro il lavoro di un daimon (core/daimon.py).
-# Regolabili per misurarli (04/10): nei rossi della notte il 79% degli esercizi aveva
-# almeno una lettura di file troncata, nei verdi il 55%. Default = i valori di sempre.
+
+
+
 DAIMON_TETTO_RISULTATO = _soglia("TETTO_RISULTATO")
 DAIMON_TETTO_PER_TURNO = _soglia("TETTO_PER_TURNO")
 
-# Secondo stadio di `netguard`: il modello-guardia sul contenuto web. SPENTO per
-# decisione dell'admin (18/08), misurato sui blocchi in archivio: 197 pagine
-# fermate, 196 da lui — prezzi di lavatrici, prezzo della benzina, il bonus
-# elettrodomestici — e l'unico attacco vero preso dall'euristica, non da lui.
-# La causa è nella catena del ruolo `guard`: sono classificatori di CONTENUTI
-# (llama-guard3, nemotron-content-safety) mentre il prompt chiede un rilevatore
-# di prompt-injection. Marcano «unsafe» il tema, non la manipolazione.
-# Effetto collaterale che rendeva il guasto invisibile: quando la guardia
-# rispondeva bloccava, quando si inceppava passava tutto — la ricerca web
-# funzionava solo mentre era rotta.
-# Per riaccenderlo NON basta questo flag: serve prima un modello che rilevi
-# injection. Il primo stadio (euristica a pattern) resta sempre acceso.
+
+
+
+
+
+
+
+
+
+
+
+
 NETGUARD_MODELLO_GUARDIA = os.environ.get(
     "KAIROS_NETGUARD_MODELLO_GUARDIA", "0").strip() in ("1", "true", "si")
 
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-# Accetta anche GROQ_API_TOKEN: il 22/09 la chiave nel .env aveva quel nome e
-# Kairos non la trovava. Un alias costa una riga e perdona un errore comune.
+
+
 GROQ_API_KEY = (os.environ.get("GROQ_API_KEY") or os.environ.get("GROQ_API_TOKEN") or "").strip()
 GROQ_API_BASE = os.environ.get("GROQ_API_BASE", "https://api.groq.com/openai/v1").rstrip("/")
 
-# Capacita' per modello, verificate il 29/11/2026: Groq /models non espone
-# sempre le modalita'. Fonti: console.groq.com/docs/vision e /docs/changelog.
-# Questi nomi NON provano la disponibilita': per scegliere un altro modello
-# il configuratore richiede comunque la presenza nel catalogo live.
+
+
+
+
 MODELLI_VISION_NOTI = frozenset({
     "groq:qwen/qwen3.8-27b", "groq:qwen/qwen3.6-27b",
     "groq:meta-models/muse-spark-open",
@@ -847,8 +847,8 @@ OPENAI_CLIENT_STEP_LIMIT = int(os.environ.get("KAIROS_OPENAI_CLIENT_STEP_LIMIT",
 # The client's command-length ceiling, as an explicit override (0: no ceiling). Unset (-1): the
 # engine applies 7000 once the client's own output shows Windows (Git Bash cuts at 8191 chars).
 OPENAI_CLIENT_COMMAND_LIMIT = int(os.environ.get("KAIROS_OPENAI_CLIENT_COMMAND_LIMIT", "-1"))
-# Engine answers to a worker's client call (refusals, invalid arguments) in a row without a client
-# round trip; the next one stops the worker's run. un caso di calcolo (13/12): 149 refused submits, one step.
+
+
 CLIENT_INTERNAL_ANSWERS_MAX = int(os.environ.get("KAIROS_CLIENT_INTERNAL_ANSWERS_MAX", "3"))
 # The worker's first source edit waits for a check that compares a value and fails on the original
 # code (proof_runs.first_edit_refusal). external-task: 0 of 51 runs had one, greens and reds alike.
@@ -857,6 +857,9 @@ CLIENT_RED_CHECK_FIRST = os.environ.get("KAIROS_CLIENT_RED_CHECK_FIRST", "1").st
 # client's tools as the daimons' toolset and the free policy; "profilo" keeps the dedicated Demiurgo->Dedalo->D
 # profile of phase 3.
 OPENAI_MOTORE = os.environ.get("KAIROS_OPENAI_MOTORE", "intero").strip().lower()
+# Requests without tools: empty (default) answers with one model call; "dedalo" runs the whole engine on
+# the files an Aider request carries (`whole` format). It runs code on this machine: opt-in only.
+OPENAI_SENZA_STRUMENTI = os.environ.get("KAIROS_OPENAI_SENZA_STRUMENTI", "").strip().lower()
 
 # Fuso orario dell'admin: i cron dei job sono scritti in ora LOCALE, il server è
 # in UTC. Usato dallo scheduler per valutare i cron (mai per i timestamp DB).

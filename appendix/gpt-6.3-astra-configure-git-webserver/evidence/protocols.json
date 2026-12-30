@@ -1,0 +1,22 @@
+{
+  "catena_2212.sh": {
+    "sanitized_script": "#!/bin/bash\n# Runs nudo 3 then Kairos 3-5 one at a time; stops at the first red Kairos run (Luca's protocol).\ncd \"$(dirname \"$0\")\"\n# Set PROTEIN_ENV_FILE externally.\nfor x in bare:nudo3 kairos:kairos3 kairos:kairos4 kairos:kairos5; do\n  arm=${x%%:*}; log=logs/${x##*:}.log\n  ./run.sh $arm > $log 2>&1 < /dev/null\n  r=$(grep -o 'REWARD=[0-9]' $log | tail -1); echo \"$(date -u +%H:%M) $x $r\"\n  [ \"$arm\" = kairos ] && [ \"$r\" != REWARD=1 ] && { echo \"STOP: Kairos rosso\"; exit 1; }\ndone\n",
+    "sha256": "a8f1d5a6e61af2a668f0f99c1f51420e8f0a874f9d7169b33c3351c3b5d00222"
+  },
+  "catena_curato2_2312.sh": {
+    "sanitized_script": "#!/bin/bash\n# Gara 3 (23/12 notte): 5 Kairos with request-commands cure v2 + first-edit gate cure + engine-enforced command order\n# (95cb721), after one green trial run (runs/curato2_20261223T023818Z). Bare not replayed; no stop on red.\ncd \"$(dirname \"$0\")\"\n# Set PROTEIN_ENV_FILE externally.\nfor i in 1 2 3 4 5; do\n  ./run.sh curato2 > logs/curato2_gara$i.log 2>&1 < /dev/null\n  echo \"$(date -u +%H:%M) curato2_gara$i $(grep -o 'REWARD=[0-9]' logs/curato2_gara$i.log | tail -1)\"\ndone\n",
+    "sha256": "a872fd733799378463cbf395341ac8b944ff108f59c2105a3a1554dc632cef60"
+  },
+  "catena_curato_2212.sh": {
+    "sanitized_script": "#!/bin/bash\n# Gara 2 (Luca 22/12 22:xx): 5 Kairos with the request-commands cure, bare not replayed; no stop on red.\ncd \"$(dirname \"$0\")\"\n# Set PROTEIN_ENV_FILE externally.\nfor i in 1 2 3 4 5; do\n  ./run.sh curato > logs/curato$i.log 2>&1 < /dev/null\n  echo \"$(date -u +%H:%M) curato$i $(grep -o 'REWARD=[0-9]' logs/curato$i.log | tail -1)\"\ndone\n",
+    "sha256": "ba5f1998f67b36f2a2c40793c93e8583a879bf86ff76256762ed280a8ff39891"
+  },
+  "catena_curato_f_2312.sh": {
+    "sanitized_script": "#!/bin/bash\n# Race on the lot F engine (motore/ of lotto/motore-2312-f at 3d2849f17): 5 Kairos runs of arm curato_f,\n# after one probe run read in the black box (PRONTO_GARA_F.md). Bare not replayed; no stop on red.\ncd \"$(dirname \"$0\")\"\n# Set PROTEIN_ENV_FILE externally.\nfor i in 1 2 3 4 5; do\n  ./run.sh curato_f > logs/curato_f_gara$i.log 2>&1 < /dev/null\n  echo \"$(date -u +%H:%M) curato_f_gara$i $(grep -o 'REWARD=[0-9]' logs/curato_f_gara$i.log | tail -1)\"\ndone\n",
+    "sha256": "c0fc527bf699a29921eedd5be26a89d8834383052a91d8ac38373129c0036a2b"
+  },
+  "catena_resto_2212.sh": {
+    "sanitized_script": "#!/bin/bash\n# Luca 22/12 20:05: complete 5 bare + 5 Kairos; no stop on red.\ncd \"$(dirname \"$0\")\"\n# Set PROTEIN_ENV_FILE externally.\nfor x in bare:nudo4 bare:nudo5 kairos:kairos5; do\n  ./run.sh ${x%%:*} > logs/${x##*:}.log 2>&1 < /dev/null\n  echo \"$(date -u +%H:%M) $x $(grep -o 'REWARD=[0-9]' logs/${x##*:}.log | tail -1)\"\ndone\n",
+    "sha256": "b2e5ba6206155ae6e44f7b15f529fc3390f7520dd1a3b53b0bbf777f07aea294"
+  }
+}

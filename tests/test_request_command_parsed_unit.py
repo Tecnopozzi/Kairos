@@ -58,7 +58,7 @@ def test_a_mention_leaves_the_gap_open(command):
     'while true; do git clone alice@localhost:/srv/repo.git && break; done',
     '! git clone alice@localhost:/srv/repo.git',
     "runuser -u alice -- sh -exc 'git clone alice@localhost:/srv/repo.git' 2>&1 | tee log",
-    "runuser -u alice -- env -i HOME=/home/alice bash -eux <<'C' 2>&1 | tee -a log\ngit clone alice@localhost:/srv/repo.git\nC",
+    "runuser -u alice -- env -i HOME=/srv/users/alice bash -eux <<'C' 2>&1 | tee -a log\ngit clone alice@localhost:/srv/repo.git\nC",
     "printf 'git clone alice@localhost:/srv/repo.git' | sh",
     'nice -n 5 nohup timeout -k 5 30 git clone alice@localhost:/srv/repo.git',
 ])

@@ -1,6 +1,6 @@
 """A DONE on a changed condition waits for one more input, named by the judge and run after the order.
 
-conan-19735: the judge answered «all cases covered» in 5/5 runs; 4 were wrong on an input never run.
+a reproduction case: the judge answered «all cases covered» in 5/5 runs; 4 were wrong on an input never run.
 """
 from __future__ import annotations
 

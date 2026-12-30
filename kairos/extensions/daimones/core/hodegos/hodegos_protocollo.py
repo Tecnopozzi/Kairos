@@ -53,9 +53,9 @@ def rispondi_a_strumenti_vietati(agent: Any, result: Any, **kwargs: Any) -> Any:
         m.role == 'tool' and m.stop_after_tool_call
         and str(m.content).endswith(STOP_RIFIUTI_RIPETUTI) for m in corsa[indice + 1:]
     ):
-        # The bridge refusal guard is exhausted: a free resume would reopen the
-        # same loop. Only the schema-constrained resume can still give the answer
-        # (5060, 11/12: D ended in refusal twice).
+
+
+
         from dataclasses import replace
 
         seguito = _prosegui_vincolata(prosegui_agno, agent, corsa, **kwargs)
@@ -80,8 +80,8 @@ def rispondi_a_strumenti_vietati(agent: Any, result: Any, **kwargs: Any) -> Any:
     return seguito
 
 
-# LM Studio ignores tool_choice="none" but enforces response_format (probe on the
-# 5060, 11/12): the resume after forbidden tools is constrained to a bare answer.
+
+
 _SCHEMA_RISPOSTA = {
     'type': 'object',
     'properties': {'answer': {'type': 'string'}},

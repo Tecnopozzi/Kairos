@@ -187,7 +187,7 @@ def test_il_ciclope_prosegue_esattamente_l_ultima_chiamata_del_daimon(monkeypatc
 
     assert viste["prima"] == ultima
     assert viste["system"] == ""
-    # 09/10: cambio di ruolo in testa, forma esatta in coda (20 verdetti su 20).
+
     assert viste["prompt"].startswith("[STOP. You are no longer the daimon")
     assert "Reply ONLY with the JSON object." in viste["prompt"]
     assert viste["prompt"].rstrip().endswith('"question": ""}')
@@ -234,7 +234,7 @@ def test_chi_scrive_i_file_sta_in_fondo_al_materiale_della_fase(monkeypatch, tmp
     finally:
         fine()
     assert viste["system"] == "A\n\nB\n\nC0"
-    # Prima il progetto e il compito, per ultime le sue regole (30/09).
+
     assert viste["prompt"].startswith("# The project")
     assert "scrivi a.py" in viste["prompt"]
     assert viste["prompt"].rstrip().endswith("=== END FILE ===.")
@@ -330,9 +330,9 @@ def test_tutto_il_materiale_e_system_e_la_richiesta_sta_anche_nel_compito() -> N
     assert testa == "A"
     from kairos.core.llm import ETICHETTA_MATERIALE
 
-    # Con gli strumenti il template tiene solo il primo system: il resto va
-    # come user, etichettato come materiale (misurato il 30/09). Il compito e'
-    # l'ultimo messaggio user, e porta la richiesta.
+
+
+
     assert {m.role for m in messaggi} == {"user"}
     assert all(m.content.startswith(ETICHETTA_MATERIALE) for m in messaggi)
 

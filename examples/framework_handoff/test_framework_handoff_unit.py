@@ -1,6 +1,7 @@
 """Proxy reale su loopback; aritmetica verificata con contatori noti."""
 import json
 from pathlib import Path
+import re
 import httpx
 import pytest
 
@@ -134,3 +135,67 @@ def test_final_history_keeps_only_closed_exchanges(arm, driver):
         if role == 'writer':
             assert script[turn - 1]['worker'] in text
             assert script[turn - 1]['reviewer'] in text
+
+
+def stable(value):
+    """The exact text of a capture, minus what LangGraph draws at random in every process: tool-call UUIDs and tool order."""
+    value = json.loads(json.dumps(value))
+    for calls in value.values():
+        for call in calls:
+            call['body'].get('tools', []).sort(key=lambda tool: tool['function']['name'])
+    seen = {}
+    return re.sub(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}',
+                  lambda match: seen.setdefault(match[0], f'uuid-{len(seen)}'), json.dumps(value, indent=2))
+
+
+def test_one_user_reproduces_the_saved_capture():
+    saved = json.loads((Path(__file__).parent / 'requests.json').read_text())
+    capture = proof.record(turns=10, users=1)
+    assert list(capture) == ['proof', 'history', 'versions', 'engine', 'turns', 'script', 'arms']
+    assert json.dumps(capture['script']) == json.dumps(saved['script'])
+    # Compared as a boolean: a diff of two 5 MB strings would take pytest minutes.
+    same = stable(capture['arms']) == stable(saved['arms'])
+    assert same
+
+
+def test_two_users_share_the_system_prompt_and_nothing_after_it():
+    capture = proof.record(turns=2, users=2)
+    assert capture['users'] == 2 and len(capture['scripts']) == 2
+    alone = proof.record_user(capture['scripts'][1], 'native')
+    for arm, calls in capture['arms'].items():
+        one, two = ([call for call in calls if call['user'] == user] for user in (1, 2))
+        assert len(one) == len(two) == len(calls) / 2
+        assert [(c['turn'], c['role']) for c in one] == [(c['turn'], c['role']) for c in two]
+        for left, right in zip(one, two):
+            left, right = left['body']['messages'], right['body']['messages']
+            assert left[0]['role'] == 'system' and left[0] == right[0]
+            assert left[1]['role'] == 'user' and left[1] != right[1]
+        # The second user is a conversation of their own: recorded alone it is the same.
+        same = stable({arm: [{k: v for k, v in c.items() if k != 'user'} for c in two]}) == stable({arm: alone[arm]})
+        assert same, arm
+    first, second = capture['scripts']
+    for left, right in zip(first, second):
+        assert all(left[key] != right[key] for key in ('request', 'worker', 'reviewer', 'writer'))
+
+
+def test_replay_interleaves_users_and_reports_each_one():
+    def call(user, turn, role):
+        return {'user': user, 'turn': turn, 'role': role,
+                'body': {'model': 'capture', 'messages': [{'role': 'user', 'content': f'{user}/{turn}/{role}'}]}}
+    # Stored as recorded: all of user 1, then all of user 2. The roles are not in alphabetical order.
+    calls = [call(user, turn, role) for user in (1, 2) for turn in (1, 2) for role in ('router', 'worker', 'reviewer')]
+    capture = {'versions': {}, 'users': 2, 'arms': {'agno': calls, 'kairos': calls}}
+
+    def respond(body):
+        user = int(body['messages'][0]['content'][0])
+        return {'usage': {'prompt_tokens': 10 * user}, 'timings': {'cache_n': 0, 'prompt_n': 10 * user, 'prompt_ms': 1}}
+    with proof.Proxy(measure=respond) as server:
+        result = proof.replay(capture, server.url, 'real', dry_run=True)
+        order = [body['messages'][0]['content'] for body in server.bodies]
+    assert order == ['1/1/router', '1/1/worker', '1/1/reviewer', '2/1/router', '2/1/worker', '2/1/reviewer',
+                     '1/2/router', '1/2/worker', '1/2/reviewer', '2/2/router', '2/2/worker', '2/2/reviewer'] * 2
+    assert result['users'] == 2
+    assert [row['user'] for row in result['calls'][:7]] == [1, 1, 1, 2, 2, 2, 1]
+    total = result['totals']['arms']['agno']
+    assert total['recomputed_tokens'] == 180 and total['ratio_recomputed_over_kairos'] == 1
+    assert {user: row['recomputed_tokens'] for user, row in total['users'].items()} == {1: 60, 2: 120}

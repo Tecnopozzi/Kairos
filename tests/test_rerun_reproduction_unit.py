@@ -1,4 +1,4 @@
-"""A reproduction script without a runner summary, rerun after the edit, is recognised (conan-19735)."""
+"""A reproduction script without a runner summary, rerun after the edit, is recognised (a reproduction case)."""
 from __future__ import annotations
 
 from kairos.core import proof_runs

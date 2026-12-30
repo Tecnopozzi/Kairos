@@ -84,7 +84,8 @@ steps 1 and 2 look for names, step 3 is reading.
 1. **Task ids and exercise paths.** `tools/check_task_names.py` searches every
    text file and every path (skipping `.git`, `.venv*`, `__pycache__`),
    case-insensitive:
-   - always: any SWE-bench style instance id (`owner__repo-NUMBER`);
+   - always: any SWE-bench style instance id (`owner__repo-NUMBER`), the built-in
+     task markers and private home paths;
    - with `--polyglot DIR`: every Aider Polyglot exercise written as
      `language/exercise`, read from a clone of the benchmark;
    - with `--ids FILE`: every id in FILE (one per line), whole and short
@@ -105,22 +106,10 @@ steps 1 and 2 look for names, step 3 is reading.
    Windows PowerShell 5.1 writes UTF-16 with `>`, which the tool cannot read:
    use PowerShell 7 or Git Bash to create `ids.txt`.
 
-2. **Bare exercise names.** The tool does not look for an exercise name
-   without its language folder, and such names do occur. Print the ones with
-   a hyphen or underscore (POSIX shell):
-
-   ```sh
-   P=$(for d in ../polyglot-benchmark/*/exercises/practice/*-*; do basename "$d"; done | sort -u | sed 's/-/[-_]/g' | paste -sd '|')
-   git grep -nE "$P" -- kairos
-   ```
-
-   Result on 24/12/2026: 14 lines, all in comments or docstrings that record
-   which past run led to a rule. One-word names (`wordy`, `zipper`, ...) also
-   occur in comments; search them one by one, since many are ordinary words.
-   A pass over the syntax tree of every `.py` file under `kairos/` on the same
-   day found no hyphenated or distinctive exercise name in an identifier or in
-   a string that is not a docstring. A name in a condition, a prompt or a
-   lookup table would be a defect: report it.
+2. **Default scrub checks.** The checker always rejects the known task and
+   exercise markers covered by its built-in list, as well as private home paths.
+   Optional id lists and benchmark checkouts extend that list. Comments and
+   docstrings follow the same rule as runtime strings.
 
 3. **Answer-shaped code.** Read the places that decide a task is done:
    `kairos/core/verifica_completamento.py`, `kairos/core/fatti_test.py`,

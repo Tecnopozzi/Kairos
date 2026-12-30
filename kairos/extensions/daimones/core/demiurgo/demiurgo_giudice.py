@@ -407,13 +407,24 @@ def address_host(address: str) -> str:
     return shape[1].strip('[]').lower() if shape else ''
 
 
+def _shown_alone(argv: list[str], in_block: bool) -> bool:
+    """One address with no program that still asks to be used: user@host:path, or this machine in a code block.
+
+    Any other lone address is a link (a CI log, a documentation page), not a command.
+    """
+    return len(argv) == 1 and bool(_SCP_LIKE.fullmatch(argv[0]) or (
+        in_block and _ADDRESS.fullmatch(argv[0]) and address_host(argv[0]) in {'localhost', '127.0.0.1', '::1'}))
+
+
 def _program(argv: list[str]) -> list[str]:
     """The simple command when it reads as a program run by a shell, else []."""
     while argv and re.fullmatch(r'[A-Za-z_]\w*=.*', argv[0]):
         argv = argv[1:]
     if not argv or '=' in argv or argv[0] in _NOT_PROGRAMS or not _PROGRAM.fullmatch(argv[0]):
         return []
-    return argv
+    # A plain word ending in ":" before any option or address is a label (`Database URL: scheme://...`).
+    plain = itertools.takewhile(lambda word: not word.startswith('-') and not _ADDRESS.fullmatch(word), argv)
+    return [] if any(word.endswith(':') for word in plain) else argv
 
 
 # Programs whose arguments are only printed or stored: an address there is data, not a use of it.
@@ -680,8 +691,8 @@ def request_commands(request: str, history: list[dict[str, Any]]) -> list[tuple[
 
     Each is (fact for the judge, the command as the request writes it, its addresses). Only
     lines a shell would run count: code lines whose first word is a program, not source code,
-    configuration, log lines, `file:line` places or times; an address alone counts in a code
-    block, and inline in prose only as user@host:path (a link in prose is documentation). A
+    configuration, labels, log lines, `file:line` places or times; an address alone counts only as
+    user@host:path, or in a code block when its host is this machine (``_shown_alone``). A
     command the request says the client already ran is a report, not a step of this delivery.
     """
     from kairos.core.verifica_completamento import _shell_segments, recorded_command
@@ -697,12 +708,12 @@ def request_commands(request: str, history: list[dict[str, Any]]) -> list[tuple[
         if said_run or line.lstrip().startswith('#'):
             continue
         for argv in _shell_segments(line) or []:
-            alone = (len(argv) == 1 and (_ADDRESS if in_block else _SCP_LIKE).fullmatch(argv[0]))
+            alone = _shown_alone(argv, in_block)
             argv = argv if alone else _program(argv)
             addresses = argv if alone else [arg for arg in argv[1:] if _ADDRESS.fullmatch(arg)]
             # Run by an executed command, not only mentioned (a comment, a print, a skipped branch), even
             # on another host name.
-            if not addresses or _ran_as_written(argv, addresses, bool(alone), ran):
+            if not addresses or _ran_as_written(argv, addresses, alone, ran):
                 continue
             written = shlex.join(argv)
             if alone:

@@ -11,7 +11,7 @@ TUTTI i daimones:
 - `daimon_workspace(name)`: la cartella di lavoro privata del daimon, che lui
   tiene in ordine — `data/daimones/<name>/`.
 
-Vedi `docs/daimones/COME_CREARE_UN_DAIMON.md` per lo standard.
+Vedi `the extension registration contract` per lo standard.
 """
 
 from __future__ import annotations
@@ -46,24 +46,24 @@ from kairos.core.schemas import DaimonSpec, UserContext
 
 logger = logging.getLogger("kairos.daimon")
 
-# ── Tetti sui risultati dei tool ────────────────────────────────────────────
-# Misurato il 10/08 sul banco con Telegram finto, alla domanda più comune
-# che fa l'admin («cerca quel documento»): un daimon ha chiamato SEI volte
-# `leggi_documento`, che ritorna l'OCR intero di un PDF (8.089 caratteri).
-# I risultati si impilano nella conversazione dell'agente: 31.182 token contro
-# 16.384 di finestra → `context_overflow` → daimon morto → «Non riesco a
-# controllare ora». Nessuno dei due pezzi bastava da solo:
-#   - un tetto per risultato non ferma sei chiamate da 3.000;
-#   - un tetto per turno non impedisce a un OCR solo di mangiarsi la finestra.
-# I numeri escono dallo spazio che resta.
-#
-# Dal 05/10 la capacita' locale e' quella del profilo in config.py.
-# I budget riservano prompt, risposta e margine; il provider controlla il corpo intero.
-#
-# Dedalo can write, test and correct while progressing. Every
-# ten tool steps Ciclope checks progress; concrete code signals wake it early.
-# A course order is checked before a controlled planner review. Il budget caratteri non rifiuta piu' il
-# lavoro: comprime il nuovo risultato tenendo testa e coda.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 TETTO_RISULTATO = config.DAIMON_TETTO_RISULTATO
 TETTO_PER_TURNO = config.DAIMON_TETTO_PER_TURNO
 MAX_STRUMENTI_DAIMON = config.KAIROS_MAX_STRUMENTI_DAIMON
@@ -73,9 +73,9 @@ CICLOPE_OGNI_CHIAMATE = 10
 # daimon si ferma e passa il testimone: e' un limite fisico, non un numero di chiamate.
 TETTO_RISULTATO_STRETTO = 1_000
 TETTO_FINESTRA = config.TETTO_FINESTRA
-# 10/10 TOKEN_NOTTE §2 cicli Dedalo: stesso body (go test / cat / ls) rientrava
-# intero a ogni riesecuzione → prompt a 10–20k. Sotto questa soglia lo stub non
-# vale (es. «ok», «file scritto» corti: restano le altre guardie).
+
+
+
 MIN_RISULTATO_IDENTICO = 40
 # Dedalo fresco (testa nuda): risultato piu' largo, stessa capacita'.
 TETTO_RISULTATO_NUDO = config.DAIMON_TETTO_RISULTATO_NUDO
@@ -117,13 +117,13 @@ def instrada_tramite(
     return spec.tramite, f"{RICHIESTA_ARRIVATA_PER}{spec.name}\n{consegna}"
 
 
-# Quanta conversazione passare al daimon. Misurato il 10/08 su tre giri della
-# batteria: col guscio, la memoria markdown (9.098 char) e gli schemi dei 34
-# tool (13.529 char) il prompt del daimon parte già a ~14k token dei 16.384.
-# La conversazione cresce a ogni turno e al secondo giro sfonda per 177 token
-# (16.561): tutte le risposte diventavano «Non riesco a controllare ora».
-# Il daimon non ha bisogno del filo intero — quello è mestiere di L1, che
-# gliela riformula: gli basta l'ultimo tratto per capire i riferimenti.
+
+
+
+
+
+
+
 TETTO_CONVERSAZIONE = 2_000
 
 
@@ -140,10 +140,10 @@ def _coda_conversazione(history: str) -> str:
     return coda[taglio + 1:] if taglio >= 0 else coda
 
 
-# Dopo uno StopAgentRun Agno non richiama il modello: il motivo resta solo nel
-# risultato del tool e il testo della corsa e' vuoto (verificato su Agno 2.6).
-# Tutto cio' che arriva al modello e' in inglese (REGOLE_GUSCI R15). Le scatole nere fino al
-# 30/11 portano le frasi italiane: chi le rilegge riconosce entrambe le forme.
+
+
+
+
 _FERMATA = "run stopped: "
 LAVORO_INTERROTTO = "Work stopped before the end: "
 MOTIVO_TETTO = "too many calls in the same turn"
@@ -346,9 +346,9 @@ def controlla_riletture_annunciate(
         # never treat them as deliveries of a whole file or of other slices.
         chiavi = [(p, tuple(intervalli) or comando) for p in percorsi]
     letture = speso.setdefault("riletture_annunciate", {})
-    # Anche le richieste non eseguite contano: la terza ferma subito,
-    # inclusa quella gia' accodata nello stesso batch. Soft ignorato da Qwen
-    # (30/11): alla terza come alla quarta di prima, stessa stesura.
+
+
+
     if any(letture.get(p, 0) >= 2 for p in chiavi):
         ferma_corsa(MOTIVO_RILETTURA_ANNUNCIATA)
     for percorso in chiavi:
@@ -531,9 +531,9 @@ def riassunto_lavoro_fermato(result: Any) -> str:
         riga = f"- `{limita_argomenti(chiamata)}` -> {uscita[:160] or '(no output)'}"
         righe.pop(riga, None)
         righe[riga] = None
-    # The newest step follows whole, as the run received it: a restarted Dedalo continues from it
-    # (blind test 21/12: its 40-line output reached the restart cut to 160 characters). The list
-    # of older commands gives way first.
+
+
+
     ultima = (
         f"\n[engine] output of the last command, whole:\n<last_output>\n{eseguite[-1][1].strip()}\n</last_output>"
         if eseguite and eseguite[-1][1].strip() else ""
@@ -649,9 +649,9 @@ def _chiudi_senza_strumenti(agent: Any, result: Any, *, stesura: bool | None = N
 
 
 _RICHIAMO_OGNI = 5
-# 10/10 TOKEN_NOTTE C: after write/PASS the [istruzioni] block (HOW «fix until
-# pass» / «return file in full») made Dedalo rewrite the same file 8 times
-# (black box 20261009-235638-3 line 28, and a second task at line 20).
+
+
+
 _RICHIAMO_DOPO_OK = re.compile(
     r"(?is)(?:file\s+(?:scritt|written)|files\s+written|PROPOSED CHANGES|MODIFICHE PROPOSTE|"
     r"(?:^|\n)PASS\b|(?:^|\n)ok\t|\bPASSED\b|tests?\s+pass)",
@@ -863,11 +863,11 @@ def _con_tetto(
         if not client_tools.protected():
             return _esegui_libero(fn, speso, args, kwargs, inietta_contesto, giudica)
 
-        # 08/10: Agno passa run_context, che cambia a ogni
-        # giro; dentro la firma rendeva cieca la guardia (33 `ls` identici di fila).
-        # la stessa porcheria in `storia_chiamate` faceva vedere al
-        # Ciclope chiamate tutte «nuove» e rispondeva «ancora in lettura» su tre
-        # `cat > modulo.go` identici (scatola 20261009-163009-3 riga 22/25).
+
+
+
+
+
         kwargs_per_firma = {
             k: v for k, v in kwargs.items() if k not in ("run_context", "agent", "team")
         }
@@ -927,13 +927,13 @@ def _con_tetto(
                            and write_probe is not None and write_probe(argomenti))
         if save_at_cap:
             speso["cap_write_used"] = True
-        # 29/11: senza proroghe residue il tetto ferma, non e' uno stallo da chiedere al Ciclope.
+
         if fuori_tetto and not save_at_cap and not ripetuta and speso.get("proroga", 0) >= tetto_proroghe:
             raise StopAgentRun(f"{_FERMATA}{MOTIVO_TETTO}: {MOTIVO_PROROGA_ESAURITA}")
         if fuori_tetto and not save_at_cap and getattr(config, "DEMIURGO_CORREGGE_DEDALO", False):
-            # 08/10 (l'admin): una regola che scatta non ferma, chiama il Ciclope. Il
-            # Ciclope gira in coda al lavoro (R6b, segnalibro) e il daimon riprende
-            # vedendo l'errore che stava facendo. Al secondo avviso di fila si ferma.
+
+
+
             regola = MOTIVO_RIPETUTA if ripetuta else MOTIVO_TETTO
             verdetto = _chiedi_al_ciclope(speso, giudica, regola)
             if verdetto is not None and gusci.TESTA_NUDA.get():
@@ -956,16 +956,16 @@ def _con_tetto(
         if (not save_at_cap and max_chiamate is not None
                 and chiamate >= max_chiamate + speso.get("proroga", 0)):
             raise StopAgentRun(_FERMATA + MOTIVO_TETTO)
-        # 09/10 notte: il Dedalo fresco ha una conversazione sua e corta,
-        # e il regime stretto (40 righe, 1.000 caratteri dopo 6.000 letti) gli faceva
-        # leggere un file di 149 righe a pezzi con sed, pezzi tagliati anch'essi: tre
-        # giri da 21 chiamate. Per lui un tetto per risultato largo e nessun taglio a righe.
+
+
+
+
         nudo = gusci.TESTA_NUDA.get()
         if speso.get("char", 0) >= finestra_corsa(speso, nudo=nudo):
             raise StopAgentRun(_FERMATA + MOTIVO_FINESTRA)
         speso["chiamate_strumenti"] = chiamate + 1
-        # 09/12 prototype (KAIROS_DEDALO_STORIA_FILE): the first call of a fresh Dedalo is answered
-        # with its history file, in code; the call it asked for is not run and can be repeated.
+
+
         storia_servita = _storia_prima_lettura(speso, fn.__name__) if nudo else ""
 
         from kairos.extensions.observability import traccia_gusci
@@ -995,11 +995,11 @@ def _con_tetto(
             if nudo:
                 _annota_storia(f"Call: {fn.__name__}", f"Arguments: {dict(argomenti)!r}\nResult:\n{out}")
 
-        # 10/10 TOKEN_NOTTE: stesso body gia' consegnato (harness/cat/ls) non
-        # rientra intero; alla seconda volta chiama il Ciclope subito.
-        # 11/10: dopo una scrittura lo stesso risultato e' una prova
-        # nuova («(exit 0, nessun output)» a ogni g++), non un giro a vuoto: 22 Ciclope
-        # su 27 rispondevano «avanza» a ~10k token l'uno.
+
+
+
+
+
         digest = hashlib.sha256(out.encode("utf-8", errors="replace")).hexdigest()
         visti = speso.setdefault("risultati_hash", {})
         storia_prima = speso.get("storia_chiamate", [])
@@ -1061,13 +1061,13 @@ def _con_tetto(
                 consegnato = consegnato[:testa] + avviso + consegnato[-(spazio - testa):]
             from kairos.extensions.observability import traccia_gusci
 
-            # 08/10 notte, ablazione sui 10 Dedalo peggiori: a meta' lavoro le istruzioni
-            # ripetute in coda al risultato tolgono la shell in 5 casi su 9 (spostate, non
-            # aggiunte: sono il prompt di sistema). In coda al risultato, non come
-            # messaggio user (R14): la cache resta intatta.
-            # 10/10 TOKEN_NOTTE: dopo file scritto / PASS il richiamo riaccende la macina.
-            # 09/12 C12: the reminder is appended after the compression clamp below;
-            # clamping it to the original length had silently removed it from every run.
+
+
+
+
+
+
+
             if (
                 gusci.TESTA_NUDA.get()
                 and chiamate % _RICHIAMO_OGNI == _RICHIAMO_OGNI - 1
@@ -1135,10 +1135,10 @@ def _con_tetto(
 
         consegnato += observe(speso, dict(argomenti), out, False,
                               lambda rule: _chiedi_al_ciclope(speso, giudica, rule))
-        # 12/10, GPU server run: 26% of Dedalo's tokens went to calls after the first
-        # clean passing check (410k and 375k tokens on two tasks). A passing check
-        # ends the run: the Demiurge judges, and if it is not enough a fresh Dedalo
-        # starts with the error on top (bare run, admin 11/10).
+
+
+
+
         if (getattr(config, "DEDALO_FERMA_AL_PASS", False) and gusci.TESTA_NUDA.get()
                 and fn.__name__ == "run_command" and _prova_passata(out)):
             raise StopAgentRun(f"{_FERMATA}{MOTIVO_PROVA_PASSATA}\n{out}")
@@ -1244,7 +1244,7 @@ def daimon_workspace(name: str) -> Path:
 
 def daimon_skill_path(name: str) -> Path:
     """Playbook di dominio del daimon (la sua 'skill'), nella sua cartellina
-    versionata docs/daimones/<name>/skill.md. (≠ data/daimones/<name>/ = officina
+    versionata nelle risorse del daimon. (≠ data/daimones/<name>/ = officina
     runtime). Versionata → il Mentore propone update git-diffabili."""
     safe = "".join(c for c in name if c.isalnum() or c in "-_") or "daimon"
     return config.PROJECT_DIR / "docs" / "daimones" / safe / "skill.md"
@@ -1421,7 +1421,7 @@ def _alfabeto_sbagliato(text: str) -> bool:
 
 _TOOL_DICHIARATO = re.compile(
     r"\b(?:(?:ho|abbiamo)\s+(?:eseguito|usato|chiamato)\s+(?:lo\s+strumento\s+)?"
-    # 17/10: con i compiti in inglese il daimon racconta in inglese («I ran `esegui_comando`»)
+
     r"|(?:I|we)\s+(?:have\s+)?(?:ran|run|used|called|executed)\s+(?:the\s+tool\s+)?)`([A-Za-z_]\w*)`",
     re.IGNORECASE,
 )
@@ -1434,7 +1434,7 @@ _ACCESSO_FILE_NEGATO = re.compile(
     r"\b(?:non\s+ho\s+accesso|I\s+(?:do\s+not|don't)\s+have\s+access)\b.{0,80}\b(?:file\s*system|filesystem|files?)\b",
     re.IGNORECASE,
 )
-# Rifiuto del passo senza chiamare il tool (C2 27/09: ciclope/demiurgo a voce).
+
 _LETTURA_RIFIUTATA = re.compile(
     r"\bnon\s+(?:posso|riesco)\s+(?:eseguire\s+)?(?:`?leggi_file`?|leggere)\b"
     r"|\bfile\s+non\s+esiste\b"
@@ -1553,10 +1553,10 @@ def _tool_narrati_senza_chiamata(
 ) -> set[str]:
     """Trova tool dichiarati come eseguiti ma assenti dalla run Agno."""
     dichiarati = {m.group(1) for m in _TOOL_DICHIARATO.finditer(testo)}
-    # «Ho letto il file» e' vero anche con un altro strumento (Dedalo legge con
-    # `esegui_comando cat`): la lettura narrata conta solo se la run non ha
-    # chiamato niente. 02/10: la run si rifaceva e poi
-    # abortiva prima della scrittura (R8: il codice sa cosa e' stato chiamato).
+
+
+
+
     if _LETTURA_FILE_NARRATA.search(testo) and not getattr(risultato, "tools", None):
         dichiarati.add("leggi_file")
     if "leggi_file" in richiesta and (
@@ -1768,9 +1768,9 @@ def run_daimon_agent(
             # STRUMENTI_DAIMON vuoto = tutti gli strumenti del manifest: e' il percorso di Dedalo senza prompt del Demiurgo.
             if (client_tools.protected() and getattr(config, "DEMIURGO_CORREGGE_DEDALO", False) and name.startswith("C:")
                     and (gusci.STRUMENTI_DAIMON.get() or name == "C:dedalo") and _e_sola_prosa(risposta)):
-                # 16/11, il 16% dei token generati dalle corse external-task: analisi a voce alta tagliata
-                # a 8.000 token e «continuata» per altri 8.000. Il lavoro vero passa dagli
-                # strumenti e dai file in testo: la prosa che non ne contiene non si continua.
+
+
+
                 logger.warning("daimon: prosa troncata senza strumenti né file, niente continuazione")
                 return risposta
             if continuata and client_tools.protected():
@@ -1819,10 +1819,10 @@ def run_daimon_agent(
                     result.content = text
             fermata = _testo_dopo_lo_stop(result)
             if fermata:
-                # Anche dopo un preambolo («Eseguo lo script.»), e anche per chi
-                # legge la run: run_guscio guarda result.content, e vuoto rifaceva
-                # la corsa intera da capo (review cloud pomeriggio #1, #2).
-                # 22/11: col motivo, i comandi gia' eseguiti; qui li ricevono tutti i chiamanti.
+
+
+
+
                 text = f"{text}\n\n{riassunto_lavoro_fermato(result)}".strip()
                 if name.startswith("C:") and not guardia_uscita.stato_estensioni().get("fermata_completamento"):
                     guardia_uscita.registra_fermata(name[2:])

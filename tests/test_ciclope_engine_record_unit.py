@@ -1,4 +1,4 @@
-"""The Ciclope reads «modified» and «ran» from the engine record, not from its own reading (conan-19735 ~2, ~3)."""
+"""The Ciclope reads «modified» and «ran» from the engine record, not from its own reading (a reproduction case ~2, ~3)."""
 from __future__ import annotations
 
 from kairos.core import client_tools, proof_runs

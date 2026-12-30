@@ -35,8 +35,8 @@ def json_object(raw: str, phase: str) -> dict[str, Any]:
     try:
         value = json.loads(text)
     except (json.JSONDecodeError, TypeError) as exc:
-        # Sciame 17/10: «Ecco il risultato:\n```json {...}```» — una frase prima del blocco faceva fallire tutto.
-        # Si prova il blocco recintato ovunque stia, poi il tratto fra la prima { e l'ultima }.
+
+
         blocco = _BLOCCO.search(raw or "")
         candidato = blocco.group(1) if blocco else (raw or "")[(raw or "").find("{"):(raw or "").rfind("}") + 1]
         try:

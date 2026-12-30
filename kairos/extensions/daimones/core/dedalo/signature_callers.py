@@ -1,10 +1,6 @@
-"""Call sites that no longer match a function whose parameters Dedalo changed.
+"""Call sites that no longer match a changed function signature.
 
-09/12, SWE race: Dedalo added keyword parameters to an internal function and to the call inside
-the public function above it, which forwards its own `**kwargs` and never declared them. A caller
-of the public function passing the new keyword got `TypeError: got multiple values for keyword
-argument`. The signal is in the code: the parameters of a function changed, and the call sites in
-the project (other files included) are not aligned with the new signature.
+Compare parameters with calls across project files, including forwarded keyword arguments.
 Pure functions over Python source; the caller reads the files.
 """
 

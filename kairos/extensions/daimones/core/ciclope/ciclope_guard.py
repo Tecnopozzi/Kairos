@@ -87,7 +87,7 @@ def _used_in_block(name: str, block: str) -> bool:
 # after a marker line so that a client without python3 is not read as «nothing absent».
 # Ceiling: the diff is the one of the client's own git. WSL on a Windows checkout ignores the host's
 # core.autocrlf and shows every line of a CRLF file as added, so an absent name can read as delivered
-# (docs/GOTCHA_5060.md).
+# (the client shell command-length limit).
 DECLARED_CHECK = r"""
 import os, re, subprocess, sys
 

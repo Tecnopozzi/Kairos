@@ -464,8 +464,8 @@ def segnali_daimon(nome: str) -> tuple[str, str]:
         )
     else:
         righe.append("files changed: not verified")
-    # 18/11: il codice tornato com'era piu' il solo check di Dedalo diceva «files changed:
-    # <progetto>», e il Demiurgo giudicava FATTO un lavoro in cui nessun file della soluzione era cambiato.
+
+
     if solo_prove_del_daimon(chi):
         scatto("uscita.segnale_solo_prove", chi)
         righe.append(SOLO_PROVE)
@@ -473,14 +473,14 @@ def segnali_daimon(nome: str) -> tuple[str, str]:
         scatto("uscita.segnale_mai_eseguito", chi)
         righe.append("written work: NEVER RUN")
     strumenti = fatti.strumenti.get(chi, [])
-    # 08/10, giro dei 225 (analisi di cursor): l'ultimo strumento era un
-    # `rm` rifiutato e il Demiurgo giudicava su quello, ignorando la prova riuscita
-    # prima. Vale l'ultimo strumento che ha girato davvero; i rifiuti si saltano.
+
+
+
     girati = [s for s in strumenti if not _RIFIUTO.search(str(s.get("risultato") or "")[:200])]
-    # 09/10, giro automatico (analisi di cursor): l'ultimo strumento
-    # era la scrittura dei file o un `cat`, e il Demiurgo diceva FATTO «senza info sui
-    # test» pur avendo Dedalo compilato e lanciato il check decine di volte. Vale
-    # l'ultima PROVA: un comando che esegue, non uno che legge o scrive.
+
+
+
+
     prove = [s for s in girati if s.get("nome") in {"run_command", "esegui_comando"}
              and not _SOLO_LETTURA.search(str(s.get("argomenti") or ""))]
     ultimo = prove[-1:] or girati[-1:] or strumenti[-1:]
@@ -500,11 +500,11 @@ def segnali_daimon(nome: str) -> tuple[str, str]:
         if _TEST_VUOTI.search(risultato):
             scatto("uscita.segnale_test_vuoti", chi)
             righe.append("empty tests: YES")
-    # 18/11, metodo E5: l'avviso «SIGNATURE CHANGED / NAMES REMOVED» nasce nell'esito della scrittura e il
-    # modello lo vede, ma al segnale non arrivava mai: `_segnale_api_cambiata` cercava parole che nessuno scriveva.
-    # Vale l'ultima scrittura: se il modello ha rimesso a posto le firme, l'avviso non c'e' piu'.
+
+
+
     if getattr(config, "METODO_E5", False):
-        # 20/11: Dedalo scrive anche con un heredoc in `esegui_comando`, e quell'esito porta lo stesso avviso.
+
         scritture = [s for s in strumenti if s.get("nome") in {"execute_task", "esegui_task"}
                      or (s.get("nome") in {"run_command", "esegui_comando"} and _SCRITTURA_PROPOSTA in str(s.get("risultato") or ""))]
         for scrittura in scritture[-1:]:
@@ -685,9 +685,9 @@ def non_verificate(testo: str) -> list[str]:
     ammessi_file = {
         voce for path in fatti.artefatti for voce in (path, Path(path).name)
     }
-    # Un file dichiarato col marcatore nello stesso testo lo crea il gancio
-    # d'uscita subito dopo: non e' una promessa inventata (01/10: da quando
-    # risponde sempre D la guardia cancellava il JSON del Labirinto).
+
+
+
     ammessi_marcatore = {m.group(1) for m in _GENERA_FILE.finditer(testo)}
     ammessi = ammessi_url | ammessi_file | ammessi_marcatore
     inventate = sorted(

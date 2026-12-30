@@ -30,6 +30,8 @@ class ModelServer:
         self.entry: dict = {}
         self.others: list[dict] = []
         self.props: dict | None = None
+        self.native: dict[str, tuple[dict, dict]] = {}  # path: body before and after the model is loaded
+        self.loaded = False
         self.usage: list[dict] = []
         self.prompts: list[list[dict]] = []
         outer = self
@@ -51,12 +53,15 @@ class ModelServer:
                     self.send(200, {"data": [{"id": MODEL, **outer.entry}, *outer.others]})
                 elif self.path == "/props" and outer.props is not None:
                     self.send(200, outer.props)
+                elif self.path in outer.native:
+                    self.send(200, outer.native[self.path][outer.loaded])
                 else:
                     self.send(404, {"error": "no"})
 
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.prompts.append(body["messages"])
+                outer.loaded = True
                 usage = (outer.usage.pop(0) if outer.usage
                          else {"prompt_tokens": 10, "completion_tokens": 2})
                 if usage == "drop":  # the connection dies without a reply
@@ -145,6 +150,77 @@ def test_many_short_exchanges_fit_too(server):
     server.entry = {"context_length": 16384}
     server.ask([*_chat(600, size=1), {"role": "user", "content": "and now?"}])
     assert "question 599 " in _text(server.prompts[-1])
+
+
+# Bodies recorded on 29/12/2026 (Ollama 0.40.26, LM Studio llmster 0.1.6-1), trimmed to one model.
+_LM_ROW = {"id": MODEL, "object": "model", "type": "llm", "compatibility_type": "gguf",
+           "state": "not-loaded", "max_context_length": 32768, "capabilities": ["tool_use"]}
+_LM_ERROR = {"error": "Unexpected endpoint or method. (GET /props)"}  # sent with status 200
+OLLAMA = {"/api/ps": ({"models": []}, {"models": [
+    {"name": MODEL, "model": MODEL, "size": 579663297, "size_vram": 0, "context_length": 4096}]}),
+    "/api/tags": ({"models": [{"name": MODEL, "details": {"context_length": 32768}}]},) * 2}
+LM_STUDIO = {"/api/v0/models": ({"object": "list", "data": [_LM_ROW]}, {"object": "list", "data": [
+    {**_LM_ROW, "state": "loaded", "loaded_context_length": 4096}]}),
+    "/props": (_LM_ERROR, _LM_ERROR), "/api/ps": (_LM_ERROR, _LM_ERROR)}
+
+
+@pytest.mark.parametrize("native", [OLLAMA, LM_STUDIO], ids=["ollama", "lm_studio"])
+@pytest.mark.parametrize("loaded", [False, True], ids=["not_loaded", "loaded"])
+@pytest.mark.parametrize("fixed", [False, True], ids=["history", "guard_alone"])
+def test_the_first_long_chat_fits_a_window_known_only_once_loaded(server, monkeypatch, native, loaded, fixed):
+    """`fixed`: the operator set the history ceiling, so only the HTTP guard reads the window."""
+    monkeypatch.setattr(config, "ROUTER_TETTO_IMPOSTATO", fixed)
+    server.native, server.loaded = native, loaded
+    if fixed:
+        request = httpx.Request("POST", config.LOCALROUTER_API_BASE + "/v1/chat/completions", json={})
+        assert localrouter._TrasportoSegnalibro(httpx.HTTPTransport())._contesto_modello(request, MODEL) == 4096
+        return
+    server.ask([*_chat(20, size=1000), {"role": "user", "content": "and now?"}])
+    prompt = server.prompts[-1]
+    assert CUT in _text(prompt) and "and now?" in _text(prompt)
+    assert len(json.dumps(prompt, ensure_ascii=False).encode()) / config.CARATTERI_PER_TOKEN < 4096
+    assert len(server.prompts) == (1 if loaded else 2)  # one load, then the chat
+
+
+def test_listing_the_models_loads_none(server, caplog):
+    server.native = OLLAMA
+    assert [m.id for m in hodegos.catalogo("localrouter")] == [MODEL]
+    assert server.prompts == [] and "KAIROS_CONTESTO_TOKEN" not in caplog.text
+
+
+def test_a_model_the_server_does_not_list_is_not_loaded(server):
+    server.native = OLLAMA
+    request = httpx.Request("POST", config.LOCALROUTER_API_BASE + "/v1/chat/completions", json={})
+    assert localrouter._TrasportoSegnalibro(httpx.HTTPTransport())._contesto_modello(request, "other") is None
+    assert server.prompts == []
+
+
+@pytest.mark.parametrize("native, configured, warnings", [
+    ({}, 0, 1), ({}, 16384, 0), (OLLAMA, 0, 0),
+    ({"/api/ps": ({"models": [{"name": MODEL}]},) * 2}, 0, 1),  # loaded, but no window in the body
+])
+def test_a_server_without_a_window_is_reported_once(server, monkeypatch, caplog, native, configured, warnings):
+    monkeypatch.setattr(config, "CONTESTO_CONFIGURATO", configured)
+    monkeypatch.setattr(hodegos, "_warned_servers", set())
+    server.native, server.loaded = native, True
+    for _ in range(2):
+        hodegos.catalogo("localrouter", force=True)
+    assert caplog.text.count("KAIROS_CONTESTO_TOKEN") == warnings
+
+
+def test_the_engine_reads_the_catalog_at_startup(server, monkeypatch, caplog):
+    import uvicorn
+    from kairos.core import db, logging_setup
+
+    monkeypatch.setattr(hodegos, "_warned_servers", set())
+    monkeypatch.setattr(config, "USO", "modello")
+    monkeypatch.setattr(config, "OPENAI_API_KEY_INBOUND", "a-long-enough-unit-key")
+    monkeypatch.setattr(db, "init_db", lambda: None)
+    monkeypatch.setattr(logging_setup, "setup_logging", lambda: None)
+    monkeypatch.setattr(uvicorn, "run", lambda *_a, **_k: [
+        t.join(20) for t in threading.enumerate() if getattr(t, "_target", None) is hodegos.catalogo])
+    openai_api.OpenAIChannel().start(None)
+    assert "KAIROS_CONTESTO_TOKEN" in caplog.text
 
 
 def test_the_training_size_is_not_the_window():

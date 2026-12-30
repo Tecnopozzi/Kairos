@@ -96,12 +96,12 @@ def _esegui_cerca_scritto(nome: str, testo: str | None, strumenti: list) -> str 
 PROMPT_EMPATICO = "Give a clear, factual answer."
 _RUOLO_MODELLO = "chat"
 _RISPOSTA_CONFUSA = "I got confused while answering, please try again."
-# Tetto locale: i modelli reasoning consumano token prima della risposta; non
-# alziamo il default globale perché gli altri chiamanti hanno budget propri.
-#: Tetto di token per chiamata del ponte. ⚠️ Conta ANCHE il ragionamento:
-#: col pensiero acceso, la notte del 20/09, 9 turni su 42 sono tornati vuoti
-#: con finish_reason=length — il modello aveva speso tutto il tetto a pensare.
-#: Si alza dall'ambiente per poterlo misurare senza toccare il codice.
+
+
+
+
+
+
 _MAX_TOKENS = int(os.environ.get("KAIROS_MAX_TOKENS_TURNO", "4000"))
 
 
@@ -220,7 +220,7 @@ def _task(
             "channel": ctx.channel,
             "raw_channel_id": ctx.raw_channel_id,
             "history": history,
-            # la domanda dell'utente alla lettera: chi cerca risponde a quella, non solo alla sua query (17/10)
+
             "richiesta_utente": inbound.text,
         },
         created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -437,7 +437,7 @@ def _esegui(
         )
 
     richiesta = inbound.text
-    # immagini gia' trascritte da leggi_immagini: il testo e' nel turno, la vista non si richiama (sciame 17/10)
+
     immagini = [] if inbound.meta.get("immagini_trascritte") else [
         str(a["path"])
         for a in inbound.attachments
@@ -453,8 +453,8 @@ def _esegui(
         a for a in inbound.attachments if a.get("type") != "image"
     ]
     if altri_allegati:
-        # Col percorso: Dedalo lavora in una gabbia e legge l'allegato dallo
-        # script. Col solo nome ricreava il CSV a mano (Labirinto 30/09).
+
+
         nomi = ", ".join(
             str(a.get("filename") or "allegato")
             + (f" ({a['path']})" if a.get("path") else "")
@@ -576,15 +576,15 @@ def _esegui(
                 if result.status == "problema":
                     _ricorda_daimon_fallito(nome, result)
                 return _verdetto(result)
-        # I gusci parlanti (orientamento, sintesi, D) passano da un agente CON
-        # gli strumenti diretti: `llm.complete_role` non accetta tool, e senza
-        # di essi il Guscio A rispondeva «Ok, segnato» senza salvare niente —
-        # promemoria 0/12 contro 12/12 dell'agente (banco del 30/08).
-        # I daimon NON sono fra i tool: restano una delega esplicita
-        # («PASSO A <nome>»), che è ciò che distingue il ponte dall'agente.
-        # Gli strumenti servono SOLO all'orientamento, che decide e fa. Sintesi
-        # e D ricevono il verdetto e parlano: dichiarare tool qui aggiunge token
-        # senza lavoro utile.
+
+
+
+
+
+
+
+
+
         if not immagini:
             testo = kairos_agent.run_guscio(
                 ctx, inbound, system, istruzione,
@@ -600,8 +600,8 @@ def _esegui(
             kwargs.update(
                 tools=context.strumenti_di_testa(ctx, fase=nome_guscio), tool_choice="none",
             )
-        # 17/10 (arena, GAIA 21 con un .png): con le immagini si chiamava il ruolo «chat» (qwen, senza vista) e il
-        # turno finiva in «nessuno dei modelli ha risposto». Il router aveva gia' deciso tier=vision: si usa quello.
+
+
         from kairos.extensions.daimones.core.hodegos import hodegos
 
         testo, modello = llm.complete_role(
@@ -612,11 +612,11 @@ def _esegui(
             max_tokens=_MAX_TOKENS,
             **kwargs,
         )
-        # ⚠️ `complete_role` torna ("", "") quando NESSUN modello ha risposto —
-        # non e' una risposta vuota, e' una catena esaurita. Senza questo
-        # ramo l'utente leggeva «Scusa, non ho capito a cosa ti riferisci»:
-        # una bugia che manda a cercare il difetto nella propria domanda
-        # (20/09, prima installazione dal browser).
+
+
+
+
+
         if not testo.strip() and not modello:
             ctx.extra["catena_esaurita"] = True
             return nessun_modello()
@@ -715,8 +715,8 @@ def _esegui(
         ora_d = None
         if config.GUSCI_NUOVI:
             ora_d = chat_session.adesso_per_il_prompt(scope if ctx.lang else "")
-            # 19/10 (autore): l'ora solo in D; A/B/C hanno la data (il minuto cambiava ricerca e risposta a
-            # temperatura 0, arena 6). Chi ne ha bisogno la chiede con lo strumento current_time.
+
+
             clock_options = {} if ctx.lang else {"iso": True}
             parti_volatili = [chat_session.adesso_per_il_prompt(scope, includi_ora=False, **clock_options)]
             filone = str(ctx.extra.get("filone") or "").strip()

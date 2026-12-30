@@ -47,3 +47,18 @@ def test_clean_tree_and_skipped_dirs(tmp_path):
     (tmp_path / 'blob.bin').write_bytes(b'\x00' + ID.encode())
     (tmp_path / 'ok.py').write_text('print(1)\n', encoding='utf-8')
     assert ctn.check(tmp_path, {'python/no-such-exercise'}) == []
+
+
+def test_defaults_reject_known_task_names_and_private_home_paths(tmp_path):
+
+    import subprocess
+    import sys
+
+    markers = sorted(ctn.DEFAULT_NAMES) + ["/" + "home/user/project"]
+    for number, marker in enumerate(markers):
+        (tmp_path / f"case{number}.txt").write_text(marker.upper(), encoding="utf-8")
+    result = subprocess.run([sys.executable, str(Path(ctn.__file__)), str(tmp_path)],
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    assert f"found: {len(markers)}" in result.stdout
+    assert len(ctn.check(tmp_path)) == len(markers)

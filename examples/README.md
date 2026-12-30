@@ -12,6 +12,8 @@ your model and your key, and writes the raw data next to the totals.
 | [conversation_replay](conversation_replay/README.md) | How much of a recorded conversation comes from the cache, bare and behind Kairos? | yes |
 | [long_chat_cache](long_chat_cache/README.md) | What does a long chat cost, bare and behind Kairos? | yes |
 | [adherence](adherence/README.md) | Is an instruction at the bottom followed as well as one at the top? | yes |
+| [try_it](try_it/README.md) | What does one coding prompt return bare and through a temporary engine? | yes |
+| [framework_handoff](framework_handoff/README.md) | What do real framework handoffs and interleaved users cost in prompt reuse? | yes (replay); no (record/simulation) |
 
 ## Run them all
 
@@ -26,6 +28,21 @@ uv run python examples/run_all.py --model YOUR_MODEL_ID \
 `--proofs role_handoff,adherence` runs a subset. Only `long_chat_cache` needs a
 Kairos you started yourself ([how](long_chat_cache/README.md#run-it)); the others
 use the installed engine directly.
+
+`try_it` starts its own engine. Outside dry-run it uses the first configured
+`OPENROUTER_API_KEY` or `OPENAI_API_KEY` and that provider's model id; it does
+not use the suite's `--base-url`, `--api-key-env` or `--extra-body`. Run it
+separately for its provider, pricing and pinning options. It saves answers as
+`try_it.jsonl`, one record per arm, rather than the shared measurement schema.
+
+`framework_handoff` replays the bundled single-user capture. For fresh captures,
+install its separately locked dependencies with
+`uv sync --frozen --project examples/framework_handoff`, then run
+`uv run --frozen --project examples/framework_handoff python examples/framework_handoff/run.py record --users 2 --turns 2 --output results/handoff-users.json`.
+Pass that file to the suite with `--handoff-input results/handoff-users.json`.
+Replay uses the suite's model URL and key, preserves captured bodies and ignores
+`--extra-body`; record and `server_model.py simulate`
+use no remote model. See its README for cache simulation and history modes.
 
 A local server with one slot and room for the longest prompts:
 
@@ -42,7 +59,7 @@ uv run python examples/run_all.py --model google/gemini-2.5-flash-lite \
   --extra-body '{"provider": {"order": ["google-ai-studio"], "allow_fallbacks": false}}'
 ```
 
-`--extra-body` is added to every request. Pinning one provider matters: a cache
+For the other proofs, `--extra-body` is added to every request. Pinning one provider matters: a cache
 lives with one provider, and a request sent elsewhere finds nothing. Choose a
 model that does not think by default; the scripts ask for thinking off, and some
 cloud models ignore it. The model must accept several user messages in a row.
@@ -68,7 +85,7 @@ consumer GPU; a small model that fits entirely in 12-16 GB is several times fast
 
 ## Artefact
 
-Every proof writes one JSON file. `run_all.py` puts them in
+Every proof writes one JSON file (`try_it` writes JSONL answers). `run_all.py` puts them in
 `results/<date>_<kairos-version>/` and never overwrites an earlier run.
 
 | Field | Content |

@@ -16,7 +16,7 @@ def test_mcnemar_by_hand(only_first, only_second, expected):
 
 
 def test_difference_interval_by_hand():
-    # b=2.5, c=6.5, n=62: centre 4/62 = 0.064516, half width 1.959964 * sqrt(9 - 16/62) / 62 = 0.093467
+
     assert proof.difference_interval(2, 6, 60) == pytest.approx((-0.028951, 0.157983), abs=1e-6)
 
 

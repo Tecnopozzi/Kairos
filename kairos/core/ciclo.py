@@ -47,10 +47,10 @@ RIGA_DESTINATARIO = "WHEN DONE:"
 #: «finito quando» con le sue parole (proposta 4, PIANI_TRACCE_2026-10-01).
 ETICHETTA_STRUMENTI_FALLITI = "[no tool succeeded in this step]"
 ETICHETTA_SENZA_STRUMENTI = "[no tool used: the work described here was NOT done]"
-#: Una risposta tagliata perche' girava in tondo non ha una conclusione: il
-#: motore la sostituisce, nel registro dei cicli, con RISULTATO_IN_TONDO.
-#: 19/10 arena 9: l'inizio del giro in tondo («difetto logico», «palla 100 al
-#: 100%») faceva scartare al Demiurgo il risultato giusto del ciclo prima.
+
+
+
+
 MARCATORE_IN_TONDO = "[engine] the rest of the reply was looping"
 RISULTATO_IN_TONDO = "[no result: the reply looped and was cut before any conclusion]"
 
@@ -58,23 +58,23 @@ RISULTATO_IN_TONDO = "[no result: the reply looped and was cut before any conclu
 def per_il_registro(risposta: str) -> str:
     return RISULTATO_IN_TONDO if MARCATORE_IN_TONDO in risposta else risposta
 
-# Il router marca ogni contributo col nome di chi ha risposto (`[demiurgo] ...`),
-# incollato sulla stessa riga del testo del daimon. Se quel testo comincia col
-# marcatore del piano, l'attribuzione lo spinge fuori da inizio riga e
-# `leggi_piano` smette di trovarlo — misurato il 18/09
-#: `[demiurgo] === PIANO ===` nel materiale
-# vero. Si tollera un prefisso fra parentesi quadre davanti al marcatore,
-# stesso spirito di `destinatario()` sopra: pretendere la forma esatta
-# significa non trovarla quasi mai.
+
+
+
+
+
+
+
+
 _PREFISSO_ATTRIBUZIONE = r"(?:\[[^\]\n]*\]\s*)?"
-# ⛔ QUI il prefisso NON va tollerato, a differenza di `leggi_piano` sotto.
-# Un `[demiurgo] === PIANO ===` e' SEMPRE il contenuto di un
-# `RISULTATO CICLO N` (l'attribuzione la mette il motore solo li'), mai un
-# blocco a se': tollerarlo come confine tronca `_contenuto()` a stringa vuota
-# proprio sul risultato che fa nascere il piano — misurato il 18/09, turni 43
-# e 55 della corsa 20260918-142536: il Ciclope smette di essere chiamato (0
-# chiamate al modello, `risultati_nuovi` vuoto) senza sollevare nulla, perche'
-# il gate silenzioso e' dentro `ciclope.giudica`, non nel motore.
+
+
+
+
+
+
+
+
 _SCHEMA_MARCATORE = re.compile(
     rf"^(?:(?-i:=== USER PROMPT ===)|"
     rf"(?-i:=== PLAN ===)|"
@@ -177,25 +177,25 @@ def risultati(materiale: str) -> list[str]:
     return [_contenuto(materiale, marcatore) for marcatore in marcatori]
 
 
-# Chi riceve il lavoro finito NON e' un campo di un oggetto: e' una riga del
-# piano, scritta da chi il piano l'ha fatto (PIANO_CICLO_DAIMON §2-ter). D —
-# Kairos che parla alla persona — e' solo il caso piu' comune, quello in cui il
-# lavoro l'ha chiesto qualcuno.
-#
-# La forma e' tollerante di proposito: il modello che scrive il piano lascia
-# cadere le preposizioni, cambia i due punti in trattino e aggiunge una coda.
-# Misurato il 05/09 sui marcatori del Guscio C: pretendere la forma esatta
-# significa non trovarla quasi mai.
+
+
+
+
+
+
+
+
+
 _DESTINATARIO = re.compile(
     r"^[\s>*\-]*(?-i:WHEN DONE)\s*[:\-]\s*(.+?)\s*$",
     re.MULTILINE | re.IGNORECASE,
 )
 _ARTICOLI = re.compile(r"^(?:torna\s+)?(?:a[il]?\s+|alla\s+|all'|l'|la\s+|il\s+)", re.IGNORECASE)
 _UTENTE = re.compile(r"^(?:utente|persona|ettore|chi\s+ha\s+chiesto|(?:the\s+)?user|whoever\s+asked)\b", re.IGNORECASE)
-# ⭐ «A LAVORO FINITO: io». E' la cosa piu' naturale da scrivere per chi il
-# piano l'ha appena fatto, e il modello la scrive davvero (misurato il 17/09 sul
-# piano del sudoku). Cercare un daimon di nome «io» non la troverebbe mai: qui
-# diventa un segnale, e chi lo legge sa che «io» e' il daimon del primo ciclo.
+
+
+
+
 _SE_STESSO = re.compile(r"^(?:io|me|me\s+stesso|se\s+stesso|il\s+sottoscritto|myself|I\b|the\s+planner)\b",
                         re.IGNORECASE)
 CHI_HA_SCRITTO = "\x00chi-ha-scritto-il-piano"

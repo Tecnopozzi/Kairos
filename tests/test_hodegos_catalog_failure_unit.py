@@ -19,7 +19,7 @@ class _Net:
 
     def get(self, url: str, **_: Any) -> httpx.Response:
         host = httpx.URL(url).host
-        if httpx.URL(url).path != '/props':  # the window read that follows a good catalog
+        if httpx.URL(url).path not in ('/props', '/api/v0/models', '/api/ps'):  # the window reads that follow a good catalog
             self.calls.append(host)
         if host in self.down:
             raise httpx.ReadTimeout('slow')

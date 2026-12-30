@@ -106,8 +106,8 @@ def impara(quando: str, testo: str, origine: str) -> str:
             v = " ".join(str(vecchio).split()).casefold()
             if nuova in v or v in nuova:
                 return ""
-        # L'admin 08/10: una regola spenta che torna utile, magari scritta un po' diversa,
-        # si riscrive e si riaccende invece di aggiungerne una gemella.
+
+
         parole = set(nuova.split())
         for riga in conn.execute(
             "SELECT id, chiave, testo, origine FROM biblioteca_dedalo WHERE attiva = 0"

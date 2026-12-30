@@ -165,8 +165,8 @@ def _esegui(argv: list[str], comando_per_attesa: str, strumento: str, testo: str
     if progetto is None or not progetto.is_dir():
         return "ERROR: no project directory"
     attesa = dedalo._attesa_comando(comando_per_attesa)
-    # 10/12 (C19): the same path as esegui_comando, so every call lands in dedalo_esecuzioni (tests,
-    # checkpoint, files changed) and in the readable action log; ``argv`` is what runs in the sandbox.
+
+
     try:
         esito = dedalo._esegui_figlio(argv, progetto, attesa, origine="modello",
                                       azione={"strumento": strumento, "testo": testo, "argv": riconosciuto})
@@ -174,8 +174,8 @@ def _esegui(argv: list[str], comando_per_attesa: str, strumento: str, testo: str
         return f"ERROR: the command timed out after {attesa} s"
     except OSError as errore:
         return f"ERROR: {errore}"
-    # 10/12 (C18): the engine learns of a write from the project state (successful writers, new
-    # approach, final facts); esegui_task records it after its writes, the real shell does it here.
+
+
     dedalo._registra_stato_lavoro(progetto)
     # The whole output: the daimon wrapper sizes it to the free context, like every tool result.
     uscita = (esito.stdout or "") + (esito.stderr or "")

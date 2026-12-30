@@ -79,13 +79,24 @@ def _is_edit(record: dict[str, Any]) -> bool:
                     and command in ('create', 'str_replace', 'insert', 'undo_edit')))
 
 
+_STASH_PUSH = re.compile(r'\bgit\s+stash\b(?!\s+(?:pop|apply|list|show|drop|clear|branch))')
+_STASH_POP = re.compile(r'\bgit\s+stash\s+(?:pop|apply)\b')
+
+
 def _base_flags(history: list[dict[str, Any]]) -> list[tuple[bool, bool]]:
-    """Per record: (on the unmodified base, after the first edit); `git stash` parks the patch."""
+    """Per record: (on the unmodified base, after the first edit); `git stash` parks the patch.
+
+    A stash popped later in the same command measured the base in between and leaves the tree as it was.
+    """
     flags, base, edited = [], True, False
     for record in history:
-        if re.search(r'\bgit\s+stash\b(?!\s+(?:pop|apply|list|show|drop|clear|branch))', recorded_command(record)):
-            base = True
-        elif _is_edit(record):
+        command = recorded_command(record)
+        if pushes := [m.start() for m in _STASH_PUSH.finditer(command)]:
+            restored = any(m.start() > pushes[-1] for m in _STASH_POP.finditer(command))
+            flags.append((True, edited))
+            base = base if restored else True
+            continue
+        if _is_edit(record):
             base, edited = False, True
         flags.append((base, edited))
     return flags
@@ -117,6 +128,7 @@ def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | 
     original = on_original_code(history)
     has_patch = not all(original)
     pre_existing = _base_results(history)[0]
+    base_counts = _base_counts(history)
     newer_checks: set[tuple[str, str]] = set()
     repository_run = False
     for index in range(len(history) - 1, -1, -1):
@@ -149,14 +161,8 @@ def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | 
         errors = [int(number) for match in re.findall(r'\b(\d+)\s+errors?\b|\berrors?\s*[:=]\s*(\d+)', summary, re.I)
                   for number in match if number]
         failed = max(failures, default=0) + max(errors, default=0)
-        # Legacy clients send text only: use the last standalone status line,
-        # never an exit code quoted inside an exception or diagnostic sentence.
-        statuses = re.findall(
-            r'^[ \t]*\(?exit(?:[ _]code)?[ \t]*[:=]?[ \t]*(-?\d+)'
-            r'(?:[ \t]*,[ \t]*no output)?[ \t]*\)?[ \t\r]*$', output, re.I | re.M)
-        exit_code = record.get('exit_code')
-        if exit_code is None:
-            exit_code = int(statuses[-1]) if statuses else 0
+        statuses = _STATUS_LINE.findall(output)
+        exit_code = _exit_status(record, output) or 0
         if failed or exit_code or re.search(r'(?m)^Traceback \(most recent|^FAILED\b|^--- FAIL:', output):
             if _check_key(record, command, _check_command) in newer_checks:
                 return '', None
@@ -167,9 +173,15 @@ def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | 
             if [_red_key(record), sum(_is_edit(r) for r in history)] in stato_riproduzione().get('baseline_cleared_runs', ()):
                 return '', None
             # Only failures already red on the original code: the run is as green as the base allows.
-            if flags[index][1] and _only_pre_existing(output, failed or 1, pre_existing):
+            if flags[index][1] and (_only_pre_existing(output, failed or 1, pre_existing)
+                                    or _same_counts_as_base(command, output, pre_existing, base_counts)):
                 return '', None
-            return f'last run: {failed or 1} failed' + (f' (exit {exit_code})' if exit_code else ''), record
+            unmeasured = _not_measured(record, output)
+            if unmeasured and not _collection_errors(output):
+                continue
+            # The change itself can break an import: the run stays open, without a count of failed tests.
+            told = f'not measured, {unmeasured}' if unmeasured else f'{failed or 1} failed'
+            return f'last run: {told}' + (f' (exit {exit_code})' if exit_code else ''), record
         if (runner_di(command) or failures or errors or statuses or record.get('exit_code') == 0
                 or re.search(r'\b\d+ (?:passed|passing)\b|\nOK\b', output)):
             return '', None
@@ -296,6 +308,52 @@ def _red(output: str, counts: tuple[int, int] | None) -> bool:
         return counts[0] > 0
     return bool(re.search(r'(?m)^Traceback \(most recent|^(?:FAILED|ERROR)\b|\b\d+ errors? in [\d.]+s|'
                           r'\(exit (?:code )?[1-9]\d*\)|exit_code=[1-9]\d*', output))
+
+
+# pytest stopped before running a case: wrong option or path, crash of the runner, files it could not import.
+_NO_CASE_RAN = re.compile(
+    r'(?m)^INTERNALERROR>|^!+ Interrupted: \d+ errors? during collection|^(?:\S+: )?error: (?:unrecognized arguments|argument |ambiguous option)'
+    r'|^ERROR: (?:usage:|file or directory not found|not found:|found no collectors)'
+    r'|^collected \d+ items? / [1-9]\d* errors?\b')
+# SIGINT, SIGKILL (out of memory), SIGTERM and timeout(1); a crash of the code (SIGSEGV, SIGABRT) is a result.
+_KILLED_STATUS = (124, 130, 137, 143, -2, -9, -15)
+
+
+def _exit_status(record: dict[str, Any], output: str) -> int | None:
+    """The recorded status; a client that sends text only prints it on a line of its own."""
+    if record.get('exit_code') is not None:
+        return record['exit_code']
+    # The last standalone status line, never an exit code quoted inside an exception or diagnostic sentence.
+    statuses = _STATUS_LINE.findall(output)
+    return int(statuses[-1]) if statuses else None
+
+
+_STATUS_LINE = re.compile(r'^[ \t]*\(?exit(?:[ _]code)?[ \t]*[:=]?[ \t]*(-?\d+)'
+                          r'(?:[ \t]*,[ \t]*no output)?[ \t]*\)?[ \t\r]*$', re.I | re.M)
+_PROMPT_LINE = re.compile(r'(?m)^\(Current directory: .*\$[ \t]*$')
+
+
+def _not_measured(record: dict[str, Any], output: str) -> str:
+    """Why a red-looking run says nothing about any test, or '' when it measured something.
+
+    A usage error, a killed process and a collection error are not N failed tests. A run that
+    reports the outcome of at least one case did measure it.
+    """
+    if _failed_nodes(output) or re.search(r'\b[1-9]\d* (?:passed|failed)\b', output):
+        return ''
+    status, command = _exit_status(record, output), recorded_command(record)
+    if (re.search(r'\bpytest\b', command) or runner_di(command)) and (
+            status in _KILLED_STATUS or re.search(r'(?m)^(?:.*: line \d+: +\d+ )?Killed\b', output)):
+        return 'the process was killed'
+    if _collection_errors(output):
+        return 'the test files could not be collected'
+    if re.search(r'\bpytest\b', command) and _NO_CASE_RAN.search(output):
+        return 'no test ran'
+    # The status of `pytest | grep` is grep's: with nothing printed, no result was seen.
+    if (status and _pytest_run(command) and re.search(r'(?<!\|)\|(?!\|)', command)
+            and not _PROMPT_LINE.sub('', _STATUS_LINE.sub('', output)).strip()):
+        return 'the test output was not shown'
+    return ''
 
 
 _READ_ONLY = ('cd', 'cat', 'head', 'tail', 'sed', 'grep', 'rg', 'ls', 'find', 'wc', 'nl', 'awk',
@@ -444,10 +502,22 @@ def _executed(command: str) -> bool:
     return bool(segments) and not all(_read_only(s) or s[0] in ('submit', 'finish') for s in segments)
 
 
-def _failing_files(output: str) -> list[str]:
-    return sorted({a or b for a, b in re.findall(
+def _failing_files(output: str, command: str, paths: tuple[str, ...]) -> list[str]:
+    """The repository's failing test files; those of a test session run inside a test are not.
+
+    A nested session prints its temporary files like pytest's own. They fall outside the paths the
+    command names, and before the last summary of the only pytest it starts.
+    """
+    if len(re.findall(r'\bpytest\b', command)) == 1:
+        output = re.split(r'(?m)^=+ short test summary info =+[ \t\r]*$', output)[-1]
+    found = {a or b for a, b in re.findall(
         r'(?m)^(?:(?:FAILED|ERROR)\s+(?:collecting\s+)?|_+ ERROR collecting )([^\s:]+\.py)|'
-        r'^([^\s:]+\.py)::\S+\s+(?:FAILED|ERROR)\b', output)})
+        r'^([^\s:]+\.py)::\S+\s+(?:FAILED|ERROR)\b', output)}
+    named = tuple(p.split('::', 1)[0] for p in paths)
+    if any(p.startswith(('/', '..')) or ':' in p for p in named):
+        return sorted(found)  # Reported names are relative to the root: nothing to compare with.
+    # `cd sub && pytest t.py` reports sub/t.py.
+    return sorted(f for f in found if _covers(named, f) or any('/' + p.rstrip('/') + '/' in f'/{f}/' for p in named))
 
 
 def _covers(paths: tuple[str, ...], target: str) -> bool:
@@ -580,6 +650,36 @@ def _only_pre_existing(output: str, failed: int, pre_existing: set[str]) -> bool
     return bool(nodes) and failed <= len(nodes) and not _new_units(nodes, pre_existing)
 
 
+def _base_counts(history: list[dict[str, Any]]) -> set[tuple[tuple[str, ...], tuple[str, ...], tuple[int, int]]]:
+    """(paths, filters, (failed, total)) of the red runs on the original code whose reds are not the work itself."""
+    from kairos.core.proof_runs import on_original_code
+
+    written, request = _patch_writes(history), _request_text()
+    runs = [(recorded_command(record), _case_counts(output), _failed_units(output))
+            for record, base in zip(history, on_original_code(history))
+            if base and not _not_measured(record, output := _clean_output(record))]
+    # The engine's own comparisons: a line cut to its display length no longer names its whole scope.
+    runs += [(entry['line'], tuple(entry['base']), set()) for entry in stato_riproduzione().get('engine_test_runs', ())
+             if entry.get('complete') and len(entry['line']) < _REVIEW_COMMAND_CHARS]
+    return {(run[1], run[2], counts) for command, counts, units in runs
+            if counts and counts[0] and (run := _pytest_run(_running_line(command)))
+            and not _EXITS_EARLY.search(command)
+            and not any(_work_node(unit, written, request) for unit in (*units, *run[1]))}
+
+
+def _same_counts_as_base(command: str, output: str, pre_existing: set[str],
+                         base_counts: set[tuple[tuple[str, ...], tuple[str, ...], tuple[int, int]]]) -> bool:
+    """A run that lists only part of its failures (`| tail -3`), as red as the same run on the original code.
+
+    shortcut: one failure fixed and another added in the unlisted part look the same; the engine's
+    own comparison lists every name and finds it.
+    """
+    run, counts = _pytest_run(_running_line(command)), _case_counts(output)
+    units = _failed_units(output)
+    return bool(run and counts and len(units) < counts[0] and not _EXITS_EARLY.search(command)
+                and (run[1], run[2], counts) in base_counts and not _new_units(units, pre_existing))
+
+
 def _running_line(command: str) -> str:
     """The line that runs a script written by a here-document earlier in the same command.
 
@@ -603,22 +703,43 @@ def _running_line(command: str) -> str:
     return last if last and '<<' not in last else command
 
 
+def _covers_the_reds(entry: dict[str, Any], target: str, output: str, written: list[str]) -> bool:
+    """A run of the same scope with fewer cases still answers for the tests that were red.
+
+    It passes each of them by name, or their test file was written after the red run: its cases are
+    then the current ones. Checks the patch removes from an existing file are reported apart
+    (`regressions`, `removed_check_fact`, `test_edit_fact`).
+    """
+    status = _node_status(output)
+    nodes = entry['nodes']
+    if len(nodes) == entry['failed'] and all(status.get(n) == 'PASSED' for n in nodes):
+        return True
+    inside = '/' if target in ('.', '') else '/' + target.removeprefix('./').strip('/') + '/'
+    return any(inside in f"/{p.replace(chr(92), '/').strip('/')}/" and _TEST_PATH.search(p.replace(chr(92), '/'))
+               for p in written if p)
+
+
 def weakened_evidence(history: list[dict[str, Any]], *, narrowed_only: bool = False) -> str:
     """The widest red run of each test file after the edits stands until a run as wide is green.
 
-    A later green run with a node, -k, --ignore or deselect filter, or with fewer collected cases,
-    does not clear it; the same run red on the stashed base shows the failure is pre-existing.
+    A later green run with a node, -k, --ignore or deselect filter does not clear it, nor does one with
+    fewer collected cases unless it passes the red tests or their file was rewritten since; the same run red on the stashed base shows the failure is pre-existing.
     A run whose failures were all red on the original code counts as green; failures never run on
     the original code are asked for one baseline run, not for a fix.
     ``narrowed_only`` reports only red runs followed by such a narrower green run: a red run left
     as the latest status of its scope is not weakened scope.
     """
-    from kairos.core.proof_runs import on_original_code
+    from kairos.core.proof_runs import on_original_code, recorded_edits
 
     pre_existing, measured, covered = _base_results(history)
+    base_counts = _base_counts(history)
+    measured_files = {node.split('::', 1)[0] for node in measured}
+    writes = recorded_edits(history)
     widest: dict[str, dict[str, Any]] = {}
+    runs = _patched_runs(history)
+    written, request = _patch_writes(history), _request_text()
     edited = False
-    for record, base in zip(history, on_original_code(history)):
+    for index, (record, base) in enumerate(zip(history, on_original_code(history))):
         edited = edited or not base
         command = recorded_command(record)
         if not edited or not _executed(command):
@@ -628,8 +749,19 @@ def weakened_evidence(history: list[dict[str, Any]], *, narrowed_only: bool = Fa
         counts = _case_counts(output)
         total = counts[1] if counts else 0
         red = _red(output, counts)
-        if red and not base and _only_pre_existing(output, counts[0] if counts else 1, pre_existing):
+        # A file that cannot be collected is a red only next to its own result on the original code.
+        if red and _not_measured(record, output) and not any(
+                unit.split(' (', 1)[0] in measured_files for unit in _new_units(_collection_units(output), pre_existing)):
+            continue
+        if red and not base and (_only_pre_existing(output, counts[0] if counts else 1, pre_existing)
+                                 or _same_counts_as_base(command, output, pre_existing, base_counts)):
             red = False
+        if red and runs[index]:
+            tree, (scope, _, reds, *_) = runs[index]
+            # Every failure named, and each one green on the same tree: unstable tests, not the change.
+            if counts and len(reds) == counts[0] and all(
+                    not _work_node(n, written, request) and _passed_on(tree, n, runs, (scope, counts)) for n in reds):
+                red = False
         run = _pytest_run(command)
         if run is None:
             # Outside pytest only a run that counts its cases can be compared by width.
@@ -652,10 +784,10 @@ def weakened_evidence(history: list[dict[str, Any]], *, narrowed_only: bool = Fa
         _, paths, filters = run
         if red and not base:
             nodes = _failed_nodes(output)
-            for target in _failing_files(output) or [p.split('::', 1)[0] for p in paths] or ['.']:
+            for target in _failing_files(output, command, paths) or [p.split('::', 1)[0] for p in paths] or ['.']:
                 if total >= widest.get(target, {}).get('total', -1):
                     widest[target] = {'total': total, 'failed': counts[0] if counts else 1,
-                                      'command': command, 'run': run,
+                                      'command': command, 'run': run, 'index': index,
                                       'nodes': sorted(n for n in nodes if n.split('::', 1)[0] == target)}
             continue
         for target, entry in list(widest.items()):
@@ -663,7 +795,8 @@ def weakened_evidence(history: list[dict[str, Any]], *, narrowed_only: bool = Fa
                 continue
             same = (paths, filters) == entry['run'][1:]
             covers = (not filters and _covers(paths, target)) or same
-            if not covers or (paths == entry['run'][1] and total < entry['total']):
+            if not covers or (paths == entry['run'][1] and total < entry['total'] and not _covers_the_reds(
+                    entry, target, output, [p for edit in writes[entry['index'] + 1:index] for p in edit or ()])):
                 if not red and not base and _covers(tuple(p.split('::', 1)[0] for p in paths), target):
                     entry['narrowed'] = True
                 continue
@@ -789,17 +922,25 @@ def regressions(history: list[dict[str, Any]]) -> list[str]:
 
     passed_on_base: set[str] = set()
     active_on_base: set[str] = set()
+    red_on_base: set[str] = set()
+    runs = _patched_runs(history)
+    last_red: dict[str, tuple[int, Any]] = {}
     with_patch: dict[str, str] = {}
     # `pytest -q` prints no PASSED line: two complete runs of the same scope compare their failures.
     failed_on_base: dict[tuple[str, tuple[str, ...]], set[str]] = {}
     failed_with_patch: dict[tuple[str, tuple[str, ...]], set[str]] = {}
-    for record, base in zip(history, on_original_code(history)):
+    for patched, record, base in zip(runs, history, on_original_code(history)):
         if not _executed(recorded_command(record)):
             continue
         output = _clean_output(record)
         statuses = _node_status(output)
         scope = _pytest_run(recorded_command(record))
         counts = _case_counts(output)
+        reds = _failed_units(output)
+        if base:
+            red_on_base |= reds
+        elif patched:
+            last_red.update({node: (patched[0], (scope, counts)) for node in reds})
         if (scope and not scope[2] and counts and not _EXITS_EARLY.search(recorded_command(record))
                 and len(units := _failed_units(output)) == counts[0]):
             if base:
@@ -829,9 +970,68 @@ def regressions(history: list[dict[str, Any]]) -> list[str]:
     written, request = _patch_writes(history), _request_text()
     failing |= {n for scope, units in failed_with_patch.items() if scope in failed_on_base
                 for n in _new_units(units, failed_on_base[scope]) if not _work_node(n, written, request)}
+    # Red and green on the same files: an unstable test, not an effect of the change.
+    failing = {n for n in failing if not (n in red_on_base and not _work_node(n, written, request))
+               and not (n in last_red and _passed_on(last_red[n][0], n, runs, last_red[n][1]))}
     failing = (failing | _engine_regressions(history)) - removed
     return sorted(failing | (_vanished(history, passed_on_base) - removed)
                   | (excluded if not _requested_test_exclusion() else set()))
+
+
+def _tree_revisions(history: list[dict[str, Any]]) -> list[int]:
+    """A number per record that grows whenever the command may change the repository's files.
+
+    Scratch files outside the repository and a stash brought back leave the same tree.
+    """
+    from kairos.core.proof_runs import _MOVES_THE_BASE, _WINDOWS_TEMP, recorded_edits
+
+    revisions, tree = [], 0
+    for record, paths in zip(history, recorded_edits(history)):
+        writes = paths is not None and not _restores_stash_only(record) and not (
+            paths and all(p.startswith('/tmp/') or _WINDOWS_TEMP.search(p) for p in paths))
+        if writes or _MOVES_THE_BASE.search(re.sub(r'\bgit\s+stash\b[^\n;&|]*', '', recorded_command(record))):
+            tree += 1
+        revisions.append(tree)
+    return revisions
+
+
+def _patched_runs(history: list[dict[str, Any]]) -> list[tuple[int, Any] | None]:
+    """Per record: the revision of the tree and what the run reported; None on the original code or when nothing ran."""
+    from kairos.core.proof_runs import on_original_code
+
+    found: list[tuple[int, Any] | None] = []
+    for tree, record, base in zip(_tree_revisions(history), history, on_original_code(history)):
+        command = recorded_command(record)
+        if base or not _executed(command):
+            found.append(None)
+            continue
+        output = _clean_output(record)
+        found.append((tree, (_pytest_run(command), _case_counts(output), _failed_units(output), _node_status(output),
+                             bool(re.search(r'\b\d+ (?:skipped|deselected)\b', output)))))
+    return found
+
+
+def _passed_on(tree: int, node: str, runs: list[tuple[int, Any] | None], red: Any) -> bool:
+    return any(run and run[0] == tree and _passes(node, run[1], red) for run in runs)
+
+
+def _passes(node: str, run: Any, red: Any) -> bool:
+    """The run passed `node`: by name, or as a run that covers it and does not count it among its reds."""
+    scope, counts, reds, statuses, skips = run
+    if node in statuses:
+        return statuses[node] == 'PASSED'
+    if not scope or not counts or not counts[1] or len(reds) != counts[0] or node in reds:
+        return False
+    if any('::' not in f for f in scope[2]):
+        return False  # -k, -m, --deselect: which cases ran is unknown.
+    red_scope, red_counts = red
+    if red_scope and red_counts and scope[1:] == red_scope[1:] and counts[1] < red_counts[1]:
+        return False  # The same run with fewer cases: this one may be gone.
+    # With skipped cases only the same command with as many executed cases shows that this one ran.
+    if skips and not (red_scope and red_counts and scope == red_scope and counts[1] == red_counts[1]):
+        return False
+    return not scope[1] or any(node == p or node.startswith((p + '[', p + '::')) or (
+        '::' not in p and _covers((p,), node.split('::', 1)[0])) for p in scope[1])
 
 
 def _vanished(history: list[dict[str, Any]], passed_on_base: set[str]) -> set[str]:
@@ -1343,9 +1543,9 @@ _NOT_PROSE = re.compile(r'\s*(?:#|[-*+]\s|\d+[.)]\s|>|\|)')
 _DIFF_LINES_SHOWN = 300
 _DIFF_LINE_CHARS = 160
 
-# POSIX sh on the client: tracked changes and new non-ignored files, zero context lines.
-# Without git, or outside a repository, the probe states it in one marker line instead of
-# exiting 127 with no output: the judge read that silence as «no evidence» (video task, 22/12).
+
+
+
 NO_REPOSITORY = '[kairos] no-repository:'
 DELIVERY_DIFF_PROBE = (
     'if ! command -v git >/dev/null 2>&1; then echo "' + NO_REPOSITORY + ' git is not installed"; '
@@ -1767,10 +1967,13 @@ def registra_riproduzione(job: dict[str, Any], arguments: dict[str, Any], output
 def lacuna_riproduzione(job: dict[str, Any]) -> str:
     """A model verdict cannot replace a failing baseline and the same passing check."""
     record = job.get('completion_reproduction', {})
-    from kairos.core.proof_runs import reproduction_pair
+    from kairos.core.proof_runs import required_reproduction, reproduction_pair
 
     pair = reproduction_pair(job.get('completion_history', []))
     if pair['red_on_original'] and pair['last_source_edit']:
+        pair = required_reproduction(pair)
+        if not pair['red_on_original']:
+            return ''  # Only scripts: the judge reads their outcomes.
         # The check that failed on the original code is the reproduction (external-task: scripts, not runners).
         if (pair['passing_after_last_edit'] or pair['changed_after_red']) and not pair['failing_after_last_edit']:
             return ''

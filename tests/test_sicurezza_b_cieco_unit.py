@@ -28,7 +28,7 @@ from test_sicurezza_cieco_unit import AUTH, MODEL, _client, _post, _small_body
 MOTORE = Path(__file__).resolve().parents[1]
 PUBLIC_UPSTREAM = "Upstream model error"
 SECRET_HOST = "10.77.0.9:8088"
-SECRET_PATH = "/home/operator/secret-backend/config.yaml"
+SECRET_PATH = "/srv/users/operator/secret-backend/config.yaml"
 SECRET_KEY = "sk-" + "Z" * 32
 SECRET_MODEL = "secret-backend-model-q4"
 SECRET_EVENT = "router.secret_internal_event"

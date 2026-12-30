@@ -129,8 +129,8 @@ def note_request(
     if not chain:
         return None
     desired = chain[0]
-    # 29/09: con le catene tutte su qwen3.6 il «cervello da programmatore» era
-    # lo stesso modello di casa, e Kairos chiedeva il permesso di non cambiare niente.
+
+
     if desired == _home_model():
         return None
     current = _utc(now)

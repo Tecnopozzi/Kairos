@@ -202,11 +202,11 @@ def connect(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")   # questa si', e' per connessione
     except sqlite3.Error as exc:
-        # ⛔ Il 19/09 questa riga non citava MAI il messaggio vero dell'eccezione
-        # (`disk I/O error` vs `database is locked` sono errori diversi con
-        # cause diverse): tre teatrini morti e zero indizi su QUALE fosse.
-        # Il thread conta perche' il sospetto e' un Future del SHARED_POOL mai
-        # atteso: l'eccezione si perde li', e questa e' l'unica riga che resta.
+
+
+
+
+
         logger.error("DB cannot be opened [%s] (%s): %s — %s",
                       threading.current_thread().name, exc, path, _diagnosi(path))
         raise

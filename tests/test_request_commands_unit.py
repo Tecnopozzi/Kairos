@@ -110,6 +110,10 @@ _NOT_COMMANDS = {
     'yaml': '```\nimage: redis:7\nports:\n  - "6379:6379"\nurl: http://db:5432/app\n```',
     'json': '```\n{"url": "http://db:5432/app"}\n```',
     'ratio': '```\nratio 16:9\n```',
+    'CI log link alone in a block': '```console\nhttps://ci.example.org/acme/app/runs/77/job/12#step:3:21\n\npip install app\n```',
+    'doc link after a pipe in a log': '```\nFailure: bad value. | https://docs.example.org/configuration.html#values\n```',
+    'other address alone in a block': '```\npostgresql://db:5432/app\n```',
+    'help line with a label': "```\nDatabase URL: Example postgresql://[user]:[password]@localhost:5432/[name]\n```",
     'port mapping is not an address': '```\ndocker run -p 8080:80 nginx\n```',
 }
 
@@ -128,6 +132,31 @@ def test_commands_with_a_network_address_still_count():
     assert '`git clone alice@box:/srv/repo.git` was never run in any form' in facts
     assert '`curl -fsS http://box:9000/` was never run in any form' in facts
     assert '`/usr/bin/wget http://box:9000/a` was never run in any form' in facts
+
+
+@pytest.mark.parametrize('address', [
+    'bob@node:/data/proj', 'http://localhost:8080/health', 'http://127.0.0.1:8080/', 'http://[::1]:8080/'])
+def test_an_address_alone_in_a_block_counts_as_user_host_path_or_on_this_machine(address):
+    rows = judge.request_commands(f'Then I open:\n\n```\n{address}\n```', [])
+    assert [addresses for _, _, addresses in rows] == [[address]]
+
+
+def test_a_header_ending_in_a_colon_is_not_a_label():
+    rows = judge.request_commands("I run:\n\n```\ncurl -H 'X-Empty:' http://localhost:8080/\n```", [])
+    assert [addresses for _, _, addresses in rows] == [['http://localhost:8080/']]
+
+
+def test_a_link_shown_alone_is_never_ordered_and_a_command_still_is(monkeypatch):
+    from kairos.core import client_tools, router_engine
+
+    monkeypatch.setattr(router_engine, '_client_probe', lambda command: '[kairos] host ci.example.org unresolved\n')
+    monkeypatch.setattr(client_tools, 'active', lambda: client)
+    for line, ordered in (('https://ci.example.org/job/12#step:3:21', False),
+                          ('curl https://ci.example.org/job/12', True),
+                          ('git clone https://ci.example.org/app.git', True)):
+        client = client_tools.ClientBridge(tools=[])
+        gap = router_engine._request_command_gap(f'It fails:\n\n```\n{line}\n```', [_run('pytest -q')])
+        assert bool(gap) is ordered, line
 
 
 def test_the_facts_reach_the_judge_once_per_task(monkeypatch):

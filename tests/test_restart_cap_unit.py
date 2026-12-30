@@ -39,7 +39,7 @@ def _register(registries) -> None:
     ))
 
 
-def _run(monkeypatch, clean_registries, cap: int, stato=None) -> tuple[str, list[str]]:
+def _run(monkeypatch, clean_registries, cap: int, stato=None, *, instructions=None, request="Fix the program in app.py.", verdict="I am not sure.") -> tuple[str, list[str]]:
     """Free policy, no step budget, no deadline; the judge never writes a readable OUTCOME."""
     from kairos.core import guardia_uscita
     from kairos.core.router_engine import _ANALISI_DEMIURGO
@@ -65,6 +65,8 @@ def _run(monkeypatch, clean_registries, cap: int, stato=None) -> tuple[str, list
         if name == "C:demiurgo" and system.startswith(_ANALISI_DEMIURGO[:40]):
             return "KIND: code fix\nCONTEXT: none\nUSER: none"
         if name == "C:dedalo":
+            if instructions is not None:
+                instructions.append(_instruction)
             guardia_uscita.registra_stato_lavoro("dedalo", "app.py", True)
             guardia_uscita.registra_run("dedalo", "", [{
                 "nome": "pytest", "risultato": f"exit_code=1\nFAILED test_app.py::t{len(phases)}",
@@ -72,11 +74,11 @@ def _run(monkeypatch, clean_registries, cap: int, stato=None) -> tuple[str, list
             }])
             return "SUMMARY: app.py changed, test still red"
         if name == "C:demiurgo":
-            return "I am not sure."
+            return verdict
         return "final answer"
 
     reply = esegui_turno(
-        guscio_a="A", contesto="B", coda_volatile="ORA", richiesta="Fix the program in app.py.",
+        guscio_a="A", contesto="B", coda_volatile="ORA", richiesta=request,
         prompt_empatico="D", sovracontesto="", cappello_c="C", cappello_d="D", esecutore=executor,
         daimon_disponibili={"dedalo": "HAT-DEDALO", "demiurgo": "HAT-DEMIURGO"},
         daimon_eredita_ab=True, stato=stato,
@@ -198,3 +200,22 @@ def test_reopened_router_keeps_counting_restarts_of_the_client_turn(monkeypatch,
     assert bridge.completion_state.get("restart_cap_spent")
     assert rounds == 4 + 1
     assert "4 corrective restarts" in reply
+
+
+@pytest.mark.parametrize(("e5", "task_request", "expected"), [
+    (False, "Fix app.py; you have 2 hours.", False),
+    (True, "Fix app.py.", False),
+    (True, "Fix app.py; you have 2 hours.", True),
+])
+def test_external_search_after_two_rejections_requires_e5_and_explicit_long_task(
+    monkeypatch, clean_registries, e5, task_request, expected,
+):
+    from kairos.core.router_engine import _CERCA_FUORI
+
+    monkeypatch.setattr(config, "METODO_E5", e5)
+    instructions = []
+    _run(monkeypatch, clean_registries, 2, instructions=instructions, request=task_request,
+         verdict="OUTCOME: NOT DONE\nSIGNAL: failing tests\nHYPOTHESIS: fix missing\nDEDALO_TASK: Fix app.py.")
+    assert len(instructions) == 3
+    assert all(_CERCA_FUORI not in task for task in instructions[:2])
+    assert (_CERCA_FUORI in instructions[2]) is expected

@@ -88,17 +88,17 @@ def _strip(outbound: OutboundMessage, ctx: UserContext) -> OutboundMessage:
 register_hook("transform_output", _strip, priority=5)
 
 
-# ── Marcatore nudo rimasto in mano a nessuno ────────────────────────────────
-# Visto il 10/08 sul banco reale: alla domanda «E quella prima?» l'utente si è
-# preso come TUTTA la risposta `[recupera_discorso]` — il nome di un tool di L1
-# scritto come testo invece di essere chiamato. `ripulisci` non lo prendeva:
-# guarda gli artefatti in `<...>`, questo è in `[...]`.
-# Gira per ULTIMO di proposito: se un hook riconosce il marcatore (i marker veri
-# come [GENERA_FILE] hanno il loro), a questo punto l'ha già consumato. Quel che
-# resta è protocollo sfuggito, e all'utente non ci deve arrivare.
-# Una riga sola fatta di `[marcatore]` si toglie anche in mezzo al testo. La
-# forma `<parola>` solo se e' TUTTA la risposta: in mezzo al testo e' un tag
-# HTML (`<html>`, `<body>`), e toglierlo rompeva il codice (review 25/09, n.5).
+
+
+
+
+
+
+
+
+
+
+
 _MARCATORE_NUDO = re.compile(
     r"^[ \t]*\[([a-z][a-z0-9_]{2,40})\][ \t]*$",
     re.IGNORECASE | re.MULTILINE,
@@ -207,17 +207,17 @@ def textual_tool_calls(text: str, tools: list[dict]) -> list[dict[str, Any]]:
         raise RuntimeError('Unusable textual tool protocol')
     return calls
 
-# Tool call scritte come TESTO nella forma `call:nome{...}`, anche una in fila
-# all'altra. Viste il 12/08 sul banco dei tempi col motore a gusci:
-#   call:document_find{query: "gas"}call:document_find{query: "luce"}
-# arrivava all'utente come se fosse la risposta. `ripulisci` non le prendeva:
-# guarda i marcatori in <...>, e `_TOOL_INVOCATION` vuole le parentesi tonde.
-# ⚠️ Il prefisso `call:` e' OPZIONALE dal 03/09: misurato sul banco dei dati
-# catastali, il modello ha consegnato all'utente
-#   cerca_conversazioni{testo:<|"|>particella<|"|>}
-# cioe' il NOME NUDO piu' le graffe, coi delimitatori del chat template
-# dentro. Senza `call:` la regex non lo prendeva. Il nome deve combaciare con
-# uno strumento REGISTRATO, o «bagno{80x120}» diventerebbe protocollo.
+
+
+
+
+
+
+
+
+
+
+
 _CALL_TESTUALE = re.compile(
     r"(?:call\s*:\s*)?(?P<nome>[A-Za-z_][\w.-]*)\s*\{[^{}]*\}",
     re.IGNORECASE,
@@ -228,22 +228,22 @@ _MARCATORE_CON_ARGOMENTI = re.compile(
     re.IGNORECASE,
 )
 
-# Stessa cosa ma con i DUE PUNTI invece dell'`=`, ed eventualmente su più righe:
-#   [daimon_archiviatore: {richiesta: "L'utente ha detto 'Fatto'"}]
-# Visto il 18/08 quando la rete di riserva delle briciole rifà il turno senza
-# strumenti: il modello detta la chiamata invece di farla, e senza `=` il regex
-# sopra non la prendeva. A priorita' 900 i marcatori VERI sono gia' stati
-# consumati dai loro hook (25-50), quindi quel che resta e' protocollo sfuggito.
+
+
+
+
+
+
 _MARCATORE_DUE_PUNTI = re.compile(
     r"[\[<](?P<nome>[a-z][a-z0-9_]{2,40})\s*:\s*[^\]>]*[\]>]",
     re.IGNORECASE | re.DOTALL,
 )
 
-# Etichetta di piu' parole TUTTE MAIUSCOLE, sempre coi due punti:
-#   [VERIFICATO CON GOOGLE: Marco Ferrante "..." libro]
-# Collaudo 26/09 (c5_g3): apriva la risposta, e il regex sopra non la prendeva
-# perche' il nome non ammette spazi. Solo maiuscole, di proposito: «[vedi sotto:
-# ...]» scritto da una persona resta testo.
+
+
+
+
+
 _ETICHETTA_MAIUSCOLA = re.compile(
     r"\[(?P<nome>[A-Z][A-Z_]{2,}(?:\s+[A-Z_]+){1,4})\s*:[^\]\n]*\]"
 )
@@ -319,22 +319,22 @@ def _marcatore_orfano(outbound: OutboundMessage, ctx: UserContext) -> OutboundMe
 register_hook("transform_output", _marcatore_orfano, priority=900)
 
 
-# ── I marcatori del motore a gusci non arrivano MAI all'utente ─────────────
-# Il Guscio C delega e si coordina scrivendo RIGHE: `PASSO A <daimon>:`,
-# `RIASSUNTO:`, `ALTRO DISCORSO:`, `CHIEDO:`, `DISCORSO:`, `RIPESCA:`. Il motore
-# le consuma. Quando non ci riesce — forma storta, percorso di ripresa, marcatore
-# emesso dove non era atteso — la riga esce e l'utente si prende il protocollo.
-#
-# Misurato tre volte in tre giorni, e chiuso tre volte in tre punti diversi:
-# nella ripresa (02/09), sulla forma `PASSO AL` (02/09, 21 turni persi in
-# produzione), e di nuovo in un turno normale il 03/09 (`ALTRO DISCORSO: numero
-# di particella` consegnato all'utente). Chiuderlo caso per caso non basta:
-# questa e' la rete finale, e sta a valle di tutto.
-#
-# ⚠️ Toglie SOLO righe intere che iniziano col marcatore: una frase che contiene
-# «passo all'archiviatore» in mezzo al discorso e' italiano, non protocollo.
-# ⚠️ Se dopo la pulizia non resta niente, l'utente non deve ricevere il vuoto:
-# si degrada sulla frase onesta, come fa `_marcatore_orfano`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 _RIGHE_DI_PROTOCOLLO = re.compile(
     r"^\s*(?:"
     r"PASSO\s+A\s+(?:RISPONDERE\s+IO|NESSUNO)\b[^:\n]*$"
@@ -347,8 +347,8 @@ _RIGHE_DI_PROTOCOLLO = re.compile(
     r"|(?-i:HANDOFF)(?:\s+TO)?\s+[^:\n]+:"
     r"|(?-i:SUMMARY|ASK|THREAD|NEW\s+THREAD|OTHER\s+THREAD|RECALL):"
     r"|(?-i:OUTCOME|SIGNAL|HYPOTHESIS|DEDALO_TASK|ANSWER|GOAL|WHEN\s+DONE|INSTRUCTIONS):"
-    # 17/10 (arena, GAIA 20): il contributo di un daimon senza strumenti arrivava all'utente cosi' com'era,
-    # «[navigatore] [nessuno strumento usato: il lavoro descritto qui NON e' stato fatto]»
+
+
     r"|\[[\w\-]+\]\s*\[(?:nessuno\s+strumento|no\s+tool)"
     r").*$",
     re.IGNORECASE | re.MULTILINE,

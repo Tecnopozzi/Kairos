@@ -8,6 +8,10 @@ that tests really ran, and refusing to call a task done while it is still
 red. Tools stay on the client side: when the model wants to run a command,
 the engine returns a normal `tool_calls` answer and the client executes it.
 
+Measured: Claude Opus 5.5 on the Terminal-Bench 2.1 task `video-processing`
+passed 0 runs out of 5 on its own and 4 out of 5 inside Kairos (engine 0.1.1),
+run by run in [the appendix](appendix/opus-5.5-video-processing/README.md).
+
 - Package name: `kairos-engine`; Python import: `kairos`.
 - Built on [Agno](https://docs.agno.com).
 - Runs on Linux, macOS and Windows. Python 3.12 or later.
@@ -51,7 +55,7 @@ server the engine forwards to.
 | `KAIROS_OPENAI_HOST`, `KAIROS_OPENAI_PORT` | Listen address. Default `127.0.0.1:9201`. |
 | `KAIROS_PROJECT_DIR` | Where the engine keeps `.env`, `config/` and its runtime data. Default: `~/.local/share/kairos` (`%LOCALAPPDATA%\kairos` on Windows). |
 | `KAIROS_DATA_DIR` | Runtime data (SQLite DB, logs, traces). Default: `$KAIROS_PROJECT_DIR/data`. |
-| `KAIROS_CONTESTO_TOKEN` | Context window to use, in tokens. By default the engine reads it from the model server (`context_length`, `max_model_len`, or `/props` of llama-server); set this if the server declares nothing or to use less than it declares. |
+| `KAIROS_CONTESTO_TOKEN` | Context window to use, in tokens. By default the engine reads it from the model server (`context_length`, `max_model_len`, `/props` of llama-server, `/api/ps` of Ollama, `/api/v0/models` of LM Studio); set this if the server declares nothing or to use less than it declares. |
 | `KAIROS_OPENAI_MAX_BODY_BYTES` | Largest request body accepted; larger ones get HTTP 413. Default 8 MiB. |
 | `KAIROS_OPENAI_CACHE_MAX_BYTES` | Memory cap of the conversation cache; the oldest idle conversations are dropped first. Default 64 MiB. |
 | `KAIROS_REGISTRO` | Production log of model calls under `$KAIROS_DATA_DIR/registro`: prompts and answers, with known keys and secret-looking values masked, kept `KAIROS_REGISTRO_ORE` hours (default 24). On by default; `0` turns it off. |
@@ -92,6 +96,30 @@ command also stops at start when `KAIROS_SICUREZZA` would refuse every call to
 a declared id (`blindato`, or `protetto` without a PII filter). Each case
 prints a one-line message. Unset, the endpoint serves the `localrouter:`
 catalog only.
+
+## Model servers
+
+Tested on 29/12/2026 with the same 0.5B GGUF model on each server, CPU only,
+without `KAIROS_CONTESTO_TOKEN`:
+
+| | llama-server b13793 | Ollama 0.40.26 | LM Studio (llmster 0.1.6-1) |
+|---|---|---|---|
+| Chat, stream, `/v1/models` | yes | yes | yes |
+| Tool turn through the whole engine, 16,384-token window | yes | yes, since 0.1.5 | yes, since 0.1.5 |
+| Context window read from the server | yes, `/props` | yes, `/api/ps`, since 0.1.5 | yes, `/api/v0/models`, since 0.1.5 |
+| 5,780-token chat on a 4,096 window | trimmed by the engine to 3,176 | trimmed by the engine to 3,176 | trimmed by the engine to 3,176 |
+| Prompt cache reported (`cached_tokens`) | yes | yes | no |
+
+Ollama and LM Studio declare the window only of a model already in memory: before
+the first chat the engine loads it with a one-token request. Their default windows
+are small (4,096 and 8,192 here). A turn with tools did not fit in 8,192 tokens
+on LM Studio or llama-server, nor in 4,096 on Ollama: the engine stops with
+`contesto insufficiente` in its log. Give them at least 16,384
+(`OLLAMA_CONTEXT_LENGTH=16384 ollama serve`, `lms load MODEL -c 16384`).
+
+A server that declares no window is taken as 65,536 tokens, and the engine log says
+so at startup: set `KAIROS_CONTESTO_TOKEN` to the real one.
+The full engine was developed and raced on llama-server.
 
 ## Start
 
@@ -173,6 +201,8 @@ client's shell.
 - [Using as an endpoint](docs/USING_AS_ENDPOINT.md): start, configure and call the OpenAI-compatible endpoint, with its limits.
 
 ## Experiments
+
+- [GPT-6.3 Astra on Terminal-Bench 2.1 `configure-git-webserver`](appendix/gpt-6.3-astra-configure-git-webserver/README.md): all development runs, probes, engine versions and the final paper comparison, with a reproducible harness.
 
 - [Try it yourself](examples/README.md): five proofs you can run with your own model or key, one command for all.
 - [Opus 5.5 on Terminal-Bench 2.1 `video-processing`](appendix/opus-5.5-video-processing/README.md): the same model, bare and inside Kairos, measured run by run.

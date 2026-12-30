@@ -26,22 +26,22 @@ rifiuto_segnaposto = _components.component('pii_locale', _placeholders).rifiuto_
 logger = logging.getLogger("kairos.scrivi_codice")
 
 
-# ═════════════════════════════════════════════════════════════════
-# Scrivere codice col PROPRIO modello, non con una CLI di qualcun altro
-# ═════════════════════════════════════════════════════════════════
-#
-# ⛔ Fino al 17/09 `esegui_task` appaltava tutto a `codex exec`, e senza quella
-# CLI rispondeva «codex CLI non trovata sul server».
-#
-# Il caso che lo ha bocciato e' quello vero, detto dall'admin: **un utente non ha
-# codex ne' nient'altro installato**. Il nipote gli ha scaricato la repo, l'ha
-# installata e gli ha detto «nonno, provalo». Su quella macchina c'e' Kairos e
-# basta — quindi un dedalo che dipende da una CLI esterna non e' un dedalo
-# imperfetto: e' un dedalo che non esiste.
-#
-# Adesso il codice lo scrive il modello del dedalo (catena `daimon:dedalo:codice`,
-# oggi `qwen3.6-35b-a3b`), e la sua misura c'e': external-task external-task, 225 problemi
-# ufficiali, 19,1% contro l'8,0% di gemma (`REFERTO_external-task_external-task.md`).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #: File interi fra marcatori. ⚠️ NON JSON: il codice dentro una stringa JSON va
 #: sfuggito, e un modello che sbaglia una virgoletta perde tutto il file. I
@@ -127,11 +127,11 @@ def contesto_progetto(p: Path, tetto: int = 24_000) -> str:
     riempirlo di file irrilevanti fa scrivere peggio. Prima i file piu' piccoli:
     a parita' di spazio ne entrano di piu', e i giganti sono quasi sempre dati.
     """
-    # Ogni sorgente di testo, qualunque linguaggio (03/10, codex: con la lista
-    # .py/.md/... lo scrittore vedeva vuoto ogni progetto Java, JS, C++, Rust).
-    # Fuori le cartelle di dipendenze e di build: in un progetto vero sono
-    # migliaia di file che non sono del progetto.
-    # ponytail: elenco fisso di nomi comuni; un .gitignore letto sarebbe piu' preciso.
+
+
+
+
+
     file = sorted(
         (f for f in p.rglob("*")
          if f.is_file()
@@ -203,12 +203,12 @@ def scrivi_col_modello(p: Path, istruzioni: str, *,
             f'{istruzioni}'
         )
     )
-    # Schema del 30/09: dentro un turno lo scrittore riprende il materiale della
-    # fase e la stessa testa di strumenti, e mette le sue regole in fondo. Fuori
-    # dal motore resta A piu' le regole (banco 28/09: senza A raffreddava lo slot).
-    # Le regole per ultime, e chi e': dentro un turno lo scrittore vede tutto il
-    # lavoro, e senza questa riga rispondeva come Kairos («non posso scrivere
-    # file, passo a Dedalo») invece che coi blocchi (external-task del 30/09).
+
+
+
+
+
+
     system, prompt, ctx = gusci.chiamata_in_fondo(
         _COME_SI_RISPONDE + _SOLO_FILE, prompt, istruzioni_dopo=True,
     )
@@ -216,9 +216,9 @@ def scrivi_col_modello(p: Path, istruzioni: str, *,
     if ctx is not None and llm.complete_role_accetta_testa():
         testa = {"tools": context.strumenti_di_testa(ctx), "tool_choice": "none"}
         if messaggi_prima is not None:
-            # R11: come Dedalo, o il server rifa' la testa e la cache cade ad A
-            # (01/10: 9.720 riusati invece di ~11.000). Misurato: senza
-            # tool_choice lo scrittore in continuazione scrive i file 3 su 3.
+
+
+
             del testa["tool_choice"]
     diagnostica: dict[str, str] = {}
     continuazione = (
@@ -295,20 +295,20 @@ def risolvi_percorso_file(
     Le consegne con percorso esplicito possono invece creare file nuovi.
     """
     rel = percorso.strip().translate(_SPORCIZIA_PERCORSO).strip()
-    # Il modello ripete spesso il percorso assoluto della consegna: se sta
-    # dentro il progetto vale come relativo (external-task del 30/09: rifiutato, il
-    # file restava lo stub).
-    # is_absolute e non startswith("/"): su Windows e' «C:\\…» (review 01/10, D11).
+
+
+
+
     if Path(rel).is_absolute() and Path(rel).resolve().is_relative_to(p.resolve()):
         rel = Path(rel).resolve().relative_to(p.resolve()).as_posix()
-    # Il modello ripete a volte il nome del progetto davanti al file
-    # («go-bottle-song/bottle_song.go»): il file finiva in una sottocartella
-    # e quello vero restava lo stub (scatola nera, external-task 01/10).
+
+
+
     if rel.startswith(f"{p.name}/") and not (p / p.name).is_dir():
         rel = rel[len(p.name) + 1:]
-    # 08/10, run of 225: «<exercise>/check.cpp», with the EXERCISE name in front
-    # (only part of the project name): the file landed in a new subfolder and
-    # Dedalo recompiled the old one in the root 5 times.
+
+
+
     primo, _, resto = rel.partition("/")
     parole_progetto = "-" + "-".join(re.split(r"[-_]", p.name.casefold())) + "-"
     parole_primo = "-" + "-".join(re.split(r"[-_]", primo.casefold())) + "-"
@@ -331,9 +331,9 @@ def risolvi_percorso_file(
     ):
         logger.warning("dedalo: path refused from the model: %r", rel)
         return None
-    # Solo il nome, e nel progetto c'e' UN file con quel nome altrove: e' quello
-    # (scatola nera 02/10: «Transpose.java» nella radice, lo stub
-    # in src/main/java restava intatto). Un fatto che il codice sa (R8).
+
+
+
     if "/" not in rel and not (p / rel).exists():
         # ponytail: rglob su tutto il progetto, lento con node_modules enormi; potare le cartelle se pesa.
         esclusi = _FUORI if da_prosa else {".git", ".cestino_dedalo"}
@@ -374,8 +374,8 @@ def scrivi_file(p: Path, percorso: str, contenuto: str, *, contesto: str | None 
     nuovo = not dest.exists()
     dest.write_text(contenuto, encoding="utf-8")
     if nuovo and (p / ".git").is_dir():
-        # 09/10, review codex: rm toglie solo i file che Dedalo ha CREATO, registrati
-        # qui (dentro .git: non entra nel progetto ne' nei diff).
+
+
         with open(p / ".git" / "kairos_dedalo_creati", "a", encoding="utf-8") as f:
             f.write(rel + "\n")
     return rel

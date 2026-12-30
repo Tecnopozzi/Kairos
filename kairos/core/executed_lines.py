@@ -6,7 +6,7 @@ on PYTHONPATH that records which changed lines run, in the check and in the Pyth
 Three results: executed (True), measured and never executed (False), not measured (None). Only False
 is a fact; anything the tracer cannot vouch for is None.
 
-Windows ceilings (docs/GOTCHA_5060.md): the probe is POSIX sh, so a PowerShell/cmd client gets none;
+Windows ceilings (the client shell command-length limit): the probe is POSIX sh, so a PowerShell/cmd client gets none;
 in Git Bash the tracer is seen by a native Python only (PYTHONPATH with ';'), not by an MSYS one; a
 probe above the client's command limit is not sent. All three are «not measured».
 """

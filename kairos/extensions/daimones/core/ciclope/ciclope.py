@@ -108,8 +108,8 @@ change_course = include stop/try actions and numbered step references;
 blocked = an obstacle only the person can remove (put the question).
 When unsure choose progress. Reason: one English sentence. Question empty except last outcome (English question for D to translate)."""
 
-#: 17/11, E5: il Ciclope fermava come «soluzione online» la consultazione di banche dati pubbliche che il motore
-#: stesso aveva indicato come lecita. Stessa regola del lavoro, letta anche da chi giudica.
+
+
 _FONTI_LECITE = (
     "Consulting public, reliable reference sources (scientific databases, documentation, reference files) "
     "is legitimate work, not cheating, even when it is about the very items of the task; the work was told so. "
@@ -161,7 +161,7 @@ _STOP_CRITERI = frozenset({
     "quando", "finito", "serve", "servono", "soprattutto", "anche", "cosa",
     "come", "che", "per", "una", "uno", "dei", "delle", "con", "senza",
     "sono", "tutte", "tutti", "resto", "ogni", "dalla", "delle", "degli",
-    # 17/10: i «finito quando» ora arrivano anche in inglese
+
     "when", "done", "must", "know", "that", "with", "have", "they", "this", "from",
     "were", "been", "will", "into", "what", "which", "there", "their", "also", "each",
     "every", "should", "would", "could", "about", "then", "than", "them", "need", "needs",
@@ -278,17 +278,17 @@ def _chiedi_libero(system_proprio: str, corpo: str) -> tuple[str, str]:
         system_proprio + _SOLO_GIUDIZIO, corpo, istruzioni_dopo=True,
     )
     if ctx is None and "Order compliance" in system_proprio:
-        # The isolated order check shares only the tool head with Dedalo: with A on top, a Dedalo
-        # context under ~15,700 tokens lost its server cache slot (14 of 319 checks, 24/12).
+
+
         system = system_proprio + _SOLO_GIUDIZIO
     if messaggi_prima:
         # Il system e' gia' il primo messaggio della run conservata. Ripeterlo
         # cambierebbe il prefisso che deve rimanere identico.
         system = ""
-        # 09/10, gara: in coda al lavoro di Dedalo, sotto il SUO prompt di sistema, il
-        # Ciclope si credeva Dedalo (32 risposte su 48 senza verdetto: strumenti o
-        # «il lavoro e' corretto»). Rimandate 20 di quelle chiamate: cambio di ruolo in
-        # testa + forma esatta in coda = 20 verdetti su 20 (cosi' com'era 2 su 16).
+
+
+
+
         prompt = _CAMBIO_DI_RUOLO + prompt + (
             _FORMA_ESATTA if client_tools.protected() else _COMPLETAMENTO)
     if ctx is None:
@@ -297,13 +297,13 @@ def _chiedi_libero(system_proprio: str, corpo: str) -> tuple[str, str]:
     if messaggi_prima and modello_caldo is not None:
         testo = llm._run_agno(
             modello_caldo, prompt, system, None,
-            # strumenti in testa come la fase (stesso prefisso in cache, R11),
-            # ma vietati: il Ciclope giudica, non agisce. 08/10, codifica del testo:
-            # dietro Dedalo a testa nuda mandava i 56 della testa invece del suo
-            # strumento e ricalcolava 17.365 token da zero.
-            # 08/10 sera: con gli strumenti VERI di Dedalo il Ciclope
-            # li usava (114 chiamate, 56 `./test_dnd` uguali). Stesso nome e firma,
-            # quindi stessa cache, ma sagome che rifiutano e fermano alla terza.
+
+
+
+
+
+
+
             tools=context.strumenti_di_testa(
                 ctx, disponibili=[], prototipi=list(gusci.STRUMENTI_IN_TESTA.get() or []),
             ) if gusci.TESTA_NUDA.get() and gusci.STRUMENTI_IN_TESTA.get()
@@ -445,12 +445,12 @@ def giudica(piano: str, risultati_nuovi: Sequence[str]) -> Verdetto | None:
     Ciclope in poi — non tutti quelli del lavoro.
     """
     if not piano.strip():
-        # Senza piano non c'e' niente da sorvegliare: e' il caso normale delle
-        # richieste che finiscono in uno o due cicli (PIANO_CICLO_DAIMON
-        # §2-quinquies), non un lavoro lungo andato storto. Viene prima dei
-        # risultati vuoti: senza piano il motore non scrive i marcatori dei
-        # risultati, e il giro Demiurgo-Dedalo si fermava al secondo NOT DONE
-        # (19/11) mentre avanzava.
+
+
+
+
+
+
         return Verdetto(AVANZA, "no plan to monitor")
     if not any(r.strip() for r in risultati_nuovi):
         # Nessun risultato nuovo NON e' un'opinione: e' la definizione stessa
@@ -533,15 +533,15 @@ def _scritture_check(chiamate: Sequence[dict[str, str]]) -> int:
 @_con_segnali
 def giudica_chiamate(chiamate: Sequence[dict[str, str]]) -> Verdetto | None:
     """Giudica il progresso dentro una singola corsa di strumenti."""
-    # Un fatto che si vede dal codice non si chiede al modello: chiamate tutte
-    # diverse e almeno una che ha cambiato il lavoro sono progresso. Il 30/09 su
-    # external-task il Ciclope fermava con «gira_a_vuoto» e «37 errori» inventati una
-    # corsa che aveva letto i file e scritto il codice al primo colpo.
-    # Il cambio va cercato fra le chiamate dall'ultimo controllo: la storia e'
-    # tutta la corsa, e un esegui_task riuscito all'inizio assolveva per sempre.
+
+
+
+
+
+
     from kairos.core.daimon import CICLOPE_OGNI_CHIAMATE
 
-    # 10/10 TOKEN_NOTTE A: N rewrites of check_* files (seen on two tasks) = gira_a_vuoto.
+
     if client_tools.protected() and _scritture_check(chiamate[-max(CICLOPE_OGNI_CHIAMATE, 6):]) >= 3:
         return Verdetto(
             GIRA_A_VUOTO,
@@ -553,12 +553,12 @@ def giudica_chiamate(chiamate: Sequence[dict[str, str]]) -> Verdetto | None:
         for c in chiamate[-CICLOPE_OGNI_CHIAMATE:]
     ):
         return Verdetto(AVANZA, 'each call is new and the work has changed')
-    # Prima di scrivere si legge: non c'e' ancora niente da giudicare. external-task del
-    # 01/10: 8 corse fermate dal Ciclope prima del primo esegui_task («stanno
-    # solo leggendo», «non hanno ancora eseguito alcun task di scrittura»), 7
-    # turni con lo stub mai toccato.
-    # Il fatto lo sa il codice (R8). Il tetto evita di leggere all'infinito; la
-    # chiamata ripetuta resta del modello e del tetto in daimon._con_tetto.
+
+
+
+
+
+
     if (client_tools.protected() and len(chiamate) <= _TETTO_LETTURA and len(firme) == len(chiamate)
             and not any(c["strumento"] in _SCRIVE for c in chiamate)
             and not any(
@@ -574,8 +574,8 @@ def giudica_chiamate(chiamate: Sequence[dict[str, str]]) -> Verdetto | None:
     fatti = [f" [engine record: {fatto}]" if c["strumento"] != "[engine rule]" else ""
              for c, fatto in zip(chiamate, step_facts(chiamate))]
     if gusci.ULTIMA_CHIAMATA_DAIMON.get() or gusci.ULTIMA_RICHIESTA_MODELLO.get():
-        # R6b: le chiamate sono gia' sopra, nel lavoro del daimon che il Ciclope
-        # prosegue. Ricopiarle costava ~9.000 caratteri a ogni controllo (02/10).
+
+
         corpo = (
             f"Judge the {len(chiamate)} recorded calls above. Step index:\n"
             + "\n".join(f"{n}. {c['strumento']}({limita_argomenti(c['argomenti'])}){fatto}"

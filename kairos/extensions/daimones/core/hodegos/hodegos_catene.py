@@ -159,15 +159,15 @@ _LEGACY_DEFAULTS: dict[str, list[str]] = {
         "cursor:auto",
         "codex:",
     ],
-    # I GUSCI PARLANTI (sintesi, Guscio D): puntano alla catena di `cheap`
-    # invece di elencare modelli propri, cosi' D usa lo STESSO modello con cui
-    # ha appena lavorato C e il turno non paga un caricamento (45-106 s sul
-    # server GPU, che tiene un solo modello caldo). Deciso dall'admin il 14/09/2026: il
-    # modello fra C e D non cambia mai da solo — cambia solo se il daimon lo
-    # chiede all'utente e l'utente accetta (`model_switch`).
-    # Il ruolo esiste perche' i gusci lo chiedevano gia' per nome: prima non
-    # era in questa tabella e `raw_chain` ripiegava ZITTA sulla costante
-    # `cheap`, scavalcando la catena salvata in DB.
+
+
+
+
+
+
+
+
+
     "chat": ["role:cheap"],
     # frontiera (codice/analisi): stessa coda di cheap — qwen3.6 è il cavallo
     # di lavoro chat in VRAM; più testa = abbonamenti, poi cloud via
@@ -223,17 +223,17 @@ _LEGACY_DEFAULTS: dict[str, list[str]] = {
     "collaudo": [
         "localrouter:lmstudio:qwen3.6-35b-a3b",
     ],
-    # WIKI SEMANTICA — la memoria personale, e per questo resta IN CASA.
-    #
-    # ⛔ Deciso dall'admin il 19/09/2026. Prima la catena in DB era
-    # `openrouter:anthropic/claude-sonnet-4.6`: il materiale piu' personale che
-    # Kairos possiede — episodi, ricordi, fatti dell'utente — usciva di casa a
-    # ogni notte. Su un assistente che si propone a chi NON vuole dare i suoi
-    # dati alle big tech, era la contraddizione piu' grossa che avevamo.
-    #
-    # Il cavallo locale resta l'unico. Se un giorno servisse la riserva cloud,
-    # la si riaccende qui e la si dichiara all'utente — non di nascosto:
-    #     "openrouter:anthropic/claude-sonnet-4.6",   # <- fuori casa
+
+
+
+
+
+
+
+
+
+
+
     "wiki": [
         "localrouter:lmstudio:qwen3.6-35b-a3b",
     ],
@@ -651,10 +651,10 @@ def _catena_ruolo(role: str, sicurezza: str | None = None) -> list[str]:
         return [selected]
     raw = runtime_chain(role)
     if canonical_role(role) != FALLBACK_ROLE:
-        # La coda `fallback` scatta SOLO quando un ruolo ha esaurito i suoi
-        # pretendenti: e' l'ultima rete, e sta in DB come tutte le altre invece
-        # di essere una coda cloud appesa in fondo a ogni ruolo.
-        # Deciso dall'admin il 10/09/2026.
+
+
+
+
         raw = raw + [m for m in runtime_chain(FALLBACK_ROLE) if m not in raw]
     from kairos.extensions.daimones.core.hodegos import hodegos
 

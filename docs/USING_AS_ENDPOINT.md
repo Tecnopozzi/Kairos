@@ -18,7 +18,7 @@ LM Studio, Ollama, a gateway) and its base URL.
 ```sh
 export KAIROS_OPENAI_API_KEY=choose-a-long-secret        # clients send this as Bearer token
 export LOCALROUTER_API_BASE=http://127.0.0.1:8080/v1 # your model server
-export LOCALROUTER_API_KEY=unused                    # any non-empty value, see Limits
+export LOCALROUTER_API_KEY=unused                    # optional: only if your model server requires a key
 uv run kairos-engine
 ```
 
@@ -88,6 +88,7 @@ Exported variables win over the file (`kairos/config.py`).
 | `KAIROS_OPENAI_PORT` | `9201` | Listen port. |
 | `KAIROS_USO` | `modello` | Must stay `modello`: the endpoint is a model service only. |
 | `KAIROS_OPENAI_MOTORE` | `intero` | Requests with tools: `intero` runs the full engine; `profilo` runs a shorter planner, worker, answer profile. |
+| `KAIROS_OPENAI_SENZA_STRUMENTI` | empty | Requests without tools: empty gives a direct answer; `dedalo` runs the full engine on the files an Aider request carries. It runs code on the server: read "Aider without tools" first. |
 | `KAIROS_OPENAI_CLIENT_STEP_LIMIT` | `0` | The client's own cap on round trips, if it has one. `0` means unknown. The engine uses it to plan and to warn the worker when steps run out. |
 | `KAIROS_TEMPO_TURNO_S` | `0` | Time budget of one turn, in seconds. `0` keeps the built-in cycle limits. |
 | `KAIROS_OPENAI_QUEUE_CAP` | `32` | Requests waiting for the same model before the engine answers `429 queue_full`. |
@@ -99,7 +100,7 @@ Exported variables win over the file (`kairos/config.py`).
 | Variable | Default | Meaning |
 |---|---|---|
 | `LOCALROUTER_API_BASE` | none | Base URL of an OpenAI-compatible server, with or without `/v1`. |
-| `LOCALROUTER_API_KEY` | empty | Key for that server. Set any non-empty value even if the server needs none (see Limits). |
+| `LOCALROUTER_API_KEY` | empty | Key for that server. Leave unset or empty if the server requires none. |
 | `KAIROS_LOCALROUTERS_YAML` | `$KAIROS_PROJECT_DIR/config/localrouters.yaml` | A pool of servers, instead of the two variables above. Format below. |
 
 Pool file format (`kairos/config.py:localrouter_servers`):
@@ -208,6 +209,9 @@ Other rules:
 | With `tools`, `KAIROS_OPENAI_MOTORE=intero` | The full engine runs in a background thread: orientation, planner, worker, step checker, completion judge, answer (`openai_engine.py:advance`, `openai_engine.py:_engine`). |
 | With `tools`, `KAIROS_OPENAI_MOTORE=profilo` | Planner, worker, answer (`openai_api.py:_run_tool_turn`). |
 
+With `KAIROS_OPENAI_SENZA_STRUMENTI=dedalo`, a request without tools that carries Aider's files takes the
+full engine instead of the direct answer (`openai_aider.py:run`).
+
 With tools, the client's `system` and `developer` messages are wrapped in
 `<client_instructions>` and placed with the first user message
 (`openai_engine.py:request_text`).
@@ -228,6 +232,36 @@ the same response.
 
 If the client answers a call with a `user` message instead of a tool result,
 the engine treats it as "not executed" plus that feedback.
+
+### Aider without tools
+
+Aider sends no `tools`: it puts the files in the chat and wants them back
+rewritten. With `KAIROS_OPENAI_SENZA_STRUMENTI=dedalo` the engine
+(`kairos/extensions/channels/openai_aider.py`):
+
+1. writes the files of the chat into a new folder under `KAIROS_DEDALO_ROOT`
+   (default `~/.kairos-gabbia`);
+2. runs the full engine there, with the worker's own file and command tools;
+3. answers with the text plus every changed file, whole, in Aider's format;
+4. deletes the folder.
+
+**It runs code on the server.** The worker compiles and runs what the model
+writes, with the rights of the engine's user. The folder limits where the
+worker writes files, not what a program it starts can do. Turn it on only on a
+machine and for clients you trust.
+
+Limits:
+
+- Only Aider's `whole` edit format. A request in another format, or with no
+  file in the chat, gets the direct answer.
+- The worker sees only the files of the chat: not the tests, the build files
+  or Aider's read-only files (those stay in the conversation as text).
+- A new file comes back only when the request names its path. Files cannot be
+  deleted: Aider's format has no way to say it.
+- Aider's own system prompt and the request's sampling fields are not used.
+- One such request at a time per server; the others wait.
+- A compiler missing on the server runs in the Docker image named by
+  `KAIROS_DEDALO_IMMAGINE_COMPILATORI`, if there is one.
 
 ### Keeping the history cache
 
@@ -296,9 +330,6 @@ of a request is written to a per-request SQLite log, with secrets masked before 
   `localrouter:` catalog plus the ids declared with `KAIROS_SERVE_MODELS` or
   `--serve-model`. Any other id gets `404 model_not_found`, even if its API key
   is set.
-- **Empty server key.** With `LOCALROUTER_API_KEY` unset the engine sends the
-  header `Authorization: Bearer ` (trailing space). The HTTP client rejects it,
-  the catalog read fails and `/v1/models` returns `503`. Set any non-empty key.
 - **Catalog cache.** The catalog is cached for 5 minutes, failures included.
   Start the model server before the engine, or wait 5 minutes after it comes up.
 - **Client shell.** Client tools often call `bash`, `printf` or `mv`. Those

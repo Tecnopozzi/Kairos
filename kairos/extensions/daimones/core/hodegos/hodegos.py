@@ -10,7 +10,7 @@ CODICE:
                 routing_chains, riserva, modello temporaneo, KAIROS_MODEL_ONLY, livello blindato
 
 =================================================================
-Tappa 1 (``docs/HODEGOS_CENSIMENTO.md`` §5.4): ricostruisce le scelte di oggi
+Tappa 1 (``the routing policy`` §5.4): ricostruisce le scelte di oggi
 chiamando le funzioni attuali. Nessuna richiesta HTTP nuova.
 
 Tappa 3: ``catalogo(servizio)`` e' l'unico lettore di ``/v1/models`` e
@@ -24,7 +24,7 @@ parametri della richiesta (campionamento, pensiero, tetti, timeout). I quattro
 costruttori di prima (``localrouter.build_model_for``, ``llm.build_model``,
 ``llm.con_pensiero``, ``learning._configure_memory_model``) lo chiamano e ne
 applicano i ``valori``. Il profilo di default replica quello di prima, comprese
-le divergenze fra i percorsi (docs/HODEGOS_CENSIMENTO.md, sezione del 25/11).
+le divergenze fra i percorsi (the routing policy, sezione del 25/11).
 ``profilo_costruito`` (la tappa 1) costruisce il modello e ne descrive i campi.
 
 Tappa 6: profili per modello come dato (``config.PROFILI_MODELLI``, da
@@ -50,7 +50,7 @@ import threading
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 import httpx
 
@@ -233,6 +233,63 @@ def finestra_servita(riga: Any, props: Any = None) -> int:
     return 0
 
 
+# (endpoint, list in its body, model name, window of the loaded model): LM Studio, Ollama.
+_NATIVE_LISTS = (("/api/v0/models", "data", "id", "loaded_context_length"),
+                 ("/api/ps", "models", "name", "context_length"))
+
+
+def with_windows(rows: list[Any], ask: Callable[..., Any], load: str = "") -> list[Any]:
+    """The rows of /v1/models, with the window the server declares only outside that list.
+
+    ``ask(path, body=None)`` returns the server's JSON (POST when there is a body), None when refused.
+    llama-server speaks for its only model in /props; LM Studio and Ollama only for models already in
+    memory, so a row still out of it gets ``loaded: False``. ``load`` names the model about to be
+    used: if the server lists it, a one-token chat brings it in first, as its real chat would.
+    """
+    known = {row.get("id") for row in rows if isinstance(row, dict)}
+    if not known or any(finestra_servita(row) for row in rows):
+        return rows
+    if len(rows) == 1 and isinstance(rows[0], dict) and (window := finestra_servita({}, ask("/props"))):
+        return [{**rows[0], "context_length": window}]
+    for path, field_list, name, field_window in _NATIVE_LISTS:
+        def windows() -> dict[Any, Any] | None:
+            body = ask(path)
+            found = body.get(field_list) if isinstance(body, dict) else None
+            return None if not isinstance(found, list) else {
+                m.get(name): m.get(field_window) for m in found
+                if isinstance(m, dict) and m.get("state") != "not-loaded"}
+
+        loaded = windows()
+        if loaded is None:
+            continue
+        if load in known and load not in loaded:
+            ask("/v1/chat/completions", {
+                "model": load, "messages": [{"role": "user", "content": "."}], "max_tokens": 1})
+            loaded = windows() or {}
+        return [row if not isinstance(row, dict)
+                else {**row, "context_length": loaded[row.get("id")]} if row.get("id") in loaded
+                else {**row, "loaded": False} for row in rows]
+    return rows
+
+
+def _measured(model_id: str, *, force: bool = False) -> list[ModelloCatalogo]:
+    """Catalog rows of a model about to be used, loaded first where only then its window is known."""
+    rows = [m for m in catalogo("localrouter", force=force) if m.model_id == model_id]
+    waiting = [m for m in rows if m.raw.get("loaded") is False]
+    if not waiting:
+        return rows
+    pool = config.localrouter_servers()
+    for row in waiting:
+        if (cfg := pool.get(row.server or "")) is None:
+            continue
+        models = _fetch_localrouter(row.server, cfg["base"], cfg["key"], load=row.id)
+        if models is not None:
+            _store_catalog(("localrouter", row.server), models, True)
+    with _catalogo_lock:
+        _catalogo_cache.pop(("localrouter", None), None)
+    return [m for m in catalogo("localrouter") if m.model_id == model_id]
+
+
 def tetto_storia(model_id: str, *, lavoro: bool = False) -> int | None:
     """Tokens the prompt may take before old exchanges leave it, from the model's own window.
 
@@ -242,7 +299,7 @@ def tetto_storia(model_id: str, *, lavoro: bool = False) -> int | None:
     """
     if config.ROUTER_TETTO_IMPOSTATO or not model_id.startswith("localrouter:"):
         return None
-    servite = [finestra_servita(m.raw) for m in catalogo("localrouter") if m.model_id == model_id]
+    servite = [finestra_servita(m.raw) for m in _measured(model_id)]
     finestra = (config.finestra_contesto(min(servite)) if servite and min(servite)
                 else config.CONTESTO_CONFIGURATO)
     if not finestra:
@@ -265,10 +322,9 @@ def input_context(ruoli: list[str]) -> int | None:
             return None
         scelti.add(modelli[0])
     # The window can change after a reload: bypass the catalog TTL.
-    misurati = catalogo("localrouter", force=True) if scelti else []
     limiti = []
     for modello in sorted(scelti):
-        voci = [m for m in misurati if m.model_id == modello]
+        voci = _measured(modello, force=not limiti)
         if not voci:
             return None
         for voce in voci:
@@ -414,12 +470,12 @@ def profilo_costruito(
     )
 
 
-# Profilo di default del modello locale (percorso ``localrouter``), prima scritto in
-# ``build_model_for``. max_tokens conta anche il pensiero: 8000 perche' dal 01/10
-# Dedalo scrive i file interi nella chiamata e a 3000 si troncavano (02/10: 6 turni
-# external-task su 104). Il tetto vero del tempo e' il gateway (180 s): il client molla poco
-# prima. max_retries=0: il retry del client openai rimetteva in coda lo stesso
-# prompt gigante (GPU al 100% e utente senza risposta).
+
+
+
+
+
+
 _LOCALE_MAX_TOKENS = 8000
 _LOCALE_TIMEOUT_S = 170.0
 _LOCALE_MAX_RETRIES = 0
@@ -481,8 +537,8 @@ def profilo_modello(model_id: str, provider: str | None = None) -> dict[str, Any
 RETRY_REASONING_EFFORT: ContextVar[str | None] = ContextVar("retry_reasoning_effort", default=None)
 
 
-# Call-scoped JSON schema for judgement-only calls: LM Studio ignores
-# tool_choice="none" but enforces response_format (probe on the 5060, 11/12).
+
+
 RESPONSE_SCHEMA: ContextVar[dict[str, Any] | None] = ContextVar("hodegos_response_schema", default=None)
 # Only OpenAI-compatible APIs that honour response_format json_schema.
 _PROVIDER_SCHEMA = frozenset({"localrouter", "openai"})
@@ -538,9 +594,9 @@ def _campi_con_profilo(valori: dict[str, Any], prof: dict[str, Any], campi: froz
 def _valori_locale() -> dict[str, Any]:
     campionamento = config.CAMPIONAMENTO_LOCALE or {}
     corpo = {k: campionamento[k] for k in ("top_k", "min_p", "cache_prompt") if k in campionamento}
-    # O3 16/11: senza, il template di qwen3.6 toglie <think></think> agli assistant
-    # prima dell'ultimo user; i token cambiano e il server ibrido torna al checkpoint
-    # di A o del COMPITO (cache da 25k a 10k). Gli altri template lo ignorano.
+
+
+
     corpo["chat_template_kwargs"] = {"preserve_thinking": True}
     return {
         "max_tokens": _LOCALE_MAX_TOKENS,
@@ -616,9 +672,9 @@ def _valori_pensiero_base(nome: str, provider: str, nuovo: dict[str, Any],
         # Il template non spegne gpt-oss: il ragionamento e' obbligatorio.
         nuovo["reasoning_effort"] = "low"
     elif provider == "openrouter":
-        # OpenRouter non legge `chat_template_kwargs`: ha il suo interruttore (25/09,
-        # qwen3.8-27b: 11,8 s acceso, 1-2 s spento). Solo qui: altri provider rifiutano
-        # il campo. E non su tutti: gemini-2.5-pro risponde 400, o4-mini non lo spegne (26/09).
+
+
+
         if not llm._pensiero_spegnibile_openrouter(nome):
             return {}
         nuovo["reasoning"] = {"enabled": False}
@@ -792,8 +848,11 @@ def _modelli_noti(servizio: str, prefissi: tuple[str, ...]) -> list[ModelloCatal
     return out
 
 
-def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo] | None:
-    """Models served by one server; None when it gave no readable catalog."""
+_warned_servers: set[str] = set()
+
+
+def _fetch_localrouter(server: str, base: str, key: str, *, load: str = "") -> list[ModelloCatalogo] | None:
+    """Models served by one server; None when it gave no readable catalog. ``load``: see ``with_windows``."""
     headers = dict(config.client_headers_locale())
     key = (key or "").strip()
     if key:
@@ -818,14 +877,30 @@ def _fetch_localrouter(server: str, base: str, key: str) -> list[ModelloCatalogo
     out: list[ModelloCatalogo] = []
     if not isinstance(righe, list):
         return None
-    if len(righe) == 1 and isinstance(righe[0], dict) and not finestra_servita(righe[0]):
-        # llama-server gives the window of its only model in /props, not in the list.
+
+    def ask(path: str, body: dict[str, Any] | None = None) -> Any:
+        url = base.rstrip("/") + path
+        r = (httpx.get(url, timeout=CATALOG_READ_S, headers=headers) if body is None else
+             httpx.post(url, timeout=config.LLM_CALL_TIMEOUT_S or _LOCALE_TIMEOUT_S, headers=headers, json=body))
         try:
-            r = httpx.get(base.rstrip("/") + "/props", timeout=8.0, headers=headers)
             r.raise_for_status()
-            righe = [{**righe[0], "context_length": finestra_servita({}, r.json())}]
-        except (httpx.HTTPError, ValueError):
-            logger.debug("no context window declared by '%s'", server)
+            return r.json()
+        except (httpx.HTTPStatusError, ValueError):
+            return None
+
+    try:
+        righe = with_windows(righe, ask, load)
+    except httpx.HTTPError as exc:
+        logger.debug("window of '%s' not read (%s)", server, type(exc).__name__)
+    else:
+        silent = [r["id"] for r in righe if isinstance(r, dict) and r.get("id") and r.get("loaded") is not False]
+        if (silent and not config.CONTESTO_CONFIGURATO and base not in _warned_servers
+                and not any(finestra_servita(r) for r in righe)):
+            _warned_servers.add(base)
+            logger.warning(
+                "model server '%s' does not declare the context window of %s: assuming %d tokens. "
+                "Set KAIROS_CONTESTO_TOKEN to its real window, or long chats may be cut or refused.",
+                server, ", ".join(map(str, silent[:3])), config.CONTESTO_TOKEN)
     for riga in righe:
         if not isinstance(riga, dict):
             continue

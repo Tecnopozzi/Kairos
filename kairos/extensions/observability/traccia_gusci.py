@@ -47,13 +47,13 @@ _ultimo_cleanup: tuple[str, str] | None = None
 # Limite del solo testo osservato, in byte UTF-8, per singola inferenza.
 _PENSIERO_MAX_BYTES = 32_768
 
-#: Prefisso del file: identifica la CORSA, non solo il turno.
-#:
-#: ⚠️ `turno_id` viene dal database della sessione, quindi due corse diverse
-#: ricominciano da 1 — e un banco che si porta dietro il suo `lavoro.db` (il
-#: teatrino di un utente lo fa) ricomincia SEMPRE da 1. Senza questo prefisso la
-#: seconda corsa appende dentro i file della prima, e chi legge trova un turno
-#: solo con due domande diverse dentro. Misurato il 18/09 alle 13:13.
+
+
+
+
+
+
+
 def _nuovo_avvio() -> str:
     """Secondo di avvio + pid: due processi partiti nello stesso secondo non condividono i file."""
     return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
@@ -64,8 +64,8 @@ _AVVIO = _nuovo_avvio()
 
 def cartella_scope(scope: str) -> Path:
     """Cartella esatta dello scope, senza alias NTFS né nomi di device Windows."""
-    # Windows: le vecchie cartelle in chiaro non si rileggono come ripiego,
-    # perché case folding e nomi riservati non garantiscono il confine C2.
+
+
     nome = hashlib.sha256(scope.encode('utf-8')).hexdigest() if sys.platform == 'win32' else (
         quote(scope, safe='-_.') or 'scope')
     return Path(config.TRACCE_ROOT) / nome

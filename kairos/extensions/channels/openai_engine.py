@@ -1475,7 +1475,7 @@ def _engine(turn: Any, execution: EngineExecution, request: str, history: str,
                 calls_before = bridge.completed_calls
                 answer = router_turno.esegui(ctx, inbound, history=history, registra_turno=False,
                                              applica_hook=False, **continuation).text
-                # Without output hooks nobody strips D's internal marker: the client got it (11/12).
+
                 answer = briciole.stacca(answer)[0]
                 if not (answer or "").strip():
                     raise RuntimeError("Engine returned an empty answer")
@@ -1593,8 +1593,8 @@ def advance(turn: Any, history: str, failure: type[Exception], *,
         if (execution.last_call and not execution.last_call[2]
                 and _LOST_WORK_LINE.search(str(turn.resume_result or ""))):
             execution.lost_work_told = len(execution.saved_patches)
-    # One outward response consumes one client step, independently of internal model calls.
-    # HTTP receipt replays are handled by the channel without entering advance again.
+
+
     execution.client_steps += 1
     execution.bridge.remaining_steps = (max(0, config.OPENAI_CLIENT_STEP_LIMIT - execution.client_steps)
                                        if config.OPENAI_CLIENT_STEP_LIMIT > 0 else None)

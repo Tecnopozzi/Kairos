@@ -269,8 +269,8 @@ def _restringi_a_chi_la_usa(percorso) -> None:
         ["icacls", str(percorso), "/inheritance:r", "/grant:r", f"{utente}:F"],
         capture_output=True,
         text=True,
-        # icacls scrive nella codepage OEM: un nome accentato non deve far cadere
-        # la creazione della chiave ne' nascondere l'errore (censimento 30/09).
+
+
         encoding="utf-8",
         errors="replace",
     )
@@ -364,7 +364,7 @@ def chiave(servizio: str, *, utente: str | None = None) -> str:
     Args:
         servizio: Nome del servizio (es. ``groq``, ``localrouter:casa``).
         utente: [DA FARE] portachiavi per utente
-            (``docs/DAIMON_E_WORKSPACE.md`` par. 8). Oggi ignorato.
+            (``the role registry`` par. 8). Oggi ignorato.
 
     Returns:
         La chiave in chiaro (il chiamante non deve loggarla ne' metterla in prompt).

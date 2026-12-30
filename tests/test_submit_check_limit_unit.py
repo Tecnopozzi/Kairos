@@ -99,6 +99,6 @@ def test_declared_ceiling_overrides_the_detected_platform(monkeypatch):
     ('Traceback (most recent call last):\n  File "C:\\Users\\dev\\repo\\a.py", line 3', True),
     ("'python3' is not recognized as an internal or external command", True),
     ('platform linux -- Python 3.12.0, pytest-8.0.0', False),
-    ('File "/home/dev/repo/a.py", line 3', False)])
+    ('File "/srv/users/dev/repo/a.py", line 3', False)])
 def test_windows_output_markers(output, windows):
     assert oe.client_tools.windows_output(output) is windows

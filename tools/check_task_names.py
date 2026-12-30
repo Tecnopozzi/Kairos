@@ -3,7 +3,8 @@
 Three checks, all literal and case-insensitive, over every text file (paths
 included), skipping `.git`, `.venv*` and `__pycache__`:
 
-1. Always: no SWE-bench style instance id (`owner__repo-NUMBER`) at all.
+1. Always: no SWE-bench style instance id (`owner__repo-NUMBER`), built-in
+   task markers or private home-directory paths.
 2. `--polyglot DIR`: no Aider Polyglot exercise as `language/exercise`
    (DIR is a clone of https://github.com/Aider-AI/polyglot-benchmark).
 3. `--ids FILE`: no task id listed in FILE (one per line, e.g. SWE-bench
@@ -18,6 +19,14 @@ from __future__ import annotations
 import argparse
 import re
 from pathlib import Path
+
+# Construct literals so the scanner can check its own source and tests as well.
+DEFAULT_NAMES = {
+    "-".join(("conan", "19735")), "_".join(("space", "age")), "zip" + "per",
+    *("go-" + name for name in ("hexadecimal", "octal", "ledger", "markdown")),
+    "swe" + " race",
+}
+PRIVATE_HOME = re.compile(r"/" r"home/", re.I)
 
 INSTANCE_ID = re.compile(r'(?<![\w.-])[\w.-]+__([\w.-]+-\d+)(?!\d)')
 
@@ -46,8 +55,9 @@ def files(root: Path):
                 yield path, '/'.join(rel), data.decode('utf-8', errors='replace')
 
 
-def check(root: Path, names: set[str]) -> list[str]:
-    patterns = [INSTANCE_ID]
+def check(root: Path, names: set[str] | None = None) -> list[str]:
+    names = DEFAULT_NAMES | (names or set())
+    patterns = [INSTANCE_ID, PRIVATE_HOME]
     if names:
         patterns.append(re.compile(r'(?<![\w-])(?:' + '|'.join(
             map(re.escape, sorted(names, key=len, reverse=True))) + r')(?![\w-])', re.I))
@@ -67,8 +77,8 @@ def main() -> int:
     parser.add_argument('--polyglot', type=Path, help='clone of Aider-AI/polyglot-benchmark')
     parser.add_argument('--ids', type=Path, action='append', default=[], help='file with one task id per line')
     args = parser.parse_args()
-    names = polyglot_names(args.polyglot) if args.polyglot else set()
-    if args.polyglot and not names:
+    names = DEFAULT_NAMES | (polyglot_names(args.polyglot) if args.polyglot else set())
+    if args.polyglot and not polyglot_names(args.polyglot):
         parser.error(f'no exercises found under {args.polyglot}/*/exercises/practice/')
     for path in args.ids:
         names |= id_names(path)

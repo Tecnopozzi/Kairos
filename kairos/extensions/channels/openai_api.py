@@ -24,7 +24,7 @@ from kairos.core.registries import register_channel
 from kairos.core.router_engine import (
     Turno, ResumableTurn, advance_resumable_turn, _peso_json, esegui_turno, misure_tetto, storia_nel_tetto)
 from kairos.core.daimon import ToolPause
-from kairos.extensions.channels import openai_bookmark, openai_engine
+from kairos.extensions.channels import openai_aider, openai_bookmark, openai_engine
 from kairos.extensions.channels.openai_tools import canonical, validate_tools, normalize_messages, retained_bytes
 from kairos.core.schemas import UserContext
 from kairos.extensions.daimones.core.hodegos import hodegos_catene
@@ -206,6 +206,9 @@ def _run_turn(turn: Turn, conversation: Conversation) -> tuple[Any, dict[str, An
         return _run_tool_turn(turn, conversation)
     body = turn.body
     messages = body['messages']
+    if (config.OPENAI_SENZA_STRUMENTI == 'dedalo' and not body.get('tools')
+            and (aider := openai_aider.parse(messages)) is not None):
+        return openai_aider.run(turn, aider, _history, EngineFailure)
     history = (conversation.history if messages[:-1] == conversation.messages
                else _history(messages[:-1]))
     ctx = UserContext(user_id=turn.scope, channel='openai_api', memory_scope='', lang='',
@@ -602,9 +605,9 @@ def create_app() -> FastAPI:
         cleanup()
         conversation_id = request.headers.get('x-kairos-conversazione')
         messages = body['messages']
-        # Some clients reject an unusable call with user feedback instead of a tool result.
-        # Only the exact retained assistant call can identify that rejection. The normal
-        # continuation checks below still enforce identity, catalog, history and replay.
+
+
+
         if (len(messages) >= 2 and messages[-1]['role'] == 'user'
                 and messages[-2].get('tool_calls')):
             rejected_id = messages[-2]['tool_calls'][0]['id']
@@ -923,6 +926,9 @@ class OpenAIChannel:
 
         setup_logging()
         db.init_db()
+        from kairos.extensions.daimones.core.hodegos import hodegos
+        # Read now, aside: a server that declares no context window is reported at startup, not mid-chat.
+        threading.Thread(target=hodegos.catalogo, args=("localrouter",), daemon=True).start()
         # No discovery/bootstrap: imports register only the components used by this engine path.
         uvicorn.run(create_app(), host=config.OPENAI_HOST, port=config.OPENAI_PORT)
 

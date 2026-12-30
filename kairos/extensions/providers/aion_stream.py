@@ -165,7 +165,7 @@ def risposta_antiloop(trasporto: httpx.BaseTransport, richiesta: httpx.Request) 
     """SSE con rilevatore: al primo scatto chiude il socket e restituisce il parziale.
 
     Dietro `config.ANTILOOP_STREAM` (default spento). Serve prima la prova che
-    la 5060 smetta di generare quando il client chiude la connessione.
+    local model server smetta di generare quando il client chiude la connessione.
     """
     from kairos.core.llm import MOTIVO_RIPETIZIONE, risposta_ripete
 

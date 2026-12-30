@@ -19,7 +19,7 @@ import httpx
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import common
-from scripted_chat import conversation
+from scripted_chat import conversation, interleaved
 
 spec = util.spec_from_file_location("role_proof", HERE.parent / "role_handoff" / "run.py")
 role_proof = util.module_from_spec(spec)
@@ -257,11 +257,8 @@ def record_autogen(url, script, *, history_mode="native"):
     asyncio.run(play())
 
 
-def record(history_mode="native", turns=10):
-    os.environ["AGNO_TELEMETRY"] = "false"
-    os.environ["LANGSMITH_TRACING"] = "false"
-    os.environ["LANGCHAIN_TRACING_V2"] = "false"
-    script = conversation(turns)
+def record_user(script, history_mode):
+    """Every call of one conversation, by arm."""
     arms = {}
     with local_only():
         for arm, driver in (("openai_agents", record_openai), ("langgraph", record_langgraph),
@@ -299,8 +296,25 @@ def record(history_mode="native", turns=10):
                 arms[arm].append({"turn": turn, "role": "writer", "body": common.request_body(
                     "http://127.0.0.1/v1", "capture", batch, 16, temperature=0)})
             history += [{"role": "user", "content": step["request"]}, {"role": "assistant", "content": step["writer"]}]
-    return {"proof": "framework_handoff_record", "history": history_mode, "versions": {p: metadata.version(p) for p in PACKAGES},
-            "engine": common.engine_version(), "turns": turns, "script": script, "arms": arms}
+    return arms
+
+
+def record(history_mode="native", turns=10, users=1):
+    os.environ["AGNO_TELEMETRY"] = "false"
+    os.environ["LANGSMITH_TRACING"] = "false"
+    os.environ["LANGCHAIN_TRACING_V2"] = "false"
+    if users < 1:
+        raise ValueError("--users must be at least 1")
+    scripts = [conversation(turns, user) for user in range(1, users + 1)]
+    capture = {"proof": "framework_handoff_record", "history": history_mode, "versions": {p: metadata.version(p) for p in PACKAGES},
+               "engine": common.engine_version(), "turns": turns}
+    if users == 1:  # the file of a single user keeps its original shape; a call without "user" belongs to user 1
+        return {**capture, "script": scripts[0], "arms": record_user(scripts[0], history_mode)}
+    arms = {}
+    for user, script in enumerate(scripts, 1):
+        for arm, calls in record_user(script, history_mode).items():
+            arms.setdefault(arm, []).extend({"user": user, **call} for call in calls)
+    return {**capture, "users": users, "scripts": scripts, "arms": arms}
 
 
 def compute(records, *, complete=True):
@@ -315,6 +329,9 @@ def compute(records, *, complete=True):
 
     for name, total in arms.items():
         total["ratio_recomputed_over_kairos"] = common.ratio(measured(name), measured("kairos"))
+        rows = [row for row in records if row["arm"] == name]
+        total["users"] = {user: common.totals([row for row in rows if row.get("user", 1) == user])
+                          for user in sorted({row.get("user", 1) for row in rows})}
     return {"arms": arms, "ratio_plain_bare_over_plain_kairos": common.ratio(
         measured("plain_bare"), measured("plain_kairos"))}
 
@@ -324,11 +341,11 @@ def replay(capture, base_url, model, *, dry_run=False, key=""):
     with httpx.Client(timeout=1800, trust_env=False) as client:
         try:
             for arm, calls in capture["arms"].items():
-                for call in calls:
+                for call in interleaved(calls):
                     # Unica sostituzione: identificatore del modello richiesto dall'operatore.
                     body = {**call["body"], "model": model}
                     row, answer = common.post_chat(client, base_url, key, body, arm)
-                    records.append({"arm": arm, "turn": call["turn"], "role": call["role"],
+                    records.append({"arm": arm, "user": call.get("user", 1), "turn": call["turn"], "role": call["role"],
                                     **row, "answer": answer})
                 print(f"replay {arm}: {len(calls)} calls", flush=True)
         except (httpx.HTTPError, RuntimeError) as exc:
@@ -336,6 +353,7 @@ def replay(capture, base_url, model, *, dry_run=False, key=""):
     return {"proof": "framework_handoff", **common.engine_version(), "versions": capture["versions"],
             "date_utc": datetime.now(timezone.utc).isoformat(), "model": model,
             "server_host": common.server_host(base_url), "dry_run": dry_run, "error": error,
+            "users": capture.get("users", 1),
             "totals": compute(records, complete=error is None), "calls": records}
 
 
@@ -346,6 +364,7 @@ def main():
     rec.add_argument("--history", choices=("native", "final"), default="native")
     rec.add_argument("--output", type=Path, default=Path("requests.json"))
     rec.add_argument("--turns", type=int, default=10, help="scambi del copione fisso (1-40)")
+    rec.add_argument("--users", type=int, default=1, help="separate conversations, replayed interleaved turn by turn")
     rep = sub.add_parser("replay")
     rep.add_argument("--input", type=Path, default=Path("requests.json"))
     rep.add_argument("--output", type=Path, default=Path("measurement.json"))
@@ -355,7 +374,7 @@ def main():
     rep.add_argument("--dry-run", action="store_true", help="solo server HTTP finto locale, contatori inventati")
     args = parser.parse_args()
     if args.command == "record":
-        result = record(args.history, args.turns)
+        result = record(args.history, args.turns, args.users)
     else:
         capture = json.loads(args.input.read_text())
         if args.dry_run:

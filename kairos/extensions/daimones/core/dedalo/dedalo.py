@@ -86,14 +86,14 @@ _CMD_WHITELIST = (
     # i test delle altre lingue: senza, Dedalo scriveva Go e Java alla cieca
     "go test", "go build", "go run ", "go vet", "cargo test", "cargo build", "cargo check",
     "gradle test", "./gradlew test", "mvn test", "./mvnw test",
-    # 02/10: compileJava rifiutato, Dedalo chiudeva senza compilare.
+
     "gradle compileJava", "./gradlew compileJava", "gradle build", "./gradlew build",
     "mvn compile", "./mvnw compile", "./mvnw package",
     # javac ok, `java check` fuori whitelist ×8 → thrash
     # su gradlew test / check.py. Simmetrico a `node` / `go run` / `./check`.
     "javac ", "java ", "rustc ",
-    # 03/10: errore nel .cpp di Dedalo che solo compilando
-    # si vede; cmake no (senza i test nascosti il CMakeLists non configura).
+
+
     "g++ ",
     "pip install -r", "grep ", "find ",
 )
@@ -105,8 +105,8 @@ _TOOL_DOCUMENTATION = re.compile(
 )
 
 _TIMEOUT_CMD = 120
-# 23/11: un progetto compilato grande (cargo test su un workspace) non compila in 120 s; il comando
-# veniva ucciso sei volte di fila e il lavoro consegnato senza aver mai visto un test.
+
+
 _TIMEOUT_COMPILA_E_TESTA = 900
 _TIMEOUT_CODEX = 900
 _FORMATI_CONSEGNABILI = {".pdf", ".xlsx", ".csv", ".png", ".txt", ".docx", ".pptx", ".md", ".json", ".py"}
@@ -116,7 +116,7 @@ _RICETTE_DIR = config.PROJECT_DIR / "docs" / "daimones" / "dedalo" / "ricette"
 
 
 def _formati_ricette() -> list[str]:
-    """Nomi formato = stem dei `.md` in docs/daimones/dedalo/ricette/."""
+    """Format names are the stems of the packaged recipe resources."""
     if not _RICETTE_DIR.is_dir():
         return []
     return sorted(p.name.removesuffix(".en.md") for p in _RICETTE_DIR.glob("*.en.md") if p.is_file())
@@ -216,8 +216,8 @@ def _consegna_file(ctx: UserContext, percorso: str) -> str:
     eseguite = tuple(Path(x) for x in ctx.extra.get("dedalo_cartelle_eseguite", ()))
     p = candidato.resolve() if candidato.is_absolute() else (root / candidato).resolve()
     if not candidato.is_absolute() and not p.is_file():
-        # Labirinto 29/09: «sudoku.pdf» relativo alla gabbia, ma lo script
-        # l'aveva scritto nella cartella del progetto appena eseguito.
+
+
         for cartella in reversed(eseguite):
             if (cartella / candidato).is_file():
                 p = (cartella / candidato).resolve()
@@ -657,8 +657,8 @@ def _esegui_figlio(
     if origine not in {"modello", "gabbia"}:
         raise ValueError(f"origine sconosciuta: {origine!r}")
     if origine == "gabbia" and cmd[:1] == ["git"]:
-        # 22/11: progetto di un altro utente (volume montato, disco NTFS) = «dubious ownership», checkpoint
-        # falliti e ripristino caduto col turno. E' il progetto che l'utente ci ha affidato; vale solo qui.
+
+
         cmd = ["git", "-c", "safe.directory=*", *cmd[1:]]
     if (origine == "modello" and cwd.resolve() != DEDALO_ROOT.resolve()
             and cwd.resolve().is_relative_to(DEDALO_ROOT.resolve())):
@@ -1164,10 +1164,10 @@ def _ritaglia(testo: str, filtri: tuple[_Filtro, ...]) -> str:
     return testo
 
 
-#: Uscite di test che non hanno eseguito niente (cargo, pytest, gradle, jest, go).
-#: 10/10 java-bowling g1: bare `NO-SOURCE` matchava anche
-#: `processResources NO-SOURCE` mentre `:test` aveva gia' eseguito i casi
-#: → avviso «NESSUN TEST» sopra «11 tests completed, 2 failed».
+
+
+
+
 _TEST_VUOTI = re.compile(
     r"running 0 tests|no tests (?:ran|to run)|collected 0 items|"
     r":test\s+NO-SOURCE|No tests found|\[no test files\]",
@@ -1192,10 +1192,10 @@ _CHIUSURA_FENCE = re.compile(r"^\s*```\s*$")
 _PERCORSO_FILE_TESTO = re.compile(
     r"^(?:===\s*FILE:\s*(?P<marcatore>[^=]+?)\s*===|(?P<percorso>.+?))$"
 )
-#: `foo_test.go (check_test.go)`: alias in parentesi = nome da scrivere.
-#: 09/10 go-palindrome-products g1 scatola 20261009-191535-3 riga 8: senza
-#: questo, due candidati → path vuoto → fence check scartato → Dedalo ricrea
-#: via shell e macina `go test`.
+
+
+
+
 _PERCORSO_CON_ALIAS = re.compile(
     r"^\s*(?P<main>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)\s*"
     r"\((?P<alias>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)\)\s*$"
@@ -1262,9 +1262,9 @@ def _avvisa_test_vuoti(testo: str, *, extra: str = "") -> str:
     return testo
 
 
-#: Comandi che leggono soltanto: non provano che il codice scritto funzioni.
-#: Cache di dipendenze, di sola lettura: li' stanno i sorgenti delle librerie (24/11, giro 16: 25
-#: rifiuti su `ls /go/pkg/mod`, `cat /root/go/pkg/mod/...`). Coppie (cartelle, prefissi di casa ammessi).
+
+
+
 _CACHE_DIPENDENZE = (("go", "pkg", "mod"), (".cargo", "registry"), (".m2", "repository"))
 
 
@@ -1309,7 +1309,7 @@ def _opzione_che_segue_link(argomenti: list[str]) -> str:
 def _in_cache_dipendenze(dove: Path) -> bool:
     """``dove`` (gia' risolto, quindi senza symlink che escono) sta in una cache di dipendenze.
 
-    Prima della cache solo la radice, una casa (``/root``, ``/home/x``, quella dell'utente corrente)
+    Prima della cache solo la radice, una casa (``/root``, ``/srv/users/x``, quella dell'utente corrente)
     o un ``GOPATH``/``GOMODCACHE``/``CARGO_HOME`` esplicito: una cartella qualunque che si chiama
     ``go/pkg/mod`` altrove non vale.
     """
@@ -1670,12 +1670,12 @@ def _nota_verifica_senza_scrittura(comando: str, p: Path) -> str:
 _e_file_di_test = dedalo_esecuzioni.e_file_di_test
 
 
-#: Runner: solo `-run Check` (non `-run "Foo|Check"`, che bypassava lo STOP
-#: dopo runner vuoto — go-markdown T1 09/10, riga 28).
+
+
 _RUN_CHECK = re.compile(r"(?:^|[\s\"'])-run(?:=|\s+)[\"']?check(?:[\"']|/|\s|$)", re.I)
-#: 19/11: la guardia del 17/11 vuole il controllo scritto nel framework vero e
-#: fatto girare col suo runner (`npm test -- check.test.js`, `pytest check_test.py`); senza questo il
-#: runner sul file di prova cadeva nello STOP «tests are not available» e la guardia non si soddisfaceva.
+
+
+
 _FILE_CHECK = re.compile(r"(?i)(?:^|[\s/\"'=])(?:test_)?check(?:[._](?:test|spec))?\.\w+(?=$|[\s\"'])")
 
 
@@ -1687,7 +1687,7 @@ def _prova_propria(testo: str) -> bool:
     rifiutava, Dedalo non poteva mai provare e il Demiurgo rifaceva il lavoro due
     volte. Le prove col nome «check» sono sue: passano.
 
-    09/10 go-markdown: «check» ovunque nel comando bastava; Dedalo faceva
+    09/10 a rendering task: «check» ovunque nel comando bastava; Dedalo faceva
     `-run \"TestRender|Check\"` dopo lo STOP, i TestRender casalinghi passavano
     e il Demiurgo diceva FATTO su un PASS che non era la prova propria.
     """
@@ -1711,9 +1711,9 @@ def _percorso_da_riga_file_in_testo(riga: str) -> str:
     match = _PERCORSO_FILE_TESTO.match(candidato)
     percorso = ((match.group("marcatore") or match.group("percorso")) if match else "").strip()
     percorso_pulito = percorso.strip("*`\"'“”‘’").strip()
-    # 18/10 cpp-strutture: «**dnd_character.h:**» (due punti dentro il grassetto) non
-    # era un percorso: la bozza fresca perdeva il .h, la verifica falliva e la bozza giusta
-    # veniva buttata. Con un nome solo, i due punti sono l'etichetta, non parte del nome.
+
+
+
     if percorso_pulito.endswith(":") and len(percorso_pulito.split()) == 1:
         percorso = percorso_pulito = percorso_pulito[:-1]
     if (
@@ -1790,9 +1790,9 @@ def _file_unico_dalla_richiesta(richiesta: str) -> str:
         if _nome_da_prosa_plausibile(match) and _ESTENSIONE_FILE_TESTO.search(Path(percorso).name):
             candidati.append(percorso)
     unici = list(dict.fromkeys(candidati))
-    # 20/10: l'errore del compilatore cita il file di test (`./x_test.go:127:17`) accanto
-    # al sorgente da correggere: due nomi, nessun fallback, e la bozza senza percorso
-    # veniva buttata. Il file di test non e' il bersaglio della scrittura.
+
+
+
     non_test = [u for u in unici if not _e_file_di_test(u)]
     unici = non_test or unici
     return unici[0] if len(unici) == 1 else ""
@@ -1964,17 +1964,17 @@ def _file_in_testo(
                 while k < len(righe) and not _CHIUSURA_FENCE.match(righe[k].strip("\n")):
                     k += 1
                 logger.debug("dedalo: fence name bound to the next block: %s", percorso)
-        # 09/10 go-ledger g2 (scatola 20261009-174620-1 riga 59; T2 macina su
-        # «path: check.go»): etichetta LLM «path: file.go» / «file: …» non e'
-        # un nome di file — senza strip nasceva un file letterale con «:».
-        # 09/10 go-octal g2 (scatola 20261009-185929-1 riga 8→12): formato external-task
-        # «### File: octal.go» finiva come nome letterale → Go «invalid input
-        # file name» e Dedalo macinava rm/git fino al Ciclope.
-        # 13/10 go-paasio g1 (scatola 20261013-195410-1 chiamata 2): anche
-        # «### Complete File: `example.go`» e «### time-conversion.cpp». Il nome e' la
-        # sola parola dopo i due punti o dopo il titolo; «esegui_comando: cat X»
-        # (comando narrato) non e' un nome e non deve sovrascrivere X.
-        # ponytail: un nome di file con spazi si perde; servira' se Dedalo ne usa.
+
+
+
+
+
+
+
+
+
+
+
         if re.search(r"\s", (percorso or "").strip()):
             coda = percorso.rsplit(":", 1)[-1] if ":" in percorso else percorso.lstrip("#")
             parole = [p.strip("*`\"'“”‘’") for p in coda.split()]
@@ -1983,9 +1983,9 @@ def _file_in_testo(
                 if len(parole) == 1 and _ESTENSIONE_FILE_TESTO.search(Path(parole[0]).name)
                 else ""
             )
-        # 08/10: l'esempio del formato di external-task e' «path/to/filename.js»; in 8
-        # esercizi della notte Dedalo ha scritto proprio li' e il file vero restava
-        # lo stub. Il prefisso dell'esempio non e' mai un percorso del progetto.
+
+
+
         if percorso.startswith("path/to/"):
             percorso = fallback_unico or percorso[len("path/to/"):]
         usato_fallback = False
@@ -1994,42 +1994,42 @@ def _file_in_testo(
             usato_fallback = bool(percorso)
         if percorso and k < len(righe):
             contenuto = "".join(righe[i + 1:k])
-            # 09/10 go-codifica del testo (scatola 20261009-154057-1 riga 10): un fence
-            # ascii «1 2 / 3 4» senza path veniva salvato sul file unico della
-            # richiesta via fallback_unico e corrompeva il sorgente.
+
+
+
             if usato_fallback and sum(1 for c in contenuto if c.isalpha()) < 3:
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.fence_senza_percorso_scartato")
                 i = k + 1 if k < len(righe) else i + 1
                 continue
-            # 09/10 go-hexadecimal (scatola 20261009-164009-3 riga 82): risposta
-            # troncata con ```go\nfunc HandleErrors…```; il path arrivava dalla
-            # citazione nel testo e spezzava hexadecimal.go (solo la funzione,
-            # senza package) → al banco «expected 'package', found 'func'».
-            # 09/10 go-paasio g1 (20261009-185128-1 r22+): fence .go vuoto per
-            # svuotare un check.go duplicato — senza package ma intenzionale;
-            # scartarlo faceva macinare mv/sed/git rm fino al Ciclope.
-            # 12/10 java-palindrome-products (scatola 20261012-062239-3 riga 15): Dedalo cita
-            # l'errore del compilatore in un blocco e il percorso nominato poco sopra lo
-            # trasformava nel sorgente: soluzione sovrascritta dal testo dell'errore. Un
-            # blocco che ricopia testo della richiesta e' una citazione, non un file.
-            # ponytail: confronto a spazi compressi, sotto 40 caratteri non si decide.
+
+
+
+
+
+
+
+
+
+
+
+
             if not _contenuto_file_in_testo_valido(percorso, contenuto, richiesta):
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.blocco_citazione_scartato", percorso)
                 i = k + 1 if k < len(righe) else i + 1
                 continue
-            # 19/11: un caso del check citato mentre ragiona («```\nX O X
-            # ...```») finiva sul file unico e sostituiva 80 righe di soluzione. Un blocco senza nome che
-            # riduce un sorgente a meno di un terzo e' una citazione (vuoto = svuotare apposta, resta).
+
+
+
             if (not esplicito and contenuto.strip() and not _BLOCCO_MODIFICA.search(contenuto)
                     and _riduce_un_sorgente(percorso, contenuto)):
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.blocco_riduce_sorgente_scartato", percorso)
                 i = k + 1 if k < len(righe) else i + 1
                 continue
-            # 22/11: «```bash\ngrep ...```» senza nome finiva sul file citato in prosa (o sull'unico
-            # nome della richiesta): il comando diventava il sorgente e faceva partire «never ran them».
+
+
             if not esplicito and _comando_mostrato(righe[i], percorso):
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.blocco_comando_mostrato_scartato", percorso)
@@ -2071,8 +2071,8 @@ def _salva_file_in_testo_del_giro(run_context, progetto: str = "") -> str:
         testo = str(getattr(messaggio, "content", "") or "")
         if "```" not in testo and "=== FILE:" not in testo:
             return ""
-        # 23/11 (pod): il blocco non si applicava e l'esito si buttava; il comando
-        # girava sul file vecchio e Dedalo ripeteva la stessa compilazione credendolo corretto.
+
+
         mancati = [
             f"- {esito.strip() if esito.startswith(file) else f'{file}: {esito.strip()}'}"
             for file, esito in _esiti_file_in_testo(testo, richiesta=richiesta, progetto_del_comando=progetto)
@@ -2112,8 +2112,8 @@ def _progetto_per_file(relativo: str) -> tuple[str, str] | None:
 
 def _nel_progetto(progetto: str, relativo: str) -> tuple[str, str] | None:
     """(progetto, file) se `progetto` e' un progetto della gabbia e `relativo` un percorso pulito."""
-    # 20/11 (pod): gabbia con piu' progetti, `check.py` nuovo senza destinazione mentre
-    # il comando dello stesso messaggio nomina il progetto: il file non veniva mai scritto.
+
+
     pulito = (relativo or "").translate(_SPORCIZIA_PERCORSO_TESTO).strip().strip("/")
     cartella = (DEDALO_ROOT / progetto).resolve() if progetto else None
     if (cartella is not None and cartella.is_dir() and cartella.parent == DEDALO_ROOT.resolve()
@@ -2142,8 +2142,8 @@ def scrivi_file_in_testo(
         return ""
     esiti = _esiti_file_in_testo(risposta, ctx, richiesta=richiesta, file_forniti=file_forniti,
                                  progetto_del_comando=progetto_del_comando)
-    # 20/11 (pod): nessun blocco associabile (gabbia con piu' progetti) e i chiamanti
-    # leggevano il messaggio d'errore come «gia' salvato»; al modello: «first draft, already saved».
+
+
     if all(e.startswith(_NON_ASSOCIABILE) for _, e in esiti):
         if esiti:
             logger.warning("dedalo: no file in the written text: %s", "; ".join(e for _, e in esiti))
@@ -2159,9 +2159,9 @@ def _esiti_file_in_testo(
     progetto_del_comando: str = "",
 ) -> list[tuple[str, str]]:
     """(file, esito di esegui_task) per ogni consegna testuale, nell'ordine in cui si applica."""
-    # 08/10: the answer of a round with tools is the sum of its messages;
-    # saving the old check.js again before the new one changed the diff and
-    # code already checked showed up as «never run».
+
+
+
     blocchi_da_prosa: list[bool] = []
     trovati = _file_in_testo(risposta, richiesta=richiesta, file_forniti=file_forniti,
                             blocchi_da_prosa=blocchi_da_prosa)
@@ -2173,8 +2173,8 @@ def _esiti_file_in_testo(
     strumenti = {t.__name__: t for t in _tools(ctx or UserContext(user_id="dedalo"), richiesta)}
     esegui_task = strumenti["execute_task"]
     esiti: list[tuple[str, str]] = []
-    # 20/11 pod (40 progetti): primo giro senza comandi, `src/lib.rs` in ogni progetto della
-    # gabbia: senza il progetto nominato dalla richiesta il giro andava perso («percorso non associabile»).
+
+
     progetto_noto = progetto_del_comando or _progetto_della_richiesta(richiesta)
     for percorso, contenuto, da_prosa in blocchi:
         destinazione = _progetto_per_file(percorso) or _nel_progetto(progetto_noto, percorso)
@@ -2251,12 +2251,12 @@ def _prove_test_assenti(ctx: UserContext, p: Path) -> list[str]:
 def _registra_test_assenti(ctx: UserContext, p: Path, comando: str, esito: str) -> None:
     if not _prova_test_assenti(comando, esito):
         return
-    # 09/10 go-octal g1 riga 20→22: `go test -run Check` vuoto (nome Test*
-    # sbagliato) non deve finire in dedalo_test_assenti. Altrimenti
-    # `_runner_gia_assente` diventa True e blocca i runner successivi
-    # (es. `-run TestParseOctal`) con STOP «gia' verificato» senza eseguirli.
-    # Stesso confine del go-ledger T2: la prova propria vuota avvisa, non
-    # dichiara i test assenti.
+
+
+
+
+
+
     if _prova_propria(comando):
         return
     prova = limita_argomenti(" ".join(comando.split()))
@@ -2268,7 +2268,7 @@ def _registra_test_assenti(ctx: UserContext, p: Path, comando: str, esito: str) 
 def _nota_test_scritti_da_te(p: Path, comando: str) -> str:
     """Un verde che include test scritti da Dedalo stesso dice solo cio' che Dedalo aveva assunto.
 
-    19/10 go-markdown: i test veri non erano nella gabbia, Dedalo ne scrisse di
+    19/10 a rendering task: i test veri non erano nella gabbia, Dedalo ne scrisse di
     suoi (`*italic*` dove il codice originale usava `_`) e al giro dopo, con
     l'uscita dei test veri rossa nella richiesta, il suo `go test` verde gli
     bastava per dire «tutti passano». Il registro di scrivi_file sa quali file
@@ -2293,7 +2293,7 @@ def _nota_test_scritti_da_te(p: Path, comando: str) -> str:
             "Expected values quoted in the request are the reference.")
 
 
-#: 17/11, regola 6: l'errore vero fallisce in un file della soluzione che contiene prove: le ha scritte lui.
+
 NOTA_PROVE_NEL_SORGENTE = (
     "The failing test in the error output is one you wrote inside the solution file, not an official "
     "test. Remove your own tests and debug output from the solution files, and re-check the code "
@@ -2353,14 +2353,14 @@ def _stop_test_assenti(motivo: str, esito: str = "") -> str:
     return corpo + "\n" + _avvisa_test_vuoti(esito)
 
 
-# 01/12 P1: risoluzione plugin/dipendenze fallita offline ≠ errore del codice.
-# Stesso spirito di `_RETE_ASSENTE` in router_engine e del rifiuto «Installing from
-# the network is not allowed» in whitelist: qui il comando e' gia' girato.
-# 05/12 P7: a Go module downloaded offline fails citing the file that imports it
-# (`a.go:3:2: mod@v1.2.3: Get "https://…": dial tcp …`): it is the environment, not a compiler location.
-# Only inside a download: a project test that cannot reach a service is still the project's failure.
-# 05/12 replay: with GOPROXY=off Go writes `common/url.go:35:2: module lookup disabled
-# by GOPROXY=off`, without `mod@v…` in front: that form is the environment too.
+
+
+
+
+
+
+
+
 _DOWNLOAD_FALLITO = re.compile(
     r'@v\d[^\s:]*: Get "https?://[^"]*": |module lookup disabled by GOPROXY=off'
 )
@@ -2411,9 +2411,9 @@ def _esito_o_stop(ctx: UserContext, p: Path, comando: str, esito: str) -> str:
     _registra_test_assenti(ctx, p, comando, esito)
     if _ricerca_test_trovata(comando, esito):
         _prove_test_assenti(ctx, p).clear()
-    # 09/10 go-ledger T2: STOP su `go test -run Check` vuoto (nome Test* sbagliato)
-    # contraddiceva il contratto della prova propria. Come in 1274, la prova
-    # «check» passa: resta solo l'avviso NESSUN TEST ESEGUITO (+ hint TestCheck).
+
+
+
     if (
         vuoto
         and _e_test_runner(comando)
@@ -2424,9 +2424,9 @@ def _esito_o_stop(ctx: UserContext, p: Path, comando: str, esito: str) -> str:
     extra = _suggerisci_testcheck_go(p, comando) if vuoto else ""
     if gia_viste < 2 or not (_e_ricerca_test(comando) and vuoto):
         return _avvisa_test_vuoti(esito, extra=extra) + _nota_test_scritti_da_te(p, comando)
-    # 10/10 java-connect g1 -3 riga 111→119: elencare i comandi in
-    # `prove: cat …; ./gradlew …` faceva ritentare Dedalo quelle path.
-    # Contiamo le ricerche; i comandi restano solo in ctx (motore).
+
+
+
     n = len(_prove_test_assenti(ctx, p))
     return _stop_test_assenti(f"{n} empty searches")
 
@@ -2629,8 +2629,8 @@ def riporta_a_testa(nome: str, testa: str) -> None:
     _git(["reset", "--hard", "-q", testa], p)
     if tocca_soluzione:
         dedalo_esecuzioni.ricorda_ripristino(p)
-    # 18/11: lo snapshot di un giro migliorato contiene gia' la soluzione di questo
-    # turno; tornarci non e' «codice invariato» e il rosso riprodotto prima resta la prova.
+
+
     inizio = teste_di_inizio_turno().get(p.name)
     alberi = {_git(["rev-parse", f"{t}^{{tree}}"], p).strip() for t in (inizio, testa)} if inizio else set()
     if len(alberi) == 2 and any(
@@ -2709,8 +2709,8 @@ def _comando_verifica(p: Path) -> str | None:
         return "go build ./..."
     if any(n.endswith(".rs") for n in staged) and (p / "Cargo.toml").exists():
         return "cargo check"
-    # 08/10: la prova minima la fa sempre il motore, in ogni linguaggio (prima solo
-    # Go e Rust). ponytail: un file per linguaggio, il primo; tutti se servira'.
+
+
     py = [n for n in staged if n.endswith(".py") and not _e_file_di_test(n)]
     if py:
         return "python -m py_compile " + " ".join(py)
@@ -2899,8 +2899,8 @@ def _contenuto_finale_se_il_diff_non_entra(p: Path, budget: int) -> str:
     return "".join(blocchi)
 
 
-# 18/11 (gara 33875886): Dedalo lasciò il codice com'era e aggiunse solo il suo `check.cpp`;
-# per il motore «i file sono cambiati», e il Demiurgo disse FATTO su un lavoro rimasto identico.
+
+
 _e_prova_di_dedalo = dedalo_esecuzioni.e_prova_di_dedalo
 
 
@@ -3412,10 +3412,10 @@ def _aggiorna_sunto(nome: str) -> None:
 
 # ── tool dell'agente (tutti in gabbia) ────────────────────────────
 
-# Scrivere codice e' un mestiere condiviso: sta in un modulo condiviso,
-# non qui. Lo usa anche il demiurgo, e due copie divergono senza che nessuno
-# se ne accorga — e' l'accoppiamento che il 02/09 abbiamo misurato costare due
-# estensioni rotte e nessun test rosso.
+
+
+
+
 from kairos.extensions.tools.scrivi_codice import rifiuto_scrittura, scrivi_file  # noqa: E402
 
 _BLOCCO_DI_MODIFICA_IN_TESTO = (
@@ -3486,11 +3486,11 @@ def _segna_scrittura(p: Path, scritto: str) -> None:
     stato, chiave = guardia_uscita.stato_estensioni(), str(p.resolve())
     conti = stato.setdefault("dedalo_scritture_controllo", {})
     if dedalo_esecuzioni.e_scarto_di_prova(p, scritto, dedalo_esecuzioni._creati_da_dedalo(p)):
-        # 17/11: ~25 chiamate a rifare il proprio check.py con la soluzione ferma.
-        # Creazione + due modifiche di fila al solo controllo: si chiude il giro.
+
+
         conti[chiave] = conti.get(chiave, 0) + 1
-        # 18/11, E5: nei compiti di ricerca il «controllo» è il lavoro stesso (uno script che interroga fonti
-        # e si confronta con gli esempi): tre scritture fermavano la corsa a metà. Lì il tetto si allarga.
+
+
         tetto = getattr(config, "SCRITTURE_SOLO_CONTROLLO", MAX_SCRITTURE_SOLO_CONTROLLO)
         if conti[chiave] >= tetto:
             conti[chiave] = 0
@@ -3555,7 +3555,7 @@ def _rifiuto_senza_controllo(p: Path, file: str) -> str:
     if not motivo or chiave in rifiuti:
         return ""
     rifiuti.add(chiave)
-    # 20/11 (pod): il rifiuto chiede un controllo nuovo; scriverlo non e' «solo il controllo».
+
     stato.setdefault("dedalo_scritture_controllo", {})[chiave] = 0
     guardia_uscita.scatto("dedalo.rifiuto_senza_controllo", file)
     return "REFUSED: " + motivo + ". Then write the solution."
@@ -3635,9 +3635,9 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         if not p.exists():
             return f"'{nome}' does not exist. Projects: {lista_progetti()}"
         if not (p / ".git").exists():
-            # «fatal: not a git repository» faceva credere al modello che
-            # esegui_task non si potesse usare (external-task del 30/09): lo storico lo
-            # crea esegui_task da se' al primo checkpoint.
+
+
+
             file = sorted(f.relative_to(p).as_posix() for f in p.rglob("*") if f.is_file())
             return ("project has no history yet: execute_task creates it. Files:\n"
                     + "\n".join(file[:50]))
@@ -3685,8 +3685,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         if not p.exists():
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.progetto_inesistente_task", nome)
-            # 01/10: senza la strada il modello allucinava un [IMMAGINE:] (0/2 a
-            # temperatura 0); con la strada chiama clona_progetto 3/3.
+
+
             return (f"'{nome}' does not exist in the sandbox: create it first with "
                     f"clone_project(name='{nome}'), then retry execute_task.")
         if _e_kairos_vivo(p):
@@ -3696,9 +3696,9 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         _checkpoint(p)
         _registra_stato_lavoro(p)
         if cerca and not file:
-            # O2 16/11: 4 chiamate con `cerca` e senza `file`. Il file e' quello
-            # che contiene il blocco, se e' uno solo.
-            # Solo i file tracciati (il checkpoint li ha appena aggiunti): niente target/ o node_modules/.
+
+
+
             candidati = [f for f in _git(["ls-files"], p).splitlines()
                          if (p / f).is_file() and cerca in (p / f).read_text(encoding="utf-8", errors="replace")]
             if len(candidati) != 1:
@@ -3708,8 +3708,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                         "(path relative to the project).")
             file = candidati[0]
         if file and cerca:
-            # O2 16/11: Dedalo riscriveva il file intero a ogni passo
-            # (~9.400 caratteri per chiamata); ora si sostituisce solo il blocco.
+
+
             bersaglio = (p / file.strip()).resolve()
             if p.resolve() not in bersaglio.parents or not bersaglio.is_file():
                 from kairos.core import guardia_uscita
@@ -3718,8 +3718,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             attuale = bersaglio.read_text(encoding="utf-8", errors="replace")
             volte = attuale.count(cerca)
             if volte != 1:
-                # 23/11: il rifiuto rimanda al file, ma il conto delle riletture del turno lo vietava anche
-                # a un Dedalo fresco che non l'aveva mai letto: inventava le righe da cercare.
+
+
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.cerca_non_unico", volte)
                 _riapri_riletture(bersaglio)
@@ -3727,8 +3727,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                         "copy a longer block verbatim from the file (cat it first if unsure).")
             contenuto = attuale.replace(cerca, contenuto, 1)
         if file and (contenuto or not istruzioni):
-            # 01/10: Dedalo dettava il file intero e lo scrittore lo riscriveva
-            # (~700 token generati, e la ripresa ricalcolava ~2.000 token, R11).
+
+
             if _e_file_di_test(file) and not _prova_propria(file) and _runner_gia_assente(ctx, p):
                 return _stop_test_assenti(f"refused to write {file}")
             esistente = (p / file.strip()).resolve()
@@ -3736,7 +3736,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     and esistente.read_text(encoding="utf-8", errors="replace") == contenuto):
                 return _riscrittura_identica(ctx, file)
             ctx.extra.pop("dedalo_riscritture_identiche", None)
-            # 30/11: «(unchanged — see disk)» scritto con nome riduceva un sorgente ricevuto di 1219 righe a 1.
+
             visto = _testo_del_turno(run_context)
             if (not cerca and contenuto.strip()
                     and (ridotto := _riduce_un_sorgente(file, contenuto, progetto=p, minimo=30, contesto=visto))
@@ -3771,9 +3771,9 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             guardia_uscita.scatto("dedalo.task_senza_contenuto")
             return "nothing to write: pass `file` and `content`, or `instructions`."
         if config.DEDALO_SENZA_DELEGA:
-            # 16/11: lo scrittore e' lo stesso modello di Dedalo. Delegare a lui il file
-            # intero lo genera una volta nel sotto-giro (~1.800 token) e Dedalo lo riscrive per
-            # intero subito dopo. Il file lo scrive Dedalo, una volta sola.
+
+
+
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.istruzioni_senza_delega_rifiutate")
             return ("REFUSED: `instructions` makes another model write the whole file, and you would "
@@ -3815,9 +3815,9 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         return _dopo_la_scrittura(nome, p, "files written: " + ", ".join(scritti), istruzioni)
 
     def _dopo_la_scrittura(nome: str, p, out: str, istruzioni: str) -> str:
-        _git(["add", "-A"], p)   # anche i file NUOVI entrano nel diff
-        # 06/10: dopo un runner vuoto Dedalo inventava *_test.go / main_test.go
-        # e poi annullava/riscriveva in loop. I file di test nuovi si rifiutano.
+        _git(["add", "-A"], p)
+
+
         if _runner_gia_assente(ctx, p):
             nuovi = [
                 n for n in _git(
@@ -4003,8 +4003,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         if not p.is_dir():
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.progetto_inesistente_comando", nome)
-            # 02/10: col nome sbagliato si rispondeva «cargo non c'e'»
-            # (docker lanciato in una cartella inesistente) e Dedalo ci credeva.
+
+
             return (f"'{nome}' does not exist in the sandbox: check the project "
                     "name with list_projects.")
         radice = p.resolve()
@@ -4014,8 +4014,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         c = _con_wrapper_progetto(c, base, radice)
         argomenti = _argomenti(c)
         sottodir = base.relative_to(radice).as_posix()
-        # 08/10, stesso esercizio: g++ compilava ma `./check` era fuori whitelist, e il
-        # codice C++ non si poteva mai provare. Un eseguibile dentro il progetto si lancia.
+
+
         eseguibile = (base / argomenti[0]).resolve() if argomenti and argomenti[0].startswith("./") else None
         locale = (
             eseguibile is not None and eseguibile.is_relative_to(radice)
@@ -4023,22 +4023,22 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         )
         if argomenti and argomenti[0] == "rm" and len(argomenti) > 1 \
                 and not any(a.startswith("-") for a in argomenti[1:]):
-            # 08/10: un check.go di Dedalo nel pacchetto sbagliato
-            # rompeva la compilazione e Dedalo non poteva toglierlo (15 chiamate, poi
-            # il Ciclope). Kairos non cancella mai: un file creato da Dedalo (non nel
-            # checkpoint del progetto) si sposta in .cestino_dedalo/, che i compilatori
-            # ignorano; i file che c'erano gia' non si toccano.
+
+
+
+
+
             spostati, rifiutati = [], []
             if _esegui_figlio(["git", "rev-parse", "--verify", "HEAD"], p).returncode != 0:
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.rm_senza_punto_di_partenza")
                 return (avviso_nome + "Not running: the project has no starting point, "
                         "I cannot tell which files are yours. Rewrite the file instead of removing it.")
-            # nel checkpoint (HEAD) = c'era gia'; i file nuovi di Dedalo non ci sono.
-            # 08/10 notte: ogni intervento committa un checkpoint, quindi il
-            # check.go del Dedalo precedente era in HEAD e non si poteva togliere. Sono di
-            # Dedalo i file che ha CREATO lui (registro di scrivi_file); review codex 09/10:
-            # dedurli dai commit «checkpoint» prendeva anche i file dell'utente.
+
+
+
+
+
             del_progetto = set(_git(["ls-tree", "-r", "--name-only", "HEAD"], p).splitlines())
             registro = p / ".git" / "kairos_dedalo_creati"
             if registro.is_file():
@@ -4075,10 +4075,10 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                 and not _TOOL_DOCUMENTATION.fullmatch(comando)
                 and not _GO_ENV.fullmatch(c) and not any(
                 c == w.strip() or c.startswith(w) for w in _CMD_WHITELIST)):
-            # 03/10, gara: «Chiedi all'utente» chiudeva il turno con una domanda
-            # (17 su 165) e il lavoro restava a meta'. Il prompt dice di proseguire.
-            # 04/10, K5: su install JS il messaggio generico spingeva a npm test
-            # senza node_modules; meglio indirizzare allo smoke con node.
+
+
+
+
             if _e_install_rete(c) or _runner_test_js(argomenti):
                 from kairos.core import guardia_uscita
                 guardia_uscita.scatto("dedalo.install_rete_rifiutato", c)
@@ -4088,8 +4088,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                         "an existing package.json script backed by installed local dependencies (node_modules). "
                         "Continue without it: in the result write what you "
                         "could not test.")
-            # 24/11, giro 16: `sed -i`, `mkdir`, `chmod`... non sono "fuori elenco" per caso: sono
-            # scritture, e il messaggio giusto e' quello che indica lo strumento che scrive.
+
+
             scrittura = bool(argomenti) and (
                 argomenti[0] in {"mkdir", "chmod", "touch", "cp", "mv", "tee"}
                 or bool(_SCRIVE_FILE.search(_senza_virgolette.sub('""', c))))
@@ -4116,27 +4116,27 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     f"commands: {', '.join(w.strip() for w in _CMD_WHITELIST)}. "
                     "Continue without it: verify with one of these or by rereading "
                     "the code, and in the result write what you could not test." + coda_scrittura)
-        # 08/10: `ls /`, `find /`, `cat /benchmarks/...` giravano
-        # davvero fuori dalla gabbia (40 chiamate a giro a cercare i test nascosti).
-        # Fuori dal progetto vale solo cio' che la richiesta nomina (la cartella
-        # dell'utente su cui gira il suo script); senza richiesta non si limita.
+
+
+
+
         richiesta = next(
             (str(getattr(m, "content", "") or "") for m in getattr(run_context, "messages", None) or []
              if getattr(m, "role", None) == "user"),
             "",
         )
-        # 10/10 g2/g3: vedi `_citati_assoluti_da_richiesta` (// e relativi src/main).
+
         citati = _citati_assoluti_da_richiesta(richiesta)
-        # 08/10: `cat > file.h << 'EOF'` girava come `cat` con
-        # argomenti strani; i file corretti non venivano mai scritti, per 40 chiamate.
-        # 08/10 notte, ablazione sui 10 Dedalo peggiori: 139 `cat > file << 'EOF'`
-        # rifiutati nel giro, e il vizio resta con qualunque prompt. Il contenuto e'
-        # tutto li': si accetta come scrittura del file, dentro il progetto.
+
+
+
+
+
         heredoc = _HEREDOC.fullmatch(c)
         if heredoc:
             file, contenuto = heredoc.group(1).strip("'\""), heredoc.group(3)
-            # 24/11, Inkling: 26 file interi persi per una riga dopo la marca
-            # (`g++ ...`, `node check.js`): il file si scrive, il resto non si esegue.
+
+
             resto = (heredoc.group(4) or "").strip()
             # «NO TESTS RUN»: il resto e' testo ricopiato, un suo `echo All tests passed`
             # non deve valere come prova passata (`daimon._prova_passata`).
@@ -4145,9 +4145,9 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         if heredoc and config.DEDALO_NO_SCRITTURA_SHELL:
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.heredoc_instradato", file)
-            # 17/11: la scrittura via shell aggirava registro, controllo rosso-prima e diff.
-            # Il Dedalo fresco ha esegui_task solo sul codice (dal 25/11; prima solo esegui_comando: 126 heredoc rifiutati, mai
-            # scritto un file): la stessa scrittura passa da esegui_task, con gli stessi controlli.
+
+
+
             esito = _esegui_task_su(nome, p, "", file, contenuto, run_context)
             # La coda solo a file sul disco: dopo un rifiuto non c'e' niente da provare.
             sul_disco = p / file
@@ -4175,9 +4175,9 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                 guardia_uscita.scatto("dedalo.rifiuto_scrittura_heredoc", file)
                 return rifiuto_scrittura(p, file)
             _segna_scrittura(p, scritto)
-            # 09/10 go-hexadecimal (scatola 20261009-164009-3 riga 45): Dedalo fresco
-            # scrive solo con esegui_comando/`cat >`; senza registra il SEGNALE del
-            # Demiurgo restava «file modificati: NESSUNO» anche a file cambiato.
+
+
+
             if (p / ".git").exists():
                 _registra_stato_lavoro(p)
             return avviso_nome + f"file written: {scritto}{coda}"
@@ -4201,8 +4201,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     "line with the relative path, then the ``` block with the content"
                     + _BLOCCO_DI_MODIFICA_IN_TESTO + ". It is saved before the next command. "
                     "Then run one command at a time.")
-        # Review codex 08/10: anche `..`, i symlink e i percorsi dentro le opzioni
-        # (`--basetemp=/tmp/x`, `-MF/tmp/d`) uscivano dalla gabbia.
+
+
         def _percorsi(arg: str) -> list[str]:
             pezzi = [arg, arg.split("=", 1)[1]] if "=" in arg else [arg]
             if "=" not in arg and arg.startswith("-"):
@@ -4255,23 +4255,23 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     "with its site-packages) are readable with "
                     "ls, cat, head, tail, wc, grep, find, by absolute path.")
         avviso_nome += _nota_verifica_senza_scrittura(c, p)
-        # 04/10, K5: find in sola lettura — -exec/-delete aprono scrittura/esecuzioni.
+
         if (c == "find" or c.startswith("find ")) and _FIND_AZIONI.intersection(_argomenti(c)):
             from kairos.core import guardia_uscita
             guardia_uscita.scatto("dedalo.find_azione_rifiutata", c)
             return (f"Command not on whitelist: '{c}'. Not running. find is "
                     "read-only: no -exec, -delete, -ok, -fprint, -fls. "
                     "Continue without it: verify with ls or grep.")
-        # 06/10: dopo il primo runner vuoto Dedalo richiamava go test a oltranza
-        # (one task: STOP x12). Non rieseguire: la prova e' gia' registrata.
+
+
         if _e_test_runner(c) and not _prova_propria(c) and _runner_gia_assente(ctx, p):
             # come _esito_o_stop: niente comandi letterali (java-connect g1)
             n = len(_prove_test_assenti(ctx, p))
             return _stop_test_assenti(f"already checked, {n} empty searches")
-        # review codex2 04/10: `go run` compila ed esegue cio' che gli si passa,
-        # quindi solo dentro il progetto (niente percorsi assoluti ne' `..`).
-        # Niente opzioni (-exec=, -toolexec=, -overlay=, -modfile= portano fuori)
-        # e ogni argomento, link compresi, deve risolversi dentro il progetto.
+
+
+
+
         if c.startswith("go run ") and any(
                 a.startswith("-") or not (base / a).resolve().is_relative_to(p.resolve())
                 for a in _argomenti(c)[2:]):
@@ -4283,12 +4283,12 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             from kairos.core import guardia_uscita
             guardia_uscita.registra_prova_mancante("dedalo", str(p.resolve()), False)
         argv = _argomenti(c)
-        # `java` e' runtime whitelist (10/10): se manca non deve
-        # cadere nel ramo FileNotFoundError da ls/cat («scrivi script .py») —
-        # java-bottle-song g1 20261010-033714-3 riga 82: Dedalo macinava
-        # python -c / which javac dopo quel messaggio.
-        # ./mvnw come ./gradlew: il wrapper ha bisogno di java sull'host (o in immagine).
-        # Forme Windows mvnw.cmd / gradlew.bat: stem → stesso percorso (regola 11).
+
+
+
+
+
+
         primo = argv[0] if argv else ""
         stem_comp = _stem_programma(primo) if primo else ""
         if primo in {"go", "cargo", "gradle", "mvn", "javac", "java", "rustc", "g++"} or (
@@ -4329,10 +4329,10 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
                     from kairos.core import guardia_uscita
                     guardia_uscita.scatto("dedalo.compilatore_immagine_assente", programma_host)
                     return non_verificabile
-                # L'argv e' gia' validato: ripassarlo in shlex perde le barre Windows.
-                # Il progetto e' montato solo in /w: il suo path assoluto dell'host diventa /w
-                # (18/11: «No such file» e un lavoro verificato annullato).
-                # shortcut: solo il path del progetto, con «/»; un path Windows resta col resto in «\».
+
+
+
+
                 radice = str(p.resolve())
                 argv = [a.replace(radice, "/w") for a in argv]
                 if in_container:
@@ -4395,8 +4395,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         elif argv[0] in ("python", "python3"):
             argv = [interprete, *argv[1:]]
         if argv[0] == "git":
-            # 08/10 notte: git status suggeriva
-            # «git restore --staged», fuori whitelist, e Dedalo ci girava intorno.
+
+
             argv = ["git", "-c", "advice.statusHints=false", *argv[1:]]
         argv = _rinforza_jest(argv, p)
         if bin_test_js is not None:
@@ -4527,7 +4527,7 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
         _log_lavoro(nome, f"[preferenza] {regola}")   # crea il diario se manca
         p = _diario_path(nome)
         testo = p.read_text(encoding="utf-8")
-        # diari scritti prima del 01/10: l'intestazione col nome dell'admin
+
         testo = testo.replace("## Regole dell'admin per questo progetto",
                               "## Regole per questo progetto")
         testo = testo.replace("## Regole per questo progetto\n(nessuna ancora)",
@@ -4617,8 +4617,8 @@ def _tools(ctx: UserContext, richiesta: str = "", instruction: str = ""):
             *shell_vera.strumenti()]
 
 
-# R13 (06/10): sotto l'interruttore del ciclo che corregge il tiro, niente rito
-# di diario/stato prima della prima scrittura se la commissione e' autocontenuta.
+
+
 _REGOLA_PROGETTO_ESISTENTE = (
     '- EXISTING PROJECT: if the commission is self-contained (instructions, files and relevant content are already in the message), write immediately with execute_task: project_journal/project_status are not required before the first write. If project rules or context are missing, read project_journal/project_status first.'
     if config.DEMIURGO_CORREGGE_DEDALO else
@@ -4672,11 +4672,11 @@ _INSTRUCTIONS = _build_instructions()
 
 
 def handle(task: Task, ctx: UserContext) -> Result:
-    # ⛔ Tolto il cancello `access != "admin"` il 17/09, per la stessa ragione
-    # del demiurgo (vedi il commento nel suo `handle`): non esistono daimon per
-    # admin e daimon per utente. E il demiurgo chiama il dedalo — lasciandolo
-    # chiuso, il ciclo si sarebbe spezzato al secondo anello invece che al
-    # primo.
+
+
+
+
+
     if not (task.text or "").strip():
         return Result(task_id=task.id, status="serve_input",
                       user_message="Dimmi il progetto e cosa fare (clona, modifica, testa).",
@@ -4726,64 +4726,64 @@ register_daimon(DaimonSpec(
     chains=("codice",),   # daimon:dedalo:codice — il braccio che scrive codice (ex ruolo globale 'coding')
     model_switch_chain="codice",  # dopo la soglia propone il cervello specializzato
     chain_defaults={
-        # Il braccio che scrive codice (ex ruolo globale 'coding'): dedalo LOCALI
-        # prima (gratis e privati sul server locale), poi le reti cloud.
-        #
-        # In testa c'e' `qwen3.6-35b-a3b` per una misura, non per un'idea:
-        # external-task external-task, 225 problemi ufficiali, stesso giorno e confronti
-        # appaiati —
-        #   qwen3.6-35b-a3b  43/225 = 19,1%  in 1,46 h, 0 errori API
-        #   qwen3-coder-30b  19/225 =  8,4%  in 0,97 h
-        #   ornith-1.0-9b     1/57  =  1,8%  (corsa interrotta, 36 errori)
-        # p = 0,00027 contro dedalo-30b. Su Python 11 problemi contro 4.
-        #
-        # ⚠️ Il 12/09 l'id e' passato da `qwen3.6-35b-a3b-iq3` a
-        # `qwen3.6-35b-a3b`: **stesso file di pesi**
-        # (`Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf`, 13.211.155.424 byte), rinominato
-        # nel `config.yaml` di llama-swap per allinearlo a LM Studio. Quindi il
-        # 19,1% resta appeso a questo modello. ⛔ Il nome vecchio non risponde
-        # piu': una catena che lo nomina si esaurisce in SILENZIO e ripiega su
-        # `fallback`, cioe' gemma — che qui vale 8,0%.
-        # `ornith-1.0-9b` e' stato cancellato dal disco lo stesso giorno: tolto
-        # dalla catena, restava un candidato morto (e valeva 1,8%).
-        #
-        # ⚠️ Ma NON e' il cavallo di Kairos: sul lavoro vero perde di brutto
-        # (banco del 09/09: 31/75 contro i 52/75 di gemma, p = 0,00095, e
-        # 2/12 sulle domande ai dati dell'utente). Vale QUI e solo qui, dove
-        # serve scrivere codice.
-        #
-        # ⚠️ Conseguenza: chiamare il dedalo cambia il modello caldo sul server GPU, e
-        # lo switch costa **~90 s misurati** (86 s verso gemma, 93 s verso
-        # qwen). L'utente va avvisato, e il turno deve riprendere da dove si era
-        # fermato:
-        #
-        # Stava in `core/model_policy._SLOT_DEFAULTS` (oggi Hodegos), cioe' il core conosceva il dedalo
-        # per nome (DAIMON_E_WORKSPACE §1.2).
-        # 29/09: via `qwen3-coder-30b` come ripiego. Vale 8,4% contro 19,1%, sul
-        # il server GPU ha contesto 8.192 (tronca anche lui) e caricarlo scarica qwen3.6:
-        # nel banco ha fatto aspettare 2 minuti e mezzo un turno dell'admin.
-        # 01/10: via cursor e codex, solo qwen3.6 (regola del 29/09). Lo
-        # scrittore ripiegava su codex:gpt-5.4-mini, che non rispetta il formato
-        # dei file (cursor su una scatola nera).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         "codice": ("localrouter:lmstudio:qwen3.6-35b-a3b",),
     },
     workspace=True,
-    # Codice in risposta senza esegui_task = lavoro solo descritto (R8b, 02/10).
+
     strumenti_che_scrivono=("execute_task",),
-    # ⚠️ Era un placeholder ("Ritorna solo Result, mai testo diretto") che vale
-    # SOLO per il vecchio ramo agente (`handle()`): `daimon_roster.prompt_lavoro`
-    # lo riusa ANCHE per il Guscio C, dove non dice mai al modello di chiamare
-    # `esegui_task` sul serio. Misurato il 18/09: il dedalo scrive «Esegui_task
-    # sudoku-stampa: ...» come TESTO invece di invocare il tool, e D ripete la
-    # fandonia all'utente. `_INSTRUCTIONS` (gia' usate da `handle()`) hanno la
-    # riga che manca: "CHIAMA SEMPRE esegui_task ... NON dire mai 'non posso
-    # creare file'". Demiurgo fa gia' cosi' (system_prompt=_INSTRUCTIONS).
+
+
+
+
+
+
+
+
     system_prompt=_INSTRUCTIONS,
     system_prompt_libero=_INSTRUCTIONS_LIBERO,
     politica=(
-        # Il guscio non aveva UNA riga sul dedalo: al banco del 04/09 «scrivimi
-        # uno script python» falliva 0 su 6 giri, con la risposta scritta di
-        # testa invece che dal daimon che ha la gabbia e gli strumenti.
+
+
+
         "Writing, fixing or reworking code, scripts or repositories → {daimon}, "
         "which has the sandbox to run and test it: NEVER write code yourself "
         "as the answer.",
@@ -4914,9 +4914,9 @@ def file_nominati_nella_richiesta(richiesta: str, tetto: int = 15_000, tetto_imp
     citate = _righe_citate(richiesta or "")
     allegati: set[Path] = set()
     nominati: list[Path] = []
-    # 09/12, SWE race: a named file attached under its bare name, or reachable only through the
-    # issue's imports, left Dedalo guessing absolute paths for 10-40 calls. Paths are project-relative
-    # and the named files too large to attach are listed, so the first reads go to the right file.
+
+
+
     troppo_grandi: list[str] = []
 
     def etichetta(f: Path, nome: str) -> str:
@@ -4954,9 +4954,9 @@ def file_nominati_nella_richiesta(richiesta: str, tetto: int = 15_000, tetto_imp
         blocchi.append(blocco)
         allegati.add(trovati[0].resolve())
         usati += len(blocco)
-    # 08/10 sera: Dedalo leggeva con cat, uno per chiamata, i file del
-    # progetto che la richiesta non incolla (interface.go, impl1..4.go). Se la
-    # richiesta nomina un progetto della gabbia ed e' piccolo, si allega il resto.
+
+
+
     progetti = [d for d in DEDALO_ROOT.iterdir() if d.is_dir() and d.name in (richiesta or "")]
     if len(progetti) == 1:
         sorgenti = sorted(
@@ -4987,8 +4987,8 @@ def file_nominati_nella_richiesta(richiesta: str, tetto: int = 15_000, tetto_imp
                     progetti[0], progetti[0] / ".request", sorgenti, content=richiesta or "")
                 if f not in nominati
             ]
-            # 23/11: allegato il solo file nominato su 848, il modello non vedeva il modulo a cui
-            # quello delega e metteva la modifica nello strato sbagliato.
+
+
             importati = dict.fromkeys([*dalla_richiesta, *(
                 f for nominato in [*nominati, *dalla_richiesta] if nominato.is_relative_to(progetti[0])
                 for f in moduli_importati(progetti[0], nominato, sorgenti)

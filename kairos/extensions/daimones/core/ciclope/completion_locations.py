@@ -29,9 +29,9 @@ PLAIN_NAMES_LIMIT = 3000
 # one: the probe runs whichever answers. Limit: a client with neither still gets no measurement.
 # PYTHONUTF8: on Windows a piped stdout is cp1252, and printing a file name outside it kills the probe.
 CLIENT_PYTHON = 'PYTHONUTF8=1 "$(python3 -c pass >/dev/null 2>&1 && echo python3 || echo python)"'
-# A native Windows program starting Git Bash (`sh.exe -c <command>`) cuts the command at 8191
-# characters (measured on the 5060, 22/12/2026): a longer probe reaches sh truncated and fails with
-# «unexpected EOF». Engine files reach the client compressed, in pieces below this ceiling.
+
+
+
 CLIENT_COMMAND_LIMIT = 7000
 # Without a ceiling a command is still one argument of `sh -c`: Linux caps one at 128 KiB.
 _ARGUMENT_LIMIT = 120_000

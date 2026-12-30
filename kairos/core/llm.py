@@ -38,10 +38,10 @@ from kairos.core import avanzamento, db, gusci, precedenza, registries
 
 logger = logging.getLogger("kairos.llm")
 
-# Anti-loop (24/11, materiale/inkling_2311/antiloop): N10/Z10/L12 su content,
-# reasoning e argomenti tool. Chiude la run; NON e' guasto d'impianto.
-# Guardia I2 (23-24/10): copertura n-gramma >=80% su 3 finestre, senza tool =
-# impianto guasto → flag di turno. Le due restano separate.
+
+
+
+
 _N10_PAROLE = 20
 _N10_VOLTE = 10
 _L12_MIN_CAR = 15
@@ -169,7 +169,7 @@ def _copertura_ripetizione(unita: list[str]) -> float:
         while i + n <= len(unita):
             frammento = tuple(unita[i:i + n])
             fine = i + n
-            # un solo segno ripetuto («//////», 19/11) è degenere quanto una parola
+
             if not (all(u.isalpha() for u in frammento)
                     or (n == 1 and not frammento[0].isalnum())):
                 i += 1
@@ -1032,16 +1032,16 @@ def gusci_in_messaggi(model: Any, system: str) -> tuple[str, list[Any] | None]:
         return "\n\n".join(pezzi), None
     from agno.models.message import Message
 
-    # Misurato il 30/09 sul server GPU, con gli strumenti (che ci sono sempre):
-    # - il template di qwen tiene SOLO il primo system: gli altri spariscono
-    #   (la «parola segreta» in un secondo system non la vede, e i token non
-    #   crescono aggiungendo C);
-    # - da assistant il modello li prende per cose dette da lui e ne imita il
-    #   formato («=== RISULTATO CICLO 2 ===» invece di lavorare);
-    # - da user si vedono e vanno in cache, ma senza etichetta sembravano
-    #   parole di chi scrive (Dedalo ripeteva «[registro del lavoro…]»).
-    # Quindi user, con un'etichetta fissa che dice cos'e' (fissa: non rompe la
-    # cache). Il compito in fondo porta la sua etichetta (`_compito`).
+
+
+
+
+
+
+
+
+
+
     return pezzi[0], [
         Message(role="user", content=f"{ETICHETTA_MATERIALE}\n{p}") for p in pezzi[1:]
     ]
@@ -1070,9 +1070,9 @@ def _marca_i_gusci(model: Any, system: str) -> str:
         return "\n\n".join(pezzi)
     if not hasattr(model, "system_prompt_blocks"):
         return "\n\n".join(pezzi)
-    # ⚠️ Anthropic tiene quattro breakpoint: i gusci sono tre, il quarto resta
-    # libero. Marcare più spesso non conviene — ogni marcatura è anche una
-    # scrittura, pagata 1,25× (misurato il 16/09).
+
+
+
     model.system_prompt_blocks = [
         SystemPromptBlock(text=pezzo, cache=True) for pezzo in pezzi[:4]
     ]
@@ -1179,11 +1179,11 @@ def _run_agno(model: Any, prompt: str, system: str,
                 prima[-1] = ultimo
                 result = agent.run(prima, images=agno_images)
             elif prompt_nel_tool and prima and getattr(prima[-1], "tool_calls", None):
-                # 08/10, sonda sulla GPU locale: il Ciclope dentro una chiamata di Dedalo
-                # (l'ultimo messaggio e' la chiamata a uno strumento). Come messaggio
-                # user il template di qwen riscrive gli assistant precedenti: 1.049
-                # token ripresi e 12.216 ricalcolati (22 s); come risposta allo
-                # strumento 13.063 ripresi e 368 ricalcolati (0,8 s). R6b.
+
+
+
+
+
                 chiamate = list(prima[-1].tool_calls or [])
                 for indice, chiamata in enumerate(chiamate):
                     ultima = indice == len(chiamate) - 1
@@ -1339,10 +1339,10 @@ def fotografia_testa(action: str, *, testa: str) -> bool:
         model, base, key = destinazione
         _post_localrouter_kv(
             base, "/v1/kv/slot", key,
-            # Un file per versione di A: produzione, banco e teatro condividono il
-            # server GPU con A diverse, e col nome fisso ognuno ripristinava quella di
-            # un altro (28/09: cambio utente del banco sempre a cache 0).
-            # ponytail: i file restano sul server GPU, uno per A mai vista; pulizia se il disco pesa.
+
+
+
+
             json={"model": model, "azione": action,
                   "nome": f"kairos-testa-{_firma_testa(testa)[:16]}.bin"},
         )
@@ -1809,7 +1809,7 @@ def _complete_vision_macchina(
     system: str,
     images: list[str] | None,
 ) -> str:
-    """Vista sul computer Sinergo assegnato al ruolo occhio (lavoro `rispondi`)."""
+    """Vista sul computer assigned vision worker assegnato al ruolo occhio (lavoro `rispondi`)."""
     lavori = _components.component('lavori')
 
     messaggi: list[dict] = []
@@ -1972,8 +1972,8 @@ def complete_role(role: str, prompt: str, system: str = "",
                 continue
             break  # non transient, o ultimo candidato → sotto, prova fallbackfree
 
-    # Catena primaria esaurita (o interrotta da un errore non transient) → fallbackfree.
-    # Sciame 17/10: la troncata solo dopo il ripiego, come dice il docstring; prima vinceva su una risposta intera.
+
+
     if solo_locale and troncata is not None:
         return _usa_troncata(role, troncata)
     if solo_locale:

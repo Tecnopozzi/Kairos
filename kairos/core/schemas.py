@@ -131,7 +131,7 @@ class Capability:
 @dataclass(frozen=True)
 class DaimonSpec:
     """Manifest di un daimon (facoltà di Kairos). Vedi
-    docs/daimones/COME_CREARE_UN_DAIMON.md. Campi base obbligatori; i nuovi hanno
+    the extension registration contract. Campi base obbligatori; i nuovi hanno
     default così i daimon esistenti restano validi."""
     name: str
     description: str
@@ -141,30 +141,30 @@ class DaimonSpec:
     handle: PersonaHandler               # (Task, UserContext) -> Result
     model_name: str = ""  # English handle; empty uses the registered name.
     title: str = ""
-    nickname: str = ""                    # soprannome/persona (es. "il Banchiere") - obbligatorio
-    skill_path: str = ""                  # Domain playbook; agents load its .en.md sibling as reference data.
-    capabilities: tuple[Capability, ...] = ()   # endpoint dichiarati
-    # ⛔ A chi serve questo daimon. Sta nel MANIFEST e non solo dentro `handle`
-    # perche' il roster deve poterlo sapere PRIMA di annunciarlo: fino al 17/09
-    # `demiurgo` e `dedalo` comparivano nel roster di chiunque e poi rispondevano
-    # «riservato all'admin». Un daimon annunciato e non utilizzabile e' peggio di
-    # uno assente — il guscio C gli delega il lavoro e spreca un ciclo per
-    # sentirsi dire di no.
-    min_access: str = "standard"         # "standard" | "admin"
-    tramite: str = ""                    # le chiamate dirette passano da questo daimon
-    tramite_diretto_patterns: tuple[str, ...] = ()  # eccezioni dirette dichiarative
-    model_role: str = "cheap"            # catena cascata dell'agente
-    pensiero: bool | None = None          # None = eredita la decisione del turno
-    max_strumenti: int | None = None      # tetto di chiamate ai tool per turno; None = quello del motore
-    chains: tuple[str, ...] = ()         # slot catene extra oltre al cervello (es. "estrazione")
-    tables: tuple[str, ...] = ()         # tabelle possedute (prefisso dmn_<name>_)
-    workspace: bool = False              # vuole data/daimones/<name>/
-    services: tuple[str, ...] = ()       # servizi esterni con credenziali (chiavi in credentials.SERVICES)
-    dependencies: tuple[str, ...] = ()   # moduli condivisi importati (es. "kairos.extensions.tools.dropbox_store")
-    build_tools: DaimonToolBuilder | None = None  # None = handle storico
-    politica: tuple[str, ...] = ()       # righe che questo daimon detta al Guscio C
-    # Free policy (KAIROS_DEDALO_SANDBOX=0 or client-executed tools): the instructions without the cage.
-    # "{strumenti_esecuzione}" becomes the names of the workspace tools really given. Empty = system_prompt.
+    nickname: str = ""
+    skill_path: str = ""
+    capabilities: tuple[Capability, ...] = ()
+
+
+
+
+
+
+    min_access: str = "standard"
+    tramite: str = ""
+    tramite_diretto_patterns: tuple[str, ...] = ()
+    model_role: str = "cheap"
+    pensiero: bool | None = None
+    max_strumenti: int | None = None
+    chains: tuple[str, ...] = ()
+    tables: tuple[str, ...] = ()
+    workspace: bool = False
+    services: tuple[str, ...] = ()
+    dependencies: tuple[str, ...] = ()
+    build_tools: DaimonToolBuilder | None = None
+    politica: tuple[str, ...] = ()
+
+
     system_prompt_libero: str = ""
     description_libera: str = ""  # Free-profile catalog text; empty keeps the existing description.
     istruzioni_a_taglie: dict[str, str] = field(default_factory=dict)

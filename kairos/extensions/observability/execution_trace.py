@@ -214,19 +214,19 @@ def finish_run(
             payload=fb,
         )
 
-    # `cascade_answer` non esiste più (29/08): la risposta diretta del locale era
-    # disattivata e nessuno valorizzava più quella chiave, quindi questo evento
-    # non veniva mai scritto. Rimosso insieme a `RouteDecision.answer`.
+
+
+
 
     response = (outbound.text if outbound else "") or ""
     tel = ctx.extra.get("telemetry") or []
     tokens_in = sum(int(t.get("tokens_in") or 0) for t in tel)
     tokens_out = sum(int(t.get("tokens_out") or 0) for t in tel)
     meta = {"tokens_in": tokens_in, "tokens_out": tokens_out, "event_count": len(tel)}
-    # Quale motore ha risposto ("gusci" o "agente"). Lo scrive il bivio "auto"
-    # in pipeline.py. Senza questa riga la scelta non era osservabile da
-    # nessuna parte: il 29/08 e' costato scoprire per simulazione che i gusci
-    # non erano mai partiti (0 turni su 735).
+
+
+
+
     motore = ctx.extra.get("motore_turno")
     if motore:
         meta["motore_turno"] = str(motore)

@@ -77,7 +77,7 @@ def client_api(*, transport=None, client_class=httpx.Client) -> Any:
             ms=(time.monotonic() - request.extensions['kairos_inizio']) * 1000,
             raw_richiesta=request.content,
         )
-        # After recording: the black box keeps the provider's original body.
+
         if not response.is_error:
             _drop_malformed_usage(response, body)
 

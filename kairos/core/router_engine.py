@@ -101,9 +101,9 @@ def _sforamento_contesto(causa: BaseException) -> bool:
             continue
         if isinstance(corrente, ContextWindowExceededError):
             return True
-        # La forma vera di LM Studio (banco 26/09, M3): «request (17758 tokens)
-        # exceeds the available context size (16384 tokens)». Non e' fra i
-        # pattern di Agno: senza questa riga il ritentativo non scattava mai.
+
+
+
         if _BUDGET_CONTESTO.search(testo) or "context_overflow" in testo or "available context size" in testo or any(
             forma in testo for forma in ModelProviderError.CONTEXT_WINDOW_PATTERNS
         ):
@@ -144,35 +144,35 @@ def _istruzione_nella_finestra(system: str, istruzione: str, causa: BaseExceptio
     )
 
 
-# ⚠️ L'articolo fa parte della PREPOSIZIONE, non del nome. Il modello scrive
-# «PASSO ALL'archiviatore» perche' in italiano la preposizione cambia:
-# misurato in produzione, 21 turni persi cosi'. E l'apostrofo non vuole lo
-# spazio — «PASSO ALL'archiviatore» — quindi la forma elisa va gestita a parte,
-# o i daimon che cominciano per vocale ricadono nello stesso difetto.
-# ⚠️ Le preposizioni vanno dalla PIU' LUNGA alla piu' corta: l'alternanza in
-# regex prende la prima che matcha, e con `A` davanti «ALL'archiviatore»
-# diventerebbe il daimon «LL'archiviatore». `\s*` e non `\s+` perche' la forma
-# elisa non vuole lo spazio: «PASSO ALL'archiviatore».
-# ⚠️ Tre difetti misurati il 05/09, tutti perche' il PARSER era piu' stretto
-# della rete di scrubbing in `model_artifacts`: esisteva una fascia di forme che
-# venivano cancellate dall'uscita SENZA essere eseguite — la delega spariva e
-# l'utente riceveva una risposta a vuoto. Le tre forme:
-#   «PASSO  ALL'archiviatore:»    due spazi   -> non parsava
-#   «Passo all'archiviatore:»     minuscolo   -> non parsava
-#   «PASSO ALL’archiviatore:»     apostrofo tipografico, quello che il modello
-#                                 scrive davvero -> parsava come daimon
-#                                 «l’archiviatore», che non esiste
-# Da qui `\s+`, IGNORECASE e la classe ['’]: il difetto dei 21 turni era stato
-# chiuso per il caso `AL`, non per la CLASSE.
-# ═══ L'elenco del protocollo, in un posto solo ═══════════════════════════
-# Le regex NON si unificano: fanno mestieri diversi (questa cattura gruppi ed e'
-# ancorata; quella di `model_artifacts` e' distruttiva e multilinea; quella del
-# battito e' una rete d'emergenza). Quello che devono condividere e' l'ELENCO.
-# Il 05/09 le tre copie erano divergenti in cinque punti, e da li' venivano tre
-# bug: due consegne perse in silenzio e un daimon inesistente. La guardia
-# `tests/test_protocollo_allineato_unit.py` pretende che ogni voce sia coperta
-# da tutti e tre i siti.
-# Elenco per le reti: conserva lo storico italiano, che i parser non eseguono piu'.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 MARCATORI_RIGA = (
     "PASSO A", "RIASSUNTO", "ALTRO DISCORSO", "CHIEDO",
     "DISCORSO", "DISCORSO NUOVO", "RIPESCA", "HANDOFF", "SUMMARY",
@@ -183,10 +183,10 @@ MARCATORI_QUADRE = (
     "SEARCH", "IMAGE", "FORWARD", "CREATE_FILE", "INCERTO", "UNCERTAIN",
 )
 
-# Il grassetto markdown («**PASSO A dedalo:** …») e' lo stesso marcatore: il
-# 30/09 una delega giusta si perdeva cosi' (banco external-task dentro Kairos).
-# M3 external-task: istruzione dopo i due punti puo' essere vuota («PASSO A dedalo:»);
-# `.+?` la rifiutava e Dedalo non partiva. Il default lo mette `_separa_consegna`.
+
+
+
+
 _CONSEGNA = re.compile(
     r"^[*_]*(?-i:HANDOFF(?:\s+TO)?\s+)([^:\n*]+?)[*_]*:[*_]*\s*(.*?)\**$",
     re.IGNORECASE,
@@ -224,10 +224,10 @@ _CHIEDE_CODICE = re.compile(
     r"|\b(?:script|codice|programma)\b.{0,40}\b(?:python|bash|shell)\b",
     re.IGNORECASE | re.DOTALL,
 )
-# Black box 05/10, two external C++ tasks: after red tests the request is
-# «Fix the code in x.cpp…» and the orientation raised its hand (RISPONDI:
-# «I must inspect the files…»): D wrote the code in chat and the files stayed unchanged.
-# Non basta «file»: le domande e i file non sorgenti restano a D.
+
+
+
+
 _DOMANDA_INIZIO = re.compile(r"^\s*(?:come|cosa|perche|perché|how|what|why)\b", re.IGNORECASE)
 _MODIFICA_CODICE = re.compile(
     r"\b(?:fix|change|update|edit|correct|modify|rewrite|"
@@ -240,8 +240,8 @@ _MODIFICA_CODICE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _FENCE_CODICE = re.compile(r"```")
-# Solo chi chiede di SCRIVERE codice: «cosa fa questo codice python?» e' una
-# domanda, e con la mano alzata resta a D (review cloud 01/10, insieme).
+
+
 _SCRIVE_CODICE = re.compile(
     r"\b(?:scriv\w*|write|create|implement)\b.{0,60}\b(?:script|codice|programma|code|program)\b", re.IGNORECASE | re.DOTALL,
 )
@@ -292,10 +292,10 @@ _REGOLE_VOCE = (
     "only sees you. If something was left incomplete, say so frankly."
 )
 _ISTRUZIONE_DAIMON = "Carry out what is asked above, tersely."
-# Scatola nera 04/10: il turno precedente nella storia
-# (`Solution solution();`) pesava piu' dell'errore `'solve' is not a member` (3 riprove su 3
-# sbagliate; tolta la storia, 3 su 3 giuste). Accanto alla richiesta funziona (3 su 3); fra le
-# istruzioni di Dedalo no, e con una seconda frase accodata nemmeno (3 su 3 sbagliate): una sola.
+
+
+
+
 _REGOLA_LOG_DEDALO = (
     "If the log above contradicts what was said in earlier turns (names, signatures, values), "
     "the log wins: earlier turns may be wrong."
@@ -541,17 +541,17 @@ class _StradaDedalo:
     probabilita: float
 
 
-# 08/10 (l'admin): il prompt di Dedalo lo scrive il Demiurgo, sintetico e preciso,
-# con le sole regole che riguardano il compito. Il tetto di token sulla
-# chiamata impedisce i trattati (34.068 caratteri con l'esercizio risolto).
-# 08/10, replays of one task at temperature 0: with the prompt in Italian the Demiurge
-# summarised the exercise and imposed a strategy; in English, with the library
-# in English, it picks the task's rules and does not summarise (v8 vs v9).
-# 08/10 (l'admin): il Demiurgo in due passi. Banco del solo Demiurgo (7 richieste, qwen3.6,
-# temperatura 0): con la richiesta davanti il
-# prompt di Dedalo ripeteva il compito in ogni formulazione provata (2/7 validi); scritto
-# dalla sola analisi del lavoro e' generico e pulito. Passo 1: analisi della richiesta
-# intera. Passo 2: il prompt di Dedalo dall'analisi, la biblioteca e gli strumenti.
+
+
+
+
+
+
+
+
+
+
+
 _ANALISI_DEMIURGO = (
     "You are the Demiurge. Dedalo will carry out the request below, not you. Read it and "
     "describe the work for whoever writes Dedalo's instructions. Use generic words only: "
@@ -595,9 +595,9 @@ _ANALISI_DEMIURGO = (
 )
 _CHIUSURA_ANALISI_DEMIURGO = "Now write the lines KIND, CONTEXT, USER, BRIEF for the request above."
 
-# 08/10 sera (l'admin): se la richiesta e' gia' un brief preciso il Demiurgo si toglie di
-# mezzo. Ablazione sulla GPU locale (prima chiamata di Dedalo, 3 esercizi dove il nudo azzecca
-# al primo): prompt minimo 2/3 col nome giusto, prompt del Demiurgo 0/3.
+
+
+
 _PROMPT_DEDALO_BRIEF_PRECISO = (
     "WHAT: You are Dedalo, a software developer working only for the Demiurge in your "
     "sandbox. The request you receive is your brief: follow it exactly, add nothing it "
@@ -657,8 +657,8 @@ _VERIFICA_DEMIURGO = (
     "OUTCOME: NOT DONE\n"
     "REASON: one line on what failed, from the signals."
 )
-# 08/10 (l'admin): quando una correzione ha portato Dedalo da «non fatto» a «fatto», il
-# Demiurgo dice se vale per ogni lavoro di quel tipo; se si', entra nella biblioteca.
+
+
 _IMPARA_DEMIURGO = (
     "You are the Demiurge. A first Dedalo failed; you gave a second Dedalo a corrected "
     "prompt, and it worked. Decide whether the correction is a general rule for every "
@@ -889,7 +889,7 @@ def _catalogo_strumenti(nome: str) -> str:
         return "(no manifest)"
     righe = []
     capacita = {c.name: c for c in spec.capabilities}
-    # 08/10: «stato_progetto: stato_progetto» non aiuta a scegliere; il docstring si'.
+
     documenti: dict[str, str] = {}
     if spec.build_tools is not None:
         try:
@@ -938,16 +938,16 @@ def _leggi_risposta_prompt_dedalo(testo: str, daimon: str = "dedalo") -> _Prompt
 
 _SEGNAPOSTO_PROMPT = re.compile(r"<[^>\n]+>")
 _MAX_TOKENS_DEMIURGO_PREPARA = config.MAX_TOKENS_DEMIURGO_PREPARA
-# 08/10 sera (484 volte i token del nudo): Dedalo scriveva bozze su bozze
-# nella stessa risposta fino agli 8.000 token, due volte. Un file d'esercizio sta di
-# solito sotto i 1.500; una risposta lunga e legittima prosegue (R14), una che gira
-# in tondo si ferma alla meta' del costo.
-# 09/10: rimandate sulla GPU locale le 25 risposte tagliate della gara, calcolo numerico chiude
-# due file C++ interi in 4.421 token: 4.000 tagliava una risposta legittima. Chi gira in
-# tondo passa anche gli 8.000.
-# 18/11, E6: con un modello cloud che ragiona prima di rispondere, 6000 token tagliavano le risposte a metà
-# (finish_reason=length, risposte vuote, Ciclope «gira a vuoto»). Dal profilo (KAIROS_PROFILO) o da
-# KAIROS_MAX_TOKENS_DEDALO; 24/11: e' anche il tetto anti-loop di Dedalo fresco, Hodegos puo' alzarlo per modello.
+
+
+
+
+
+
+
+
+
+
 _MAX_TOKENS_DEDALO_FRESCO = config.MAX_TOKENS_DEDALO
 
 
@@ -1019,10 +1019,10 @@ def _dedalo_fresco_prima(
         return False
     if not _uscita_di_errori(richiesta):
         return False
-    # 31/10: 19 test rossi su 49, la bozza riscrisse la gestione delle
-    # definizioni (ne ruppe 10 che passavano) e passo' perche' `node --check` compila e
-    # basta. Contro test falliti la compilazione non certifica nulla: si va al giro con
-    # strumenti, che la bozza puo' provarla davvero.
+
+
+
+
     if _TEST_FALLITI.search(richiesta):
         return False
     try:
@@ -1044,13 +1044,13 @@ def _dedalo_fresco_prima(
         guardia_uscita.scatto("router.fresco_prima_eccezione_ripristina")
         ripristina()
         return False
-# Output di compilatori e test nella richiesta (secondo tentativo, errore incollato).
-# Review codex 09/10: «Error 404» in una richiesta pulita non e' output di errori;
-# l'output di pytest (`E   assert ...`, FAILURES) invece si'.
+
+
+
 _USCITA_DI_ERRORI = re.compile(
     r"(?m)(\berror(?:\[E\d+\])?:|^FAIL\b|--- FAIL|Traceback \(most recent|panic:|"
-    # 12/10: «FoodChainTest > cat() FAILED» e AssertionFailedError non
-    # contavano: il secondo tentativo Java finiva come il primo, senza Dedalo con strumenti.
+
+
     r"undefined reference|Assertion\w*Error|\bFAILED\b|\b[1-9]\d* failed\b|^=+ FAILURES =+|^E\s{2,}\S|"
     r"\*\*\* \[[^\]]*\] Error \d+|expected .* got)",
 )
@@ -1067,10 +1067,10 @@ _TEST_NON_VERIFICABILE_LOCALE = re.compile(
     r"\b0 tests?\b|:test\s+NO-SOURCE|NO TESTS RUN"
     r")"
 )
-# 09/10, giro automatico: nella prima stesura Dedalo scriveva anche
-# il check e ci girava in tondo (52 volte lo stesso caso) fino al tetto; il check tronco
-# non compilava. Rimandate 10 stesure tagliate: col «solo la soluzione» al tetto 2 su 10
-# invece di 4, piu' corte in 7. Il check lo scrive al passo dopo, con gli strumenti.
+
+
+
+
 _SOLO_LA_SOLUZIONE = (
     "Write the solution files, complete."
 )
@@ -1088,8 +1088,8 @@ _RIPRODUCI_IL_GUASTO = (
     "with its runner, so the same matcher runs. Only then fix "
     "the solution, until all the cases of that check pass."
 )
-#: 30/11, SWE: una issue non porta un'uscita d'errore e la riproduzione non scatta (0 su 21); 6 rossi su 15
-#: consegnavano codice mai eseguito. Il ciclo dopo prova i test che il progetto ha gia'.
+
+
 _PROVA_I_TEST_ESISTENTI = (
     "Your change was never run. Before changing code again, run the project's own existing tests for "
     "the files you changed, with the project's runner (look next to the changed file and in its tests "
@@ -1104,8 +1104,8 @@ _TEST_VERI_NON_DISPONIBILI = re.compile(
     r"\bno tests? (?:in|for) (?:this |the )?(?:project|repo(?:sitory)?|codebase)\b|"
     r"\bnessun test (?:in|per) (?:quest[oa] )?(?:progetto|repo)"
 )
-#: 05/12 P5: "Hidden evaluation tests are unavailable" is about tests the model cannot see, not the project's:
-#: cure 17 was disabled on every request that said so (0 triggers in 96 runs).
+
+
 _TEST_CHE_NON_SI_VEDONO = re.compile(
     r"(?i)\b(?:hidden|evaluation|grading|private|nascost[oi]|di valutazione)\b"
 )
@@ -1122,16 +1122,16 @@ def _test_veri_non_disponibili(testo: str) -> bool:
         if not _TEST_CHE_NON_SI_VEDONO.search(testo, inizio, m.end()):
             return True
     return False
-#: 18/11: con la build rotta alle righe del test non ci sono valori attesi da copiare,
-#: ci sono le chiamate. Stesso passo (controllo rosso prima della correzione), sulla build.
+
+
 _RIPRODUCI_LA_BUILD = (
     "Before you change the solution: the real error is a build error at the lines of the test that "
     "call your code. Write a check that copies those calling lines literally from the error output "
     "above (the same arguments, closures and types), and build it on the unchanged code: it must fail "
     "to build with the same error. Only then fix the solution, until that check builds and runs."
 )
-#: 17/11: rifare codice che gia' funziona. Dedalo si scrisse un runner con stringhe attese
-#: inventate (spazi sbagliati) e corresse il test invece del codice. Il riferimento e' l'uscita del codice di prima.
+
+
 _PARTI_DAL_CODICE_ORIGINALE = (
     "Before you change the existing code: run it and save its current output on the inputs the request "
     "provides, in a file of your own outside the solution files. Your check compares the new output "
@@ -1186,25 +1186,25 @@ def _richiesta_codice_o_file(richiesta: str) -> bool:
     return bool(_RICHIESTA_CODICE_FILE.search(richiesta or ""))
 
 
-# 08/10, replays of one task: the Demiurge translated the external task into Italian,
-# copied the exercise's prices and discounts and suggested a strategy (once a wrong one).
+
+
 _PAROLE_ITALIANE = re.compile(
     r"\b(?:il|che|non|della|sono|una|del|nel|questo|devi|ogni|quando)\b", re.IGNORECASE,
 )
-# Solo numeri a se': quelli attaccati a un nome o a un'opzione (c++17, -std=c++11,
-# python3) sono generici. 08/10, giro dei 225: «-std=c++17» faceva respingere i prompt.
+
+
 _NUMERO_LUNGO = re.compile(r"(?<![\w+=.\-])\d{2,}(?![\w.])")
 _PROMPT_CHE_RISOLVE_EN = re.compile(
-    # «algorithm», «strategy» da soli no: li usa anche un prompt generico (banco 08/10, v4)
+
     r"\b(?:memoi[sz]|dynamic programming|recursi(?:on|ve)|greedy|backtrack)"
-    # 17/10: col compito in inglese il Demiurgo scrive le intestazioni del «come» anche in inglese
+
     r"|(?m:^\s*(?:requirements|main methods|constraints|implementation(?: details)?|logic|steps)\s*:)",
     re.IGNORECASE,
 )
 
 
-# 08/10, zipper: «1. Implement `from_tree` … 7. Implement `up`» passava la guardia.
-# Nomi di file e di codice presi dalla richiesta = il Demiurgo la sta riassumendo.
+
+
 _NOME_DI_CODICE = re.compile(
     r"`([^`\n]{2,60})`|\b(\w+\.(?:py|js|ts|go|rs|java|cpp|cc|h|hpp|rb|php|cs))\b|"
     r"\b([a-z]+_[a-z0-9_]+|[a-z]+[A-Z][A-Za-z0-9]+)\b"
@@ -1216,17 +1216,17 @@ def _nomi_di_codice(testo: str) -> set[str]:
     for m in _NOME_DI_CODICE.finditer(testo or ""):
         trovato = next(g for g in m.groups() if g)
         if m.group(1) and " " in trovato:
-            # 08/10: «`g++ -o check check.cpp example.cpp`» era un nome
-            # solo e example.cpp passava; dentro gli apici contano le singole parole.
+
+
             nomi |= {p for p in trovato.split() if _NOME_DI_CODICE.fullmatch(p) or "." in p.strip("-./")}
         else:
             nomi.add(trovato)
     return nomi
 
 
-# 08/10: il Demiurgo scriveva «Implement the `ExampleClass` class» e Dedalo
-# lo seguiva; i test volevano space_age. I nomi del codice li danno richiesta e file.
-# Solo fra apici: «JavaScript», «TypeScript» in chiaro sono parole, non nomi di codice.
+
+
+
 _NOME_INVENTATO = re.compile(r"`([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+)`")
 
 
@@ -1248,7 +1248,7 @@ def _prompt_dedalo_invalido(prompt: str, richiesta: str = "") -> str:
     if len(prompt) > 2500:
         return f"your prompt was {len(prompt)} characters long: keep it short, only what concerns the task"
     if prompt.strip().casefold() == "testo del prompt" or _SEGNAPOSTO_PROMPT.search(prompt):
-        # 08/10, cpp: erano `<unsigned int>`, `<std::string>` ricopiati dalla richiesta.
+
         return "your prompt contained text between < >: no placeholders and no code from the request"
     if _PROMPT_CHE_RISOLVE.search(prompt) or _PROMPT_CHE_RISOLVE_EN.search(prompt):
         return "your prompt described the implementation: do not solve the task"
@@ -1368,20 +1368,20 @@ def _strumenti_dedalo(scelti: Sequence[str], richiesta: str) -> tuple[str, ...]:
     base = set(manifest) if modo == "tutti" else set(scelti)
     if _richiesta_codice_o_file(richiesta) and "run_command" in manifest:
         base.add("run_command")
-        # 09/10, giro automatico: nel secondo
-        # tentativo Dedalo chiamava diario_progetto/stato_progetto col nome sbagliato del
-        # progetto, 2-3 chiamate perse. Sul codice il progetto e' gia' allegato.
+
+
+
         base -= {"project_journal", "project_status", "list_projects"}
     if _richiesta_codice_o_file(richiesta):
         base.add("execute_task")
     else:
         base.discard("execute_task")
-    # 09/12 prototype (KAIROS_DEDALO_SHELL_VERA): Dedalo's build_tools offers bash and
-    # str_replace_editor only inside an isolated sandbox; then they replace the guarded pair.
+
+
     if "bash" in manifest and "str_replace_editor" in manifest:
         base = (base - {"run_command", "execute_task"}) | {"bash", "str_replace_editor"}
-    # 08/10: Dedalo chiamava conferma_lavoro col nome del file. Commit e
-    # annullamento li decide l'utente, e Dedalo con l'utente non parla.
+
+
     return tuple(sorted((base & set(manifest)) - {"confirm_work", "undo_last"}))
 
 
@@ -1574,10 +1574,10 @@ def _strade_dedalo(
         return []
 
 
-# 16/11, strade v2. La v1 generava le strade con lo stesso modello (la stessa idea riscritta
-# in 17 casi su 24) e le sceglieva un decisore a probabilita' (AUROC 0,46-0,59). Qui le
-# strade sono un catalogo fisso, le prende il motore una alla volta e le giudica il segnale
-# vero dei test: migliora = si resta; uguale o peggio = si torna allo snapshot e si cambia.
+
+
+
+
 _STRADE_V2_CATALOGO = (
     ("minimo", "Fix only what is strictly needed, starting from the first reported error; "
                "leave everything else as it is."),
@@ -1588,9 +1588,9 @@ _STRADE_V2_CATALOGO = (
     ("struttura", "Change the data structure, or the layout of the class, the solution "
                   "is built on."),
 )
-# 23/11: senza rete le dipendenze non si scaricano e la prova non arriva al codice: non e' un «non compila».
-# Forme dei resolver e diagnostici dei gestori di dipendenze, anche senza la causa DNS/offline in coda.
-# shortcut: elenco chiuso di messaggi; un resolver con altre parole resta un «non compila» come prima.
+
+
+
 _RETE_ASSENTE = re.compile(
     r"(?i)\bcould not resolve (?:host|proxy)|\btemporary failure in name resolution|\bname or service not known|"
     r"\bno such host\b|\bUnknownHostException\b|\bgetaddrinfo (?:ENOTFOUND|EAI_AGAIN|failed)|"
@@ -1690,8 +1690,8 @@ class _StradeV2:
         if dedalo_esecuzioni.controllo_non_valido(esito):
             return False
         misura = _strade_v2_misura(esito)
-        # 16/11: un giro senza nessuna esecuzione registrata dava [0, 0] e «resta».
-        # Nel segnale del motore, «nessun errore» vale solo se una prova valida l'ha eseguito.
+
+
         if (misura == (0, 0) and ("SIGNAL for" in esito or "SEGNALE for" in esito)
                 and "execution verification: VERIFIED" not in esito):
             return False
@@ -1718,7 +1718,7 @@ class _StradeV2:
             self.attiva = None
             ripristina()
             return "cambia"
-        # 23/11: una prova non avvenuta non e' un peggioramento, qualunque fosse la misura di prima.
+
         if _prova_fermata_dalla_rete(esito):
             guardia_uscita.scatto("router.strade_v2_prova_non_avvenuta_rete")
             self.tentate.append((
@@ -1735,8 +1735,8 @@ class _StradeV2:
             + f": {_strade_v2_prima_riga(esito)[:200]}",
         ))
         self.attiva = None
-        # 19/11: senza un fallimento misurato né prima né dopo lo snapshot
-        # non e' «lo stato migliore noto»: tornarci buttava la soluzione che il controllo di Dedalo dava verde.
+
+
         if prima != (0, 0) or dopo != (0, 0):
             guardia_uscita.scatto("router.strade_v2_ripristino_snapshot")
             ripristina()
@@ -1841,9 +1841,9 @@ def _resa_pulita() -> list[str]:
     turno = traccia_gusci.identita_turno()
     percorsi = {n: str(dedalo_mod._safe_path(n)) for n in cambiati}
     _, motivo = dedalo_esecuzioni.verifica_progetti(turno, list(percorsi.values()))
-    # 19/11: se a non compilare e' il `check.go` che Dedalo si e' scritto accanto al codice,
-    # la verifica non boccia la soluzione: il ripristino butterebbe un lavoro che nessuno ha provato sbagliato.
-    # 20/11: un progetto con `go test` verde in traccia e' tornato allo stub e nessun file diceva perche'.
+
+
+
     riportati = []
     for nome in cambiati:
         # Un checkpoint precedente non e' migliore di una correzione che l'impianto
@@ -1868,8 +1868,8 @@ def _resa_pulita() -> list[str]:
                    f"checks passed: {dedalo_esecuzioni.misura_verificata(versione)}; "
                    f"checks failed: {versione.get('falliti')}; "
                    f"fingerprint: {versione['impronta']}")
-        # I fatti del turno devono dire lo stato di adesso: senza, D legge «nothing was
-        # changed» e «Files changed: <progetto>» insieme (18/11) e dichiara il lavoro fatto.
+
+
         dedalo_mod._registra_stato_lavoro(dedalo_mod._safe_path(nome))
     if riportati:
         # il checkpoint ripristinato conteneva check.py e semi_repro.py,
@@ -1896,24 +1896,24 @@ def _metodo_e5_segnali(segnale: str, risposta: str, dubbi_rimandati: bool, lungo
     )
 
 
-# 08/10: 13 calls lost on heredoc, cd, python -c and printf
-# before a `node -e` that passed. esegui_comando is not a shell.
-#: 17/11, E5 (Opus su un compito di induzione): consegna con «weak spots», «assumption», «not verified»
-#: dopo 8 minuti su 8 ore, risposta scritta a mano, controllo con 0,765 di precisione e exit 0.
-#: Il motore non sa niente del compito: legge solo che il lavoro si dichiara non verificato.
+
+
+
+
+
 _DUBBIO_DICHIARATO = re.compile(
     r"\b(?:not (?:been )?(?:verified|checked)|unverified|haven'?t (?:checked|verified)|least certain|weak spots?|"
     r"(?:an|my|this is an) assumption|can'?t explain|cannot explain|not sure|uncertain|"
-    # il lavoro a volte risponde in italiano (corsa Haiku 17/11: «euristica non verificata»)
+
     r"non (?:[eè] |sono )?(?:stat[aoie] )?(?:verificat|validat)[aoie]|non ho (?:un )?controll\w*|euristic[ah]e?|"
     r"non (?:sono|è) (?:sicur[oa]|dimostrat[ao])|incert[oaie]|"
-    # 18/11 mattina: «that only confirms the file is well-formed», «questo però non garantisce…»
+
     r"only (?:confirms?|checks?|shows?|proves?)|(?:does not|doesn'?t|cannot|can'?t) (?:confirm|prove|guarantee|tell)|"
     r"solo (?:che|il formato|la forma)|non (?:garantisce|dimostra|conferma|dice se))\b",
     re.I,
 )
-#: 18/11, E5: il controllo del lavoro sugli esempi noti stampava «TRAIN mismatches: 1/11 … MISMATCH» e la consegna
-#: passava perché le parole erano soddisfatte («ne riproduce 10 su 11»). Qui si leggono i numeri, non il tono.
+
+
 _DIFFERENZE_NOTE = re.compile(
     r"\bMISMATCH(?:ES)?\b|\bmismatch(?:es)?\s*[:=]\s*[1-9]|\b[1-9]\d*\s+(?:failed|failures?|mismatch\w*)\b|"
     r"\b(?:failed|failures?)\s*[:=]\s*[1-9]|\bFAIL(?:ED)?\b|\bnon corrispond\w*\b",
@@ -1935,8 +1935,8 @@ _RIVEDI_DUBBI = (
 )
 
 
-#: 17/11, E5: tre giri di lavoro sono durati 17 minuti su 8 ore concesse. Se la richiesta dichiara un tempo
-#: lungo, i giri crescono; il resto delle richieste resta a 3.
+
+
 _TEMPO_CONCESSO = re.compile(r"(\d[\d,.]*)\s*(seconds?|secondi|minutes?|minuti|hours?|ore)\b", re.I)
 
 
@@ -2032,14 +2032,14 @@ _CONTRATTO_PROVA = (
     "the files (with execute_task if you have it, or return them in full in the same "
     "format) and run the script again."
 )
-# 25/11: le voci della biblioteca dicono solo «return each file»; chiude il contratto di chi
-# ha esegui_task, cosi' vale per ultima. La bozza senza strumenti ha lo stesso prompt (cache):
-# da qui la condizione.
-# 10/12 (C16): «return each file in full … never omit parts» in testa al contratto faceva
-# riscrivere a Dedalo un file grande intero anche con la correzione gia' nel diff.
-# Per chi scrive, il contratto dice da se' la via: blocco cerca/sostituisci con esegui_task,
-# file intero solo se nuovo o piccolo. Testo fisso: il prompt di sistema resta uguale fra le
-# chiamate (cache).
+
+
+
+
+
+
+
+
 _CONTRATTO_ESEGUI_TASK = (
     "When execute_task is among your tools, write every change with it: `name` (the project name), "
     "`file`, `search` (the current lines, copied exactly) and `content` (the new lines) replace one "
@@ -2076,9 +2076,9 @@ def _prompt_dedalo_con_contratto(
         approccio_separato=approccio_separato
     )
     if prova:
-        # 08/10 sera: il Demiurgo riscrive le regole a parole sue e
-        # perde come si prova in ogni linguaggio (check_test.go in Go, ./check in C++).
-        # Provare il codice e' una garanzia del motore: la voce «prove» va alla lettera.
+
+
+
         from kairos.extensions.daimones.core.demiurgo import biblioteca
 
         voce = next((str(v["testo"]).strip() for v in biblioteca.voci_attive()
@@ -2447,10 +2447,10 @@ def _stesura_richiede_lettura(richiesta: str, materiale: str) -> bool:
     ))
 
 
-# 18/11 (gara 33875886): l'errore vero sta DENTRO la
-# richiesta, quindi e' di prima del lavoro di Dedalo. Il Demiurgo lo leggeva come lo stato di adesso
-# («the build of the actual project failed because X is not declared») e bocciava un lavoro con la
-# verifica riuscita; la bocciatura riporta il progetto allo snapshot e il fix giusto andava perso.
+
+
+
+
 _ERRORI_DELLA_RICHIESTA_SONO_DI_PRIMA = (
     "[note] The errors quoted in the request come from the code as it was BEFORE Dedalo's work: "
     "they say what was wrong then, not what the code does now. Judge the code as it is now only "
@@ -2588,9 +2588,9 @@ def _gate_fatto_daimon(
     )
 
 
-#: La mano alzata dell'orientamento: «non serve uno specialista, rispondi tu, D».
-#: Decisione dell'admin del 01/10: chi legge la richiesta non risponde mai
-#: all'utente; la risposta la scrive sempre D, l'unico che e' Kairos.
+
+
+
 _RISPONDI = re.compile(r"^[*_]*(?-i:ANSWER)[*_]*:[*_]*[ \t]*(.*)$", re.MULTILINE | re.DOTALL)
 
 #: Fence di codice nei risultati C: a D non servono (gia' su disco).
@@ -2755,8 +2755,8 @@ def _istruzione_orientamento(richiesta: str, *, risponde_d: bool = False) -> str
     if risponde_d:
         return (
             f"The user's request: «{richiesta}»\n"
-            # Scatola nera 01/10, external-task: 4 aperture su 5 passano a dedalo con
-            # questa riga, invece di RISPONDI o di usare da se' i suoi strumenti.
+
+
             "Writing, fixing or testing code or files in a project is not something "
             "you do: it ALWAYS needs a specialist (HANDOFF).\n"
             "If one of the specialists listed above is needed to satisfy it, write "
@@ -2794,10 +2794,10 @@ def _istruzione_finale(richiesta: str) -> str:
     """Istruzione di turno per il guscio D, con richiamo della richiesta."""
     if not richiesta:
         return "Answer the user."
-    # 17/10, GAIA rigiocate: il modello risponde nella lingua delle istruzioni, non in quella della domanda, anche
-    # con «rispondi nella lingua della richiesta». La lingua la riconosce il codice e la dice qui, in fondo.
-    # Anche la forma chiesta («solo il numero», «chiudi con …») sta qui: nel compito, in mezzo, 3 risposte su 20 la
-    # perdevano (GAIA rigiocate, 17/10).
+
+
+
+
     lingua = _lingua_richiesta(richiesta) or "English"
     return (f"Answer the user's request: «{richiesta}»\n"
             "If the request says how the answer must end or look, end it exactly that way.\n"
@@ -2987,10 +2987,10 @@ _JUDGE_DECIDES = ('red_run_refusals', 'client_step_budget', 'source_recovery_ref
 
 def _reproduction_gap(turn: dict, history: list[dict]) -> str:
     """Expose missing reproduction evidence; once a red check ran again, the judge's later decision stands."""
-    from kairos.core.proof_runs import reproduction_pair, reproduction_gap_once
+    from kairos.core.proof_runs import reproduction_pair, reproduction_gap_once, required_reproduction
     from kairos.core.verifica_completamento import stato_riproduzione
 
-    pair = reproduction_pair(history)
+    pair = required_reproduction(reproduction_pair(history))
     failing = pair['failing_after_last_edit']
     missing = pair['not_rerun_after_last_edit']
     if not failing and not missing:
@@ -3144,7 +3144,7 @@ def _request_command_gap(request: str, history: list[dict], room: bool = True, n
 
 
 # A changed condition decides which inputs the code accepts; a passing run covers only the inputs it ran.
-# conan-19735: the judge answered «all cases covered» in 5/5 runs, 4 of them wrong on an input never run.
+# a reproduction case: the judge answered «all cases covered» in 5/5 runs, 4 of them wrong on an input never run.
 _CONDITION = re.compile(r'\b(?:if|elif|while|unless|when|case|switch|match|filter|where|and|or)\b|&&|\|\|')
 _CONDITION_ROWS = 12
 _UNTESTED_INPUT_RECALL = (
@@ -3504,10 +3504,10 @@ def _forza_passo_dedalo(richiesta: str, risposta: str) -> str:
                     return f"HANDOFF dedalo: {richiesta.strip()}"
     if any(handoff_pattern.fullmatch(riga.strip()) for riga in risposta.splitlines()):
         return risposta
-    # Dal 01/10 chi legge la richiesta non scrive piu' il codice (alza la mano
-    # con RISPONDI:), quindi la recinzione non c'e' mai: la mano alzata su una
-    # richiesta di codice vale come la recinzione. Scatola nera del 01/10: le
-    # foto da rinominare, RISPONDI 4 volte su 5, script mai provato.
+
+
+
+
     if not (_FENCE_CODICE.search(risposta)
             or (_RISPONDI.search(risposta)
                 and (_SCRIVE_CODICE.search(richiesta or "") or chiede_modifica))):
@@ -3803,8 +3803,8 @@ def _e_impasse(testo: str) -> bool:
     """True se l'orientamento si e' incartato: output non vuoto ma degenere
     (solo un'auto-istruzione tra parentesi). Il vuoto e' gestito altrove."""
     pulito = (testo or "").strip()
-    # «[CERCA: …]» non e' un'auto-istruzione: e' la ricerca chiesta (01/10:
-    # rifaceva l'orientamento una volta per niente prima di cercare).
+
+
     if CERCA_QUADRE.fullmatch(pulito):
         return False
     return bool(pulito) and bool(_SOLO_META_PARENTESI.match(pulito))
@@ -3825,8 +3825,8 @@ _CORREZIONE_D_SENZA_TESTO = (
 )
 
 
-# 20/11 (pod): D non ha strumenti ma ha scritto una chiamata grezza
-# in formato qwen, consegnata all'utente come risposta.
+
+
 _CHIAMATA_GREZZA = re.compile(
     r"<tool_call>.*?(?:</tool_call>|\Z)|<function=[^>]*>.*?(?:</function>|\Z)", re.DOTALL
 )
@@ -3845,7 +3845,7 @@ _ETICHETTA_REGISTRO = re.compile(r"^\s*\[[a-z_]+\](?:\s*\[[^\]]*\])?\s*")
 def _ripiego_riassunto(riassunto: str | None) -> str:
     """Consegna il lavoro già svolto senza etichette o marcatori interni."""
     pulito = _MARCATORE_QUADRE.sub("", riassunto or "").strip()
-    # 17/10, GAIA 27 rigiocata: il ripiego consegnava il contributo col suo cartellino «[navigatore]».
+
     pulito = _ETICHETTA_REGISTRO.sub("", pulito)
     corrispondenza = _RIASSUNTO.fullmatch(pulito)
     return (corrispondenza.group(1) if corrispondenza else pulito).strip()
@@ -3867,9 +3867,9 @@ def _e_ragionamento_esposto(testo: str) -> bool:
         for marcatore in (_CONSEGNA, _CHIEDO, _RIPESCA, _ALTRO_DISCORSO)
     ):
         return False
-    # Dentro un marcatore fra quadre la terza persona e' legittima: `[INOLTRA:
-    # L'utente sta ...]` parla all'admin, non all'utente (6 dei 22 falsi
-    # positivi misurati il 26/09).
+
+
+
     senza_quadre = _MARCATORE_QUADRE.sub("", pulito)
     return bool(
         _UTENTE_IN_TERZA_PERSONA.search(senza_quadre)
@@ -3977,10 +3977,10 @@ _CORREZIONE_DISCORSO_SENZA_RISPOSTA = (
     "protocol lines."
 )
 
-# dopo un RIPESCA riuscito il modello re-emetteva solo RIPESCA
-# e il turno chiudeva su CHIEDI_DI_COSA col dato gia' nel system.
-# external-task del 30/09: «devo vedere lo stato del progetto. RIPESCA:» in una chat
-# appena aperta — non c'era niente da ripescare e il turno usciva sull'annuncio.
+
+
+
+
 _CORREZIONE_RIPESCA_VUOTO = (
     "There are no older exchanges to recover: this whole conversation is "
     "below. Decide now, without writing RECALL:."
@@ -4138,9 +4138,9 @@ def _risolvi_daimon(nome: str, indice: Mapping[str, str]) -> str | None:
         return None
     if pulito in indice:
         return indice[pulito]
-    # Nome dentro una frase: «archiviatore (posta)», «l'archiviatore per favore».
-    # Si confrontano PAROLE INTERE, non sottostringhe: con la sottostringa un
-    # daimon di nome «a» rispondeva a «fantasma» (preso dal test del 30/08).
+
+
+
     for parola in pulito.replace("_", " ").split():
         if parola in indice:
             return indice[parola]
@@ -4166,11 +4166,11 @@ def _chi_riceve(piano: str, eseguiti: Sequence[str]) -> str | None:
     """
     chi = ciclo.destinatario(piano)
     if chi is None and ciclo.RIGA_DESTINATARIO.rstrip(":").lower() not in piano.lower():
-        # ⭐ La riga manca. NON vuol dire «vai all'utente»: vuol dire che chi
-        # scriveva il piano se n'e' dimenticato — misurato il 17/09, succede
-        # in tre piani su sei. Il proprietario naturale di un lavoro lungo e'
-        # chi l'ha aperto, e sara' lui a decidere se andare a D. Andarci da
-        # soli toglierebbe al demiurgo il collaudo sul daimon vero.
+
+
+
+
+
         chi = ciclo.CHI_HA_SCRITTO
     if chi == ciclo.CHI_HA_SCRITTO:
         return eseguiti[0] if eseguiti else None
@@ -4402,9 +4402,9 @@ def esegui_turno(
                       for parte in (guscio_a, contesto, cappello_c, istruzione_filone))
         storia_recente = storia_nel_tetto(storia_recente, fisso, istruzione, misure, stabile, richiesta)
 
-    # Schema del 30/09: col motore a gusci ogni guscio (B, B1, ogni risultato
-    # C) e' un pezzo a se', e sul locale un messaggio a se': i segnalibri della
-    # KV cadono sui confini e ogni fase calcola solo il suo pezzo nuovo.
+
+
+
     separatore = SEPARATORE_GUSCI if coda_volatile is not None else "\n\n"
     turno = Turno(guscio_a, separatore)
     testo_b = contesto
@@ -4415,9 +4415,9 @@ def esegui_turno(
         turno.accoda("B", testo_b)
     else:
         turno.accoda("B", testo_b)
-        # B1: gli scambi, poi ora e filone, poi il messaggio nuovo in un pezzo
-        # suo, ultimo materiale prima del compito (l'admin 02/10). Il segnalibro
-        # di fine turno (A+B+scambi) combacia cosi' col turno dopo.
+
+
+
         turno.accoda("B1", storia_recente or "")
         if coda_volatile:
             turno.accoda("ORA", coda_volatile)
@@ -4476,8 +4476,8 @@ def esegui_turno(
     appunti_esauriti = ""
     riassunto_ripresa: str | None = None
     prompt_dedalo_corrente = ""
-    # R6b, 08/10: l'appunto del Ciclope che ha fermato un Dedalo
-    # arriva al Dedalo fresco successivo; passando dal Demiurgo si perdeva.
+
+
     appunto_ciclope_dedalo = ""
     # The reason of the verdict that restarted Dedalo, for its task (None = not a verdict restart).
     from kairos.extensions.observability import dedalo_esecuzioni
@@ -4487,8 +4487,8 @@ def esegui_turno(
     # La correzione data a un Dedalo dopo un «non fatto»: se il ciclo dopo e' «fatto»
     # il Demiurgo valuta se impararla (biblioteca.impara).
     correzione_in_prova: tuple[str, str] | None = None
-    # 08/10 (l'admin): la domanda all'utente prima del lavoro la fa il Demiurgo nell'analisi
-    # (marcatore CHIEDO, come i daimon); la risposta va all'analisi e a Dedalo.
+
+
     domanda_demiurgo = ""
     chiarimento_utente_dedalo = ""
     strumenti_dedalo_correnti: tuple[str, ...] = ()
@@ -4730,11 +4730,11 @@ def esegui_turno(
                     # stessa riga c'e' gia' un PASSO A, resta in coda al risultato
                     # della taglia invece di sparire.
                     risposta = risposta_marcata
-                    # 06/11 (scatola nera arena 9, 556808): con la sola riga del
-                    # marcatore come risposta assistant, a T=0 il modello la ripete
-                    # invece di seguire la taglia (rigiocata: eco identica; con la
-                    # taglia in coda al compito: piano e HANDOFF). La taglia va
-                    # allora in coda al compito stesso: si cresce comunque in coda.
+
+
+
+
+
                     solo_marcatore = not risposta[:marcatore.start()].strip() and not passo_incollato
                     if solo_marcatore:
                         compito_taglia = f"{compito.rstrip()}\n\n{taglie[taglia]}"
@@ -4780,8 +4780,8 @@ def esegui_turno(
         """Una chiamata corta: la correzione vale in generale? Se si', in biblioteca."""
         from kairos.extensions.daimones.core.demiurgo import biblioteca
 
-        # 11/10 sera, l'admin: spente mentre si tolgono le regole nate per vincere i test
-        # («Always verify fixes with a dedicated test file»).
+
+
         if not getattr(config, "DEMIURGO_IMPARA", False):
             return
 
@@ -4877,7 +4877,7 @@ def esegui_turno(
                     _MAX_TOKENS_ANALISI_DEMIURGO,
                 )
                 chiede = re.search(r"(?im)^(?-i:ASK):\s*(.+)$", analisi or "")
-                # «CHIEDO: None» (banco 08/10 sera): non e' una domanda.
+
                 if chiede and chiede.group(1).strip().strip(".-").casefold() in {"none", "nessuna", "nessuno", "n/a", ""}:
                     chiede = None
                 from kairos.core.router_engine_it import INVITO_A_CHIEDERE
@@ -4893,10 +4893,10 @@ def esegui_turno(
             logger.debug("preparazione prompt Dedalo non disponibile: fallback R13", exc_info=True)
             return None
         fatto_invalidita = ""
-        # 09/10 mattina, gara: nel secondo tentativo (errori dei test nella richiesta)
-        # il brief giudicato preciso toglieva il HOW del Demiurgo, che dagli errori
-        # ricava firma e interfaccia: 6 su 6 dei rosso-verde diventati rosso-rosso
-        # passavano di li' (analisi di cursor). Con errori da interpretare, il passo 2.
+
+
+
+
         brief_preciso = (re.search(r"(?im)^BRIEF:\s*precise", analisi_demiurgo or "") is not None
                          and not _USCITA_DI_ERRORI.search(richiesta or ""))
         if letto.esito != "FATTO" and brief_preciso and not motivo:
@@ -4939,8 +4939,8 @@ def esegui_turno(
             return True
         if letto.esito == "FATTO" and codice_non_verificato and prompt_precedente:
             guardia_uscita.scatto("router.fatto_respinto_codice_mai_eseguito")
-            # 08/10 (l'admin): codice mai eseguito non si chiude FATTO. Lo decide il
-            # registro, non il Demiurgo: si riparte con lo stesso prompt.
+
+
             codice_non_verificato = False
             _ricorda_verdetto("NON FATTO", "the code was never run")
             prompt_dedalo_corrente = prompt_precedente
@@ -5046,9 +5046,9 @@ def esegui_turno(
         if prompt_illeggibile:
             guardia_uscita.scatto("router.prompt_illeggibile_ripiego")
         senza_prompt = prompt_vuoto or prompt_illeggibile
-        # 08/10 (l'admin): il prompt di Dedalo lo scrive il Demiurgo, anche per il codice.
-        # Ripiego (prompt del Demiurgo non valido due volte): per il codice il
-        # prompt di external-task, misurato; per il resto le voci base della biblioteca.
+
+
+
         ripiego = (
             _prompt_dedalo_codice("") if _richiesta_codice_o_file(richiesta)
             else _prompt_dedalo_ripiego()
@@ -5403,9 +5403,9 @@ def esegui_turno(
                         azione_annunciata_tentativi += 1
                         correzione_impasse = CORREZIONE_AZIONE_ANNUNCIATA
                         continue
-                    # Labirinto 30/09: anche dopo la correzione il modello annuncia
-                    # «ora genero il file Excel» e il turno finiva senza file. Il
-                    # lavoro passa da se' a chi lo sa fare (tramite il demiurgo).
+
+
+
                     guardia_uscita.scatto("router.azione_annunciata_handoff_dedalo")
                     risposta_orientamento = f"HANDOFF dedalo: {richiesta.strip()}"
                 if _e_appunti_orientamento(risposta_orientamento):
@@ -5495,14 +5495,14 @@ def esegui_turno(
             risposta_orientamento = _senza_marcatore_interno(
                 risposta_orientamento
             )
-        # L'admin 01/10: qualunque cosa abbia fatto chi legge la richiesta, il suo
-        # risultato va in C come quello degli altri e poi parla D. Il [CERCA: …]
-        # lo fa il daimon che sa navigare (dal manifest), non il gancio d'uscita.
+
+
+
         cerca = (CERCA_QUADRE.search(risposta_orientamento)
                  if consegna is None and coda_volatile is not None else None)
         chi_cerca = _chi_sa_fare(CAPACITA_DEL_CERCA) if cerca else None
         if cerca and chi_cerca in daimon_disponibili:
-            # 17/10, GAIA 27 rigiocata: due dati da due articoli, due [CERCA: …]; passava solo il primo.
+
             consegna = (chi_cerca, "\n".join(
                 f"[SEARCH: {c.group(1).strip()}]"
                 for c in list(CERCA_QUADRE.finditer(risposta_orientamento))[:_CERCHE_PER_TURNO]))
@@ -5597,9 +5597,9 @@ def esegui_turno(
             ctx_turno = gusci.CTX_TURNO.get()
             if (ctx_turno is not None and ctx_turno.extra.get("catena_esaurita")) or llm.no_model_available():
                 return risposta_finale
-            # Solo prima di C il rimando vale come passaggio al daimon: nella D
-            # finale il run fermato lascia mezza frase, e le guardie sotto
-            # ripiegano sul riassunto (review 02/10).
+
+
+
             if prima_di_c and gusci.RIMANDI.get():
                 guardia_uscita.scatto("router.d_rimanda_a_daimon")
                 return _assicura_identita_ricordata(
@@ -5615,9 +5615,9 @@ def esegui_turno(
                 if not _testo_utente_d(risposta_finale):
                     guardia_uscita.scatto("router.d_senza_testo_ripiego_riassunto")
                     risposta_finale = _ripiego_riassunto(riassunto)
-            # 25/11, banco external-task wordy e conversione: richiesta in inglese, riga della lingua presente, ma il
-            # profilo dell'utente nel compito di D diceva «Rispondi in italiano» e D ha risposto in italiano.
-            # La lingua la verifica il codice: una volta si rifa' D col fatto, che resta per le guardie dopo.
+
+
+
             correzione_lingua = _correzione_lingua(richiesta, risposta_finale)
             if correzione_lingua:
                 guardia_uscita.scatto("router.d_lingua_sbagliata_rifa")
@@ -6086,11 +6086,11 @@ def esegui_turno(
                 )
                 if spec is not None else (nome, istruzione)
             )
-            # Black box 02/10, two external tasks: the orientation's paraphrase
-            # invented signature and return type («YYYY-MM-DD string», `target`
-            # fields), the relay copied it and Dedalo carried it out. The relay
-            # already has the literal request (R8): without paraphrase it passes
-            # it whole, 6 replays out of 6.
+
+
+
+
+
             if mittente == "Kairos" and nome_instradato != nome:
                 guardia_uscita.scatto("router.tramite_instrada_richiesta", nome_instradato)
                 istruzione = f"{daimon.RICHIESTA_ARRIVATA_PER}{nome}"
@@ -6245,11 +6245,11 @@ def esegui_turno(
                 and len(eseguiti) % config.CICLOPE_OGNI_DAIMON == 0)
         guardia_ripetuto = ripetuto
         if getattr(config, "DEMIURGO_CORREGGE_DEDALO", False):
-            # 08/10 (l'admin): il Ciclope non e' un giro fisso. Al passaggio di mano
-            # scatta se una guardia e' scattata (passo fallito, daimon ripetuto
-            # senza che nessuno l'abbia chiesto) oppure se per il compito sono
-            # stati chiamati tanti daimon (dal CICLOPE_DAL_DAIMON-esimo). Un Dedalo
-            # rifatto per ordine del Demiurgo e' il ciclo voluto, non un loop.
+
+
+
+
+
             rete = len(eseguiti) >= config.CICLOPE_DAL_DAIMON - 1
             guardia_ripetuto = ripetuto and not rifacimento
         if giudica_ciclo and eseguiti and (passo_fallito or guardia_ripetuto or rete):
@@ -6439,8 +6439,8 @@ def esegui_turno(
         ruolo_daimon = ""
         if dedalo_prompt_fresco:
             strumenti_fresco = _strumenti_dedalo(strumenti_dedalo_correnti, richiesta)
-            # 08/10: la regola della prova sta nella voce «prove» della biblioteca;
-            # il contratto del motore resta il solo formato dei file.
+
+
             prompt_daimon = _prompt_dedalo_con_contratto(
                 prompt_dedalo_corrente,
                 prova="run_command" in strumenti_fresco
@@ -6471,16 +6471,16 @@ def esegui_turno(
             )
             prompt_daimon = system_fase(variabili=(prompt_c,))
         elif piano:
-            # ⭐ L'ORDINE SI ROVESCIA: prima il materiale, ULTIME le istruzioni.
-            # Il modello legge per ultima la cosa da fare, e tutto cio' che
-            # precede e' un prefisso che cresce solo in coda — la forma che la
-            # cache ama (§2-bis).
-            #
-            # ⚠️ Non e' un miglioramento di resa: misurato il 16/09, «fondo + la
-            # riga in A» PAREGGIA con «compito in testa» (qwen 27/30 in tutti e
-            # due). Il guadagno e' la cache. Ma senza il cappello, il compito in
-            # fondo da solo fa eseguire sette volte su trenta le istruzioni di
-            # un ciclo vecchio: e' il cappello a dire che sopra c'e' storia.
+
+
+
+
+
+
+
+
+
+
             prompt_daimon = with_system_tail(
                 with_system_tail(turno.prefisso_stabile(), prompt_c),
                 ciclo.cappello(
@@ -6542,32 +6542,32 @@ def esegui_turno(
                                 _PROVA_LA_STESURA, "\n\n",
                             ), "\n\n")
                         return esegui_fase(prompt, compito, nome_fase, **k)
-            # 09/10 notte, gara da zero: la prima stesura aiuta il primo tentativo (10
-            # rifatti: verdi 5 -> 8) ma peggiora il secondo, dove la richiesta porta gli
-            # errori dei test (8 su 29 da rosso-verde a rosso-rosso): senza strumenti
-            # Dedalo tira a indovinare l'interfaccia, la prova col suo check e passa.
-            # Con output di errori nella richiesta, Dedalo parte con gli strumenti.
-            # Review codex 09/10: alla ripresa di un turno interrotto la bozza c'e' gia'.
+
+
+
+
+
+
             if (dedalo_prompt_fresco and (client_tools.protected() and getattr(config, "DEDALO_PRIMA_STESURA", False))
                     and risposta_ripresa is None and nome not in annuncio_in_ripresa
                     and ((client_tools.protected() and getattr(config, "STRADE", False))
                          or strade_v2 is not None
                          or (client_tools.protected() and getattr(config, "DEDALO_GIRO_NUDO", False))
                          or not _USCITA_DI_ERRORI.search(richiesta or ""))):
-                # 08/10 notte, ablazione sui 10 Dedalo peggiori: con esegui_comando in
-                # testa la prima mossa e' `ls`/`cat` di file gia' nella richiesta (6 su
-                # 10, con qualunque prompt, descrizione o posizione); senza strumenti
-                # la stessa chiamata scrive la soluzione (5 su 10), come il nudo. Prima
-                # stesura senza strumenti, salvata; poi gli strumenti per provarla.
-                # Un ricalcolo del prompt al secondo passo (entrano gli strumenti).
+
+
+
+
+
+
                 def fase_dedalo(prompt: str, compito: str, nome_fase: str, **k: object) -> str:
                     nonlocal strade_dedalo_chiave, strade_dedalo_correnti
                     if _stesura_richiede_lettura(richiesta, compito):
                         return esegui_fase(prompt, compito, nome_fase, **k)
                     richiesta_strade = richiesta_per_dedalo()
-                    # 13/10 notte: anche il secondo tentativo, che arriva con l'uscita vera
-                    # dei test nella richiesta, parte dalle strade (gara sul server GPU: 0 strade su 51
-                    # esercizi, scattavano solo quando il Demiurgo rimandava Dedalo).
+
+
+
                     errori_strade = (
                         strade_dedalo_errori.strip() or _uscita_di_errori(richiesta_strade)
                     )
@@ -6661,12 +6661,12 @@ def esegui_turno(
                     except Exception as exc:
                         logger.warning("prima stesura di Dedalo non salvata: %s", exc)
                     if not (bozza or "").strip() or not salvati:
-                        # Review codex 09/10: una bozza vuota non e' «gia' salvata».
+
                         return esegui_fase(prompt, compito, nome_fase, **k)
-                    # 11/10 sera, l'admin: il primo giro di ogni tentativo e' il nudo, anche con gli
-                    # errori dei test nella richiesta. Con gli errori, il Dedalo dopo ha la
-                    # stesura in testa e gli strumenti per guardare l'errore dal vivo: dominoes,
-                    # stesso tentativo riletto 2 volte su 2 con la stessa diagnosi sbagliata.
+
+
+
+
                     if (client_tools.protected() and getattr(config, "DEDALO_GIRO_NUDO", False)) and _USCITA_DI_ERRORI.search(
                             richiesta or ""):
                         guardia_uscita.scatto("router.giro_nudo_guarda_errore")
@@ -6675,11 +6675,11 @@ def esegui_turno(
                             + (bozza or ""), _GUARDA_L_ERRORE, "\n\n"), "\n\n"), nome_fase, **k)
                     if (client_tools.protected() and getattr(config, "DEDALO_STESURA_CONSEGNA", False)) or getattr(
                             config, "DEDALO_GIRO_NUDO", False):
-                        # 11/10, gara sul server GPU (39 esercizi): la prova della stesura costa il 97%
-                        # dei token del primo tentativo (4,64M su 4,78M) e ha cambiato l'esito
-                        # 2 volte; le 8 stesure verdi coi test veri restano verdi. Al primo
-                        # tentativo si consegna la stesura, come il nudo; gli strumenti
-                        # entrano col secondo, quando la richiesta porta gli errori veri.
+
+
+
+
+
                         nonlocal stesura_consegnata
                         stesura_consegnata = True
                         guardia_uscita.scatto("router.stesura_consegnata_senza_prova")
@@ -6726,8 +6726,8 @@ def esegui_turno(
                     # Solo gli errori VERI nella richiesta: l'uscita di una prova di Dedalo non ha
                     # niente da riprodurre (primo tentativo: tre strade scartate a vuoto).
                     and _uscita_di_errori(richiesta_per_dedalo())
-                    # Errore di build/import: la riproduzione e' la build stessa (17/11), salvo che
-                    # l'errore stia alle righe del test (18/11): li' la build della soluzione e' verde.
+
+
                     and (not _errore_di_build_nella_richiesta(richiesta_per_dedalo())
                          or dedalo_esecuzioni.build_nel_test(_uscita_di_errori(
                              richiesta_per_dedalo(), tetto=len(richiesta_per_dedalo()))))
@@ -6743,8 +6743,8 @@ def esegui_turno(
                 )
                 if riferimento_ora:
                     guardia_uscita.scatto("router.dedalo_parti_dal_codice_originale")
-                # 30/11: senza errori nella richiesta la riproduzione non scatta; codice scritto e mai
-                # eseguito -> i test del progetto, una volta. Informazione, non giudizio: non tocca FATTO.
+
+
                 prova_test_esistenti_ora = bool(
                     getattr(config, "DEDALO_RIPRODUCI", False)
                     and nome.casefold() == "dedalo"
@@ -6777,9 +6777,9 @@ def esegui_turno(
                 risposta = fase_dedalo(
                     prompt_daimon,
                     _con_verdetto_aperto(nome, motivo_riavvio_dedalo,
-                    # Scatola nera 31/10: l'ordine del Demiurgo parafrasava i
-                    # messaggi dei test e Dedalo vede solo testa e coda del log. Le righe vere
-                    # (attesi/ricevuti, test che passavano) le estrae il codice, in fondo al compito.
+
+
+
                     _unisci((
                     # La bozza respinta è materiale: precede il compito corrente,
                     # altrimenti le sue istruzioni obsolete tornano per ultime.
@@ -6816,14 +6816,14 @@ def esegui_turno(
                             if nome.casefold() == "dedalo" and stato is not None
                             and motivo_riavvio_dedalo is not None else "",
                             ruolo_daimon,
-                            # R11: la richiesta sta gia' nel suo guscio. Dedalo e' la sola
-                            # eccezione, e solo nel suo primo compito del turno: la copia
-                            # letterale accanto al compito prevale sulle parafrasi di
-                            # orientamento/demiurgo presenti nel materiale. Se la run
-                            # precedente non ha chiamato strumenti il lavoro non e' mai
-                            # cominciato: il rifacimento e' ancora il primo compito
-                            # (scatola nera 19/10: col segnaposto 0 strumenti su 8,
-                            # con la richiesta 6 su 6).
+
+
+
+
+
+
+
+
                             (
                                 f"The user's request: {richiesta_e_fatti}\n\n"
                                 f"{_REGOLA_LOG_DEDALO} {_REGOLA_LOG_DEDALO_R13}"
@@ -6864,9 +6864,9 @@ def esegui_turno(
                     ciclo_n=ciclo_n_fase,
                     strumenti=strumenti_fresco if dedalo_prompt_fresco else (),
                     testa_nuda=dedalo_prompt_fresco,
-                    # 17/11: senza il prompt del Demiurgo Dedalo non aveva tetto e la prosa
-                    # arrivava agli 8.000 (length, 4 volte su 38 chiamate a prosa nel pod). La scrittura piu'
-                    # lunga vista nelle corse 16-17/11 e' 5.521 token: 6.000 non la taglia.
+
+
+
                     max_tokens=_MAX_TOKENS_DEDALO_FRESCO if nome.casefold() == "dedalo" else None,
                     decision_format=_DECISION_FORMAT_REMINDER if nome.casefold() == "demiurgo" else "",
                 )
@@ -7039,10 +7039,10 @@ def esegui_turno(
             and not riconsegna_gia_provata
             and not stesura_consegnata
         ):
-            # 08/10 (l'admin): non e' il modello a dire se ha provato; lo dice il
-            # registro delle esecuzioni. Scritto e mai eseguito = lo stesso Dedalo,
-            # con la sua risposta davanti, deve provarlo. Due giri al massimo, poi
-            # il fatto «NON VERIFICATO» va al Demiurgo e il FATTO viene rifiutato.
+
+
+
+
             import importlib
             import sys
 
@@ -7065,9 +7065,9 @@ def esegui_turno(
                 verifica = esegui_fase(
                     prompt_daimon,
                     (
-                        # 12/10 cpp-allergies: con la sola richiesta di ora (gli errori)
-                        # non vedeva l'esercizio, riscriveva con vector al posto di
-                        # unordered_set e sovrascriveva la soluzione giusta.
+
+
+
                         f"{_con_letture_precedenti(richiesta_per_dedalo())}\n\n[dedalo] your previous answer (its files are saved):\n"
                         f"{risposta}\n\n{fatto_prova} {_CONTRATTO_PROVA}"
                     ),
@@ -7107,9 +7107,9 @@ def esegui_turno(
                 turno.pota("C", prompt_c)
                 coda.appendleft(("dedalo", ("demiurgo", "")))
                 continue
-        # Anche un daimon che tocca gli strumenti di un altro e chiude senza
-        # consegna gli stava passando il lavoro (external-task del 30/09: il demiurgo
-        # prova stato_progetto di dedalo e si ferma li').
+
+
+
         risposta = _forza_passo_al_padrone(
             (provenienza[1] if provenienza else "").strip() or richiesta,
             risposta, [chi for chi in rimandi_c if chi != nome and chi in daimon_disponibili],
@@ -7167,18 +7167,18 @@ def esegui_turno(
             guardia_uscita.ultimo_daimon_senza_strumenti_riusciti(nome)
         )
         _, consegna = _separa_consegna(risposta)
-        # Un daimon che lavora con gli strumenti e non ne chiama nessuno ha
-        # solo DESCRITTO il lavoro (external-task del 30/09: «Ho implementato recite»
-        # senza una sola chiamata, e il file restava lo stub). Un piano invece
-        # e' il risultato del passo: scriverlo non chiede strumenti.
-        # Alla ripresa dopo una domanda («confermo?» — «no») rispondere senza
-        # strumenti e' giusto: rifarlo spingerebbe a fare cio' che la persona ha
-        # rifiutato (review cloud 01/10, D9).
-        # Proposta 4, PIANI_TRACCE_2026-10-01: anche chi passa il lavoro A SE
-        # STESSO senza strumenti l'ha solo descritto. Labirinto B2 `-23`: Dedalo
-        # «ho creato il progetto… PASSO A dedalo: esegui lo script» con zero
-        # chiamate, e il progetto non esisteva; `-3`: il Demiurgo «PASSO A
-        # demiurgo» per 7 giri. Passarlo a un ALTRO daimon resta una delega.
+
+
+
+
+
+
+
+
+
+
+
+
         fatto_a_parole = (
             (consegna is None or _risolvi_daimon(consegna[0], indice) == nome)
             and not guscio_ripreso
@@ -7187,15 +7187,15 @@ def esegui_turno(
             and (guardia_uscita.ultimo_daimon_senza_strumenti(nome)
                  or _codice_solo_a_parole(nome, risposta))
         )
-        # Annuncio senza lavoro (R8b): nessuno strumento di scrittura, nessun file
-        # scritto ne' consegnato — anche a zero tool call (prima risposta). Una
-        # ripresa per run, col fatto in fondo al compito, PRIMA che il Demiurgo
-        # giudichi una consegna che non c'e'. Ha priorita' su fatto_a_parole (che
-        # altrimenti arriva dopo il Demiurgo e con un altro messaggio). Solo se
-        # finish=stop e la run non e' chiusa per ripetizione: length e anti-loop
-        # non aprono una seconda richiesta, ne' via [engine] ne' via fatto_a_parole
-        # (24/11 b). Il registro non lo conserva: in C resta solo cio' che il
-        # passo ha prodotto (R7).
+
+
+
+
+
+
+
+
+
         ripresa_di_annuncio = nome in annuncio_in_ripresa
         annuncio_in_ripresa.discard(nome)
         if (
@@ -7203,7 +7203,7 @@ def esegui_turno(
             and not guscio_ripreso
             and (consegna is None or _risolvi_daimon(consegna[0], indice) == nome)
             and not ciclo.leggi_piano(risposta)
-            # corsa fermata dal motore: decidono le regole della gara, (b) non la guarda
+
             and guardia_uscita.ultimo_finish_reason(nome) != "fermata"
             and _annuncio_senza_lavoro(nome, risposta, richiesta)
         ):
@@ -7240,12 +7240,12 @@ def esegui_turno(
         )
         if guscio_ripreso:
             risposta_registro = _senza_marcatore_interno(risposta)
-        # Scatola nera 02/10, external-task: il tramite che passa senza piano la
-        # richiesta dell'orientamento doveva copiarla alla lettera, e in 34
-        # passaggi su 109 la parafrasava (house: righe fuse in una stringa);
-        # parafrasi 0 verdi su 8, alla lettera 26 su 64. La richiesta il motore
-        # ce l'ha (R8): al destinatario va quella, e la parafrasi non resta
-        # nemmeno nel registro, dove Dedalo la leggerebbe lo stesso.
+
+
+
+
+
+
         passaggio_alla_lettera = False
         if (consegna is not None and not piano and not ciclo.leggi_piano(risposta)
                 and provenienza is not None and richiesta
@@ -7398,9 +7398,9 @@ def esegui_turno(
             )
             if firma_segnale in segnali_dedalo_visti and ferma_per_tempo():
                 break
-            # 08/10 (l'admin): le regole del ciclo (segnale ripetuto, tetto di cicli)
-            # non fermano da sole: chiamano il Ciclope, che decide se c'e' ancora
-            # una strada. Senza Ciclope (giudica_ciclo assente) vale la regola.
+
+
+
             regola_ciclo = (
                 _STOP_SEGNALE_RIPETUTO
                 if firma_segnale in segnali_dedalo_visti
@@ -7444,7 +7444,7 @@ def esegui_turno(
                         )
                     turno.pota("C", prompt_c)
                 if not continua and not rejected_check_has_budget():
-                    # Perche' il Ciclope non ha deciso (27/11: nelle gare non risultava mai chiamato).
+
                     guardia_uscita.scatto("router.dedalo_stop_regola_ciclo", (
                         f"{regola_ciclo} | ciclope={giudica_ciclo is not None} tempo={tempo_dedalo.secondi:.0f} "
                         f"stop_tempo={tempo_dedalo.motivo_stop()!r} cicli={cicli_dedalo} "
@@ -7547,11 +7547,11 @@ def esegui_turno(
                 coda.clear()
                 break
             segnali_dedalo_visti.add(firma_segnale)
-            # Compito lungo (tempo concesso >= 1 h, solo con KAIROS_METODO_E5): ogni consegna passa dal verdetto.
-            lungo = _tetto_cicli_dedalo(richiesta) > 3
+            # E5 long tasks require an explicit allowance of at least one hour.
+            lungo = bool(getattr(config, "METODO_E5", False)) and _historical_dedalo_round_cap(richiesta) > 3
             dubbio, differenze = _metodo_e5_segnali(
                 segnale, f"{risposta_registro or ''}\n{risposta or ''}", dubbi_rimandati, lungo)
-            # D3 (22/12): a clean signal after a rejection is newer work the old verdict never saw.
+
             from kairos.extensions.observability import dedalo_esecuzioni as _esecuzioni
 
             # The request-command order is closed only by the record or by a new judgement, never by
@@ -7731,7 +7731,7 @@ def esegui_turno(
                         verdetto = dataclasses.replace(
                             verdetto, compito="[engine] previous verdict: NOT DONE\n" + verdetto.ipotesi,
                         )
-                    if lungo and cicli_dedalo >= 2 and _CERCA_FUORI not in verdetto.compito:
+                    if getattr(config, "METODO_E5", False) and lungo and cicli_dedalo >= 2 and _CERCA_FUORI not in verdetto.compito:
                         guardia_uscita.scatto("router.cerca_fuori_aggiunto")
                         verdetto = dataclasses.replace(verdetto, compito=f"{verdetto.compito}\n\n{_CERCA_FUORI}")
                     da_rifare.add(nome)
@@ -7743,12 +7743,12 @@ def esegui_turno(
         piano = ciclo.leggi_piano(prompt_c) if giudica_ciclo else ""
         _avvisa_se_oltre_tetto(turno, tetto_token)
 
-        # Lavoro solo descritto: lo stesso daimon lo rifa', una volta, con la
-        # riga «NON e' stato fatto» davanti nel registro. Non conta come passo
-        # eseguito, o il piano salterebbe il passo dopo. Due rifacimenti: a
-        # temperatura 0.7 la risposta a parole torna in circa 1 caso su 4, quindi
-        # due di fila (19/10: Dedalo a parole due volte, il file
-        # restava lo stub) sono rari ma non un limite del modello.
+
+
+
+
+
+
         if fatto_a_parole and rifatti_a_parole.get(nome, 0) < RIFACIMENTI_A_PAROLE:
             guardia_uscita.scatto("router.fatto_a_parole_rifa", nome)
             rifatti_a_parole[nome] = rifatti_a_parole.get(nome, 0) + 1
@@ -7838,17 +7838,17 @@ def esegui_turno(
                                   "above, word for word.")
                 coda.append((destinatario, (nome, istruzione)))
         elif piano and not ritorno_finale:
-            # ⭐ Il piano nomina chi fa ogni passo («1. ... | navigatore |
-            # ...»), ma il motore fidava SOLO nel `PASSO A` scritto a parte:
-            # se il modello lo dimentica (misurato il 18/09, turni 43 e 55
-            # della corsa 20260918-142536), il piano resta un elenco letto e
-            # mai eseguito — zero daimon costruiti pur avendo un piano valido.
-            # Qui si legge il passo dal piano stesso.
-            #
-            # ⚠️ E' un'approssimazione: conta le chiamate fatte finora, non i
-            # passi davvero completati, quindi assume che nessuna sia stata
-            # una ripetizione. Le ripetizioni volute passano dal `PASSO A`
-            # esplicito e da qui non transitano mai.
+
+
+
+
+
+
+
+
+
+
+
             passi_piano = ciclo.passi(piano, (*daimon_disponibili, "io"))
             posizione = len(eseguiti) - 1
             if 0 <= posizione < len(passi_piano):
@@ -7869,9 +7869,9 @@ def esegui_turno(
                         (nome, f"{descrizione} (finito quando: {criterio})"),
                     ))
                 else:
-                    # Un passo affidato a un daimon che non c'e' (banco_piano
-                    # 25/09: «chi: schedulista») faceva finire il ciclo in
-                    # silenzio. ponytail: solo il segnale; cosa farne lo decide l'admin.
+
+
+
                     logger.warning(
                         "Passo %d del piano a un daimon sconosciuto: %s",
                         posizione + 1, chi_grezzo,
@@ -7968,9 +7968,9 @@ def esegui_turno(
     if prompt_c is not None:
         riassunto = riassunto_ripresa or _estrai_riassunto(prompt_c)
         if riassunto is None and coda_volatile is not None:
-            # L'admin 01/10: D legge gia' tutti i risultati C, in cache; un
-            # riassunto dei riassunti e' una chiamata in piu' e un dato in meno.
-            # Per il ripiego (D muto) basta l'ultimo risultato.
+
+
+
             risultati = [r for r in prompt_c.split(separatore) if r.strip()]
             riassunto = risultati[-1] if len(risultati) > 1 else ""
         elif riassunto is None:
@@ -8025,7 +8025,7 @@ def esegui_turno(
             "or the initial version when no valid checkpoint was available. This does not mean "
             "the task is complete. Report the recorded checks and remaining failures.]",
         )
-    # 25/11, banco external-task wordy: due NOT DONE del Demiurgo e D scriveva «Ho corretto… tutti i test passano».
+
     motivo_non_fatto = dedalo_esecuzioni.verdetto_non_fatto()
     if motivo_non_fatto is not None:
         motivo_non_fatto = _senza_compito(motivo_non_fatto)
@@ -8041,9 +8041,9 @@ def esegui_turno(
     voce = (cappello_d if cappello_d is not None
             else with_system_tail(prompt_empatico, _REGOLE_VOCE))
     if coda_volatile is not None:
-        # Schema del 30/09: risultati e fatti del turno sono materiale; la voce di
-        # D (chi e' Kairos, come parla) e il carattere sono il compito, in fondo.
-        # TOKEN_NOTTE: a D non arriva il codice gia' su file (solo path + esito).
+
+
+
         system_d = system_fase(
             variabili=(_c_per_d(prompt_c or "", separatore=separatore), ora_d or "", materiale),
         )
