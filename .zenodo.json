@@ -1,0 +1,20 @@
+{
+  "title": "Kairos engine 0.1.6 and the paper: The Role's Instructions at the End of the System Prompt, as Anthropic Advises, Hide a Door. I Looked Inside. A New Way of Doing Inference?",
+  "upload_type": "software",
+  "creators": [
+    {
+      "name": "Iacopozzi, Luca"
+    }
+  ],
+  "license": "Apache-2.0",
+  "version": "0.1.6",
+  "description": "The Kairos engine (version 0.1.6) and the material of the paper: LaTeX sources, the English and Italian PDFs, the data, the scripts that compute every number, and the black boxes of the races.",
+  "keywords": [
+    "LLM",
+    "KV cache",
+    "prompt caching",
+    "agents",
+    "SWE-rebench",
+    "Aider Polyglot"
+  ]
+}

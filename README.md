@@ -1,6 +1,6 @@
 # Kairos engine
 
-> **The paper:** *The System Prompt at the End, as Anthropic Advises, Hides a Door. I Looked Inside. A New Way of Doing Inference*,
+> **The paper:** *The Role's Instructions at the End of the System Prompt, as Anthropic Advises, Hide a Door. I Looked Inside. A New Way of Doing Inference?*,
 > by Luca Iacopozzi. [English PDF](paper/unico.pdf) · [Italian PDF](paper/unico_it.pdf) (the original).
 > Every number in it is a macro computed by a script from data in this repository.
 
