@@ -129,6 +129,22 @@
 \newcommand{\LeaderboardSonnet}{56.4\%}
 % the same: gpt-4.1 [materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml]
 \newcommand{\LeaderboardGptFourOne}{52.4\%}
+% Aider pod 19/11: exercises replayed after the setup fault, engine unchanged [materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos_set_aside.jsonl]
+\newcommand{\AiderPodSetAside}{31}
+% the same: passed on the replay [materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos_set_aside.jsonl; materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl]
+\newcommand{\AiderPodSetAsidePassed}{8}
+% video-processing, all public Pi attempts of Opus: passed [materiale/rilascio_appendici/RICERCA_ALTRI_COMPITI_OPUS_2212.md]
+\newcommand{\VideoPublicPiPassed}{\secondary{7}}
+% the same: attempts [materiale/rilascio_appendici/RICERCA_ALTRI_COMPITI_OPUS_2212.md]
+\newcommand{\VideoPublicPiRuns}{\secondary{18}}
+% exercises gained by the replay [materiale/PONTE_2026-11-23.md; materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl; materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl]
+\newcommand{\AiderReplayGained}{\secondary{17}}
+% the replay in per cent [materiale/PONTE_2026-11-23.md]
+\newcommand{\AiderReplayPct}{\secondary{69.3\%}}
+% rank of the replay score on the leaderboard [materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml; materiale/PONTE_2026-11-23.md]
+\newcommand{\LeaderboardReplayRank}{\secondary{19}}
+% the same: claude-opus-4-20250514 (no think) [materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml]
+\newcommand{\LeaderboardOpusFour}{70.7\%}
 % Aider pod 19/11, within two tries: passed only by Kairos [materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl; materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl]
 \newcommand{\AiderPodOnlyKairos}{60}
 % the same: passed only by the bare model [materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl; materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl]
@@ -145,6 +161,16 @@
 \newcommand{\AiderPodFirstOnlyBare}{14}
 % first try: exact McNemar p [materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl; materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl]
 \newcommand{\AiderPodFirstMcNemar}{0.0005}
+% Aider replay of 23/11: failed exercises replayed [materiale/PONTE_2026-11-23.md]
+\newcommand{\AiderReplayRetried}{\secondary{59}}
+% the same: fix commits between the race engine and the replay engine [materiale/paper_rilascio/latex/dati/storia_motore_3012.csv]
+\newcommand{\AiderReplayCures}{\secondary{11}}
+% engine versions released after the Aider race [materiale/paper_rilascio/latex/dati/storia_motore_3012.csv]
+\newcommand{\EngineVersionsSince}{\secondary{6}}
+% commits to kairos/ and motore/ from the Aider race engine to 0.1.6 [materiale/paper_rilascio/latex/dati/storia_motore_3012.csv]
+\newcommand{\EngineCommitsSince}{\secondary{1,063}}
+% the same: fix commits [materiale/paper_rilascio/latex/dati/storia_motore_3012.csv]
+\newcommand{\EngineFixesSince}{\secondary{679}}
 % 19/11 race after replaying only its failures: never set against the bare score [materiale/PONTE_2026-11-23.md]
 \newcommand{\AiderReplay}{\secondary{156}}
 % SWE-rebench, running race, latest version per task: tasks [materiale/paper_rilascio/latex/dati/swe_attempts.csv]

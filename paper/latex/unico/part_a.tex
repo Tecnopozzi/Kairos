@@ -164,7 +164,7 @@ repository: they fail on the earlier engine and pass on the cured one.
 archive of the building site: in the last five \astra{} runs on \url{configure-git-webserver} the judge's prompts averaged
 \AstraJudgePrompt{} tokens against Dedalo's \AstraDedaloPrompt{}, and Dedalo read \AstraDedaloShare{} of its own prompt from the
 cache. Across the valid local \sweset{} attempts that recorded token counters in their turns, \SweCacheShare{} of the input
-tokens were read from the cache. A bare agent whose history grows at the tail reads from the cache just as well, but on these two tasks it does not reach the goal: it cannot change the
+tokens were read from the cache. A bare agent whose history grows at the tail reads from the cache just as well, but on the two frontier tasks it does not reach the goal: it cannot change the
 instructions it gives the model without losing the cache. Kairos can. Inside Dedalo's work every call starts again from the prefix already
 computed: on Astra \AstraDedaloShare{} of its input comes from the cache. The judge does not, by choice: it reads a short and
 independent dossier. The Ciclope reuses the prefix with the local model; on paid models I am working on it.
@@ -203,23 +203,20 @@ Aider Polyglot, 19 November, two tries & \qwen & \AiderKairos/\AiderTotal & \Aid
 
 \paragraph{Two frontier models, two tasks.} On \texttt{configure-git-webserver} the bare \astra{} passed
 \GitBarePassed{} runs out of \GitBareRuns{}; inside Kairos, after the fixes told in Section~\ref{a:judge}, it passed
-\RaceFPassed{} out of \RaceFRuns{}. Every passing run had installed the SSH server that the verifier uses, and no failing run
+\RaceFPassed{} out of \RaceFRuns{}. In this last series every passing run had installed the SSH server that the verifier uses, and no failing run
 had. Two runs stopped by infrastructure faults are not counted. On \texttt{video-processing} the bare \opus{} passed
 \VideoBarePassed{} runs out of \VideoBareRuns{} and \oldengine{} passed \VideoKairosPassed{} out of \VideoKairosRuns{}, at
-\VideoKairosCost{} against \VideoBareCost{} per run.
+\VideoKairosCost{} against \VideoBareCost{} per run. In the public runs found online \opus{} sometimes passes it,
+\VideoPublicPiPassed{} times out of \VideoPublicPiRuns{}; I tried it myself, bare, and in my case it scored \VideoBarePassed{} out of \VideoBareRuns{}: the
+comparison is with that bare model.
 
 \paragraph{Aider Polyglot.} The November race gave \AiderKairos{} against \AiderBare{} out of \AiderTotal{}
 (\AiderKairosPct{} against \AiderBarePct), with two tries per exercise as in the public leaderboard,
-both arms on the same rented GPU, engine \texttt{184ca8fa3}. The bare model ran inside Aider, at temperature zero; Kairos received the same exercises and the same tests from a script of mine. The recordings of both arms are in \path{paper/aider/}.
+both arms on the same rented GPU, engine \texttt{184ca8fa3}. It was my first race on a rented GPU, and the machine I had prepared had a setup fault: git without an identity, pytest and jest missing. I repaired it without touching Kairos's code and replayed the \AiderPodSetAside{} exercises the fault had made fail; \AiderPodSetAsidePassed{} passed. The first runs are public next to the others. The bare model ran inside Aider, at temperature zero; Kairos received the same exercises and the same tests from a script of mine. The recordings of both arms are in \path{paper/aider/}.
 \AiderPodOnlyKairos{} exercises were passed only by Kairos, \AiderPodOnlyBare{} only by the bare model (McNemar's exact test,
 $p=\AiderPodMcNemar$). At the first try: \AiderPodFirstKairos{} against \AiderPodFirstBare{} (\AiderPodFirstOnlyKairos{} against
-\AiderPodFirstOnlyBare, $p=\AiderPodFirstMcNemar$). The tokens of that day come from an engine that still wasted many steps (Section~\ref{a:leaner}). After that race I replayed
-only the exercises Kairos had failed, with the cures born in the meantime, and Kairos rose to \AiderReplay{} out of \AiderTotal{}. I do not
-compare it with \AiderBare{}: the bare model did not get a second chance, and the right comparison would be a whole race
-replayed from scratch with today's engine, for both arms. I do not have the funds to do it. But this is the way I work: every
-cure is born from a real error and becomes a rule that holds for all tasks, and since November many have gone in, from the \sweset{}
-races and from the others. I am convinced that, replayed today, the same race would give Kairos more than \AiderReplay{}, and it would be a
-number as honest as \AiderKairos{}. The engine's code and the client configuration are public: whoever can afford it should replay it.
+\AiderPodFirstOnlyBare, $p=\AiderPodFirstMcNemar$). The tokens of that day come from an engine that still wasted many steps (Section~\ref{a:leaner}). Four days after the race I replayed
+the \AiderReplayRetried{} exercises Kairos had failed with signs of context trouble, on the race engine plus a single round of cures, \AiderReplayCures{} fixes almost all on the context: \AiderReplayGained{} passed, and Kairos rose to \AiderReplay{} out of \AiderTotal{}. The bare model did not get this second round: the like-for-like comparison stays the one above. Of this replay I have the black boxes of the calls, but not the files with each exercise's test outcome: \AiderReplay{} comes from my report of that day, and that is one more reason why the comparison number stays \AiderKairos. Since then \EngineVersionsSince{} engine versions have come out, with \EngineCommitsSince{} commits and \EngineFixesSince{} fixes in Kairos's code, counted in my private history; every cure was born from a real error and became a rule that holds for all tasks. It is my opinion, not a measurement: if a single round of cures brought \AiderReplayGained{} more exercises, today's engine replayed from scratch would do more. The engine's code and the client configuration are public: whoever can afford it should replay it.
 
 \paragraph{\sweset{}.} The race is under way. Kairos runs on a version of the model compressed to \design{3} bits; the bare model of the
 official leaderboard runs at full precision. As of today, on the \SweLiveTasks{} tasks played, they are level: Kairos solves on average

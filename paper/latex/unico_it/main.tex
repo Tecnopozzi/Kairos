@@ -1,4 +1,5 @@
 \documentclass[10pt]{article}
+\def\paperitaliano{}
 \newif\iffinalpaper\finalpapertrue % uncomment for the release build: placeholders become errors
 \input{../shared/preamble}
 \usepackage[italian]{babel}
@@ -13,7 +14,7 @@
 \newcommand{\gb}{\design{16}~GB}
 \date{\iffinalpaper\else Bozza, versione \design{1}, 24 dicembre 2026. I segni rossi sono segnaposto e fonti mancanti.\fi}
 
-\title{Il system prompt in fondo, come consiglia Anthropic,\\ nasconde una porta. Io ci ho guardato dentro.\\[\design{0.6}em] \large Un nuovo modo di fare inferenza}
+\title{Le istruzioni del ruolo in fondo al prompt di sistema, come consiglia Anthropic,\\ nascondono una porta. Io ci ho guardato dentro.\\[\design{0.6}em] \large Un nuovo modo di fare inferenza?}
 \author{\paperauthor}
 
 \begin{document}
@@ -26,8 +27,10 @@ Kairos fa rendere di più il modello che usi già. Lo si chiama come un modello,
 Sono partito per migliorare i modelli piccoli, quelli che girano su una scheda di casa. Il primo è stato \qwen{}, un
 modello aperto quantizzato a \design{3} bit perché entrasse in una RTX \design{3060}, e anche così non entra tutto nella VRAM. Su Aider Polyglot, con due tentativi come nella
 classifica pubblica e sulla stessa GPU a noleggio, è passato da \AiderBare{} esercizi su \AiderTotal{} da solo a \AiderKairos{} dentro
-Kairos (dal \AiderBarePct{} al \AiderKairosPct). La classifica pubblica misura i modelli a precisione piena. Fra i suoi \LeaderboardModels{} modelli il \AiderBarePct{} starebbe al \LeaderboardBareRank{}° posto, sotto la metà; il \AiderKairosPct{} al
-\LeaderboardKairosRank{}°, accanto a o1 (\LeaderboardOne) e sopra Claude Sonnet \design{4} (\LeaderboardSonnetThinking{} col ragionamento, \LeaderboardSonnet{} senza) e GPT-\design{4.1} (\LeaderboardGptFourOne).
+Kairos (dal \AiderBarePct{} al \AiderKairosPct). La classifica pubblica misura i modelli a precisione piena. Fra i suoi \LeaderboardModels{} modelli il \AiderBarePct{} starebbe al \LeaderboardBareRank{}° posto, sotto la metà. \textbf{Dentro Kairos un modello MoE con \design{3} miliardi di parametri attivi, quantizzato a \design{3} bit, su una scheda di casa, sta al
+\LeaderboardKairosRank{}° posto, accanto a o1 (\LeaderboardOne) e sopra Claude Sonnet \design{4} (\LeaderboardSonnetThinking{} col ragionamento, \LeaderboardSonnet{} senza) e GPT-\design{4.1} (\LeaderboardGptFourOne).}
+\textbf{Quattro giorni dopo ho rigiocato, con un solo giro di \AiderReplayCures{} cure, i \AiderReplayRetried{} esercizi che Kairos aveva fallito per problemi di contesto: ne sono passati altri \AiderReplayGained, e il risultato è salito a \AiderReplay{} su \AiderTotal, il \AiderReplayPct. In classifica starebbe al \LeaderboardReplayRank{}° posto, accanto a Claude Opus \design{4} (\LeaderboardOpusFour).}
+Il nudo quel secondo giro non l'ha avuto, quindi il confronto alla pari resta \AiderKairos{} contro \AiderBare. Da quel motore a quello che rilascio sono uscite \EngineVersionsSince{} versioni, con \EngineCommitsSince{} commit e \EngineFixesSince{} correzioni nel codice di Kairos. La gara non l'ho più rigiocata: costa più di quanto posso spendere, e la GPU l'ho messa tutta sulla gara più importante, \sweset{}. Costa anche di più in token: Kairos ha mandato al modello \AiderPodInputRatio{} volte i token del nudo, con un motore che sprecava ancora molti passi, curati nelle settimane dopo.
 
 Poi mi sono accorto che lo stesso metodo migliora anche i modelli di frontiera. L'ho provato su due di loro, ciascuno su un
 compito di \tbench{} che da solo non risolveva mai. \astra{}, di OpenAI, su \texttt{configure-git-webserver}: da solo
@@ -52,7 +55,7 @@ ha già. Allora l'istruzione in fondo si può riscrivere a ogni chiamata, per og
 dell'istruzione stessa.
 
 Questo paper descrive tutto ciò che è nato dopo quell'intuizione, e quindi il motore che ho costruito. In cima c'è una
-testa fissa, uguale per ogni ruolo e ogni persona, che dice soltanto dove sono le istruzioni. Sotto c'è il materiale,
+testa fissa, uguale per ogni ruolo e ogni persona, che dice dove sono le istruzioni. Sotto c'è il materiale,
 ordinato dal più stabile al più volatile, che cresce solo in coda. Per ultima viene l'istruzione del ruolo che agisce in
 quel momento, che viene tolta quando quel ruolo ha finito.
 
@@ -80,7 +83,7 @@ fanno parte del core e non si possono togliere; altri li crea l'utente. Un siste
 
 \begin{center}
 \fbox{\parbox{0.92\linewidth}{\small
-\textbf{Nota dell'autore.} Ho fatto il programmatore per una parte della mia vita. Oggi quel mestiere, come lo conoscevo, non esiste quasi più: buona parte del codice la scrive l'intelligenza artificiale, e anche quello di Kairos l'hanno scritto sistemi di IA, in vibe coding, mentre io decidevo che cosa costruire, guidavo il lavoro e ne controllavo i risultati. Anche l'inglese di questo testo non è mio: l'ho scritto in italiano e l'IA l'ha tradotto. Non lo dico con rancore. Lo dico con gratitudine, perché senza questo aiuto non avrei mai scritto un articolo scientifico, e non avrei mai pensato di potermi presentare dicendo che anch'io ho un'idea che merita di essere ascoltata.
+\textbf{Nota dell'autore.} Ho fatto il programmatore per una parte della mia vita. Oggi quel mestiere, come lo conoscevo, non esiste quasi più: buona parte del codice la scrive l'intelligenza artificiale, e anche quello di Kairos l'hanno scritto sistemi di IA, in vibe coding, mentre io decidevo che cosa costruire, guidavo il lavoro e ne controllavo i risultati. Questo paper invece l'ho scritto io, in italiano: l'ho riletto e corretto tutto più volte, e l'IA mi ha aiutato a tradurlo e a ricontrollare i numeri. Non lo dico con rancore. Lo dico con gratitudine, perché senza questo aiuto non avrei mai scritto un articolo scientifico, e non avrei mai pensato di potermi presentare dicendo che anch'io ho un'idea che merita di essere ascoltata.
 
 \smallskip
 Kairos è il mio modo di restituire qualcosa. L'IA mi ha dato una mano a fare ciò che da solo non sapevo fare; io ho provato a dare una mano a lei. Un modello che dice di aver usato uno strumento e non l'ha usato non va addestrato di nuovo: va aiutato a lavorare. Gli si mette accanto ciò che una persona esperta farebbe per un collega: il codice che controlla i fatti invece di fidarsi delle parole, le regole e le pratiche che gli esseri umani hanno già imparato, il compito giusto nel momento giusto. Niente di tutto questo cambia il modello; cambia il modo in cui lo si fa lavorare.
@@ -109,10 +112,10 @@ file; alcuni vengono dai referti delle prove, non dai dati grezzi. Il motore, gl
 figura; le scatole nere delle due prove di frontiera e della gara Aider, con ogni chiamata di Kairos al modello; e l'harness della gara Aider. Dei rapporti
 interni ci sono solo le righe da cui viene il numero. Restano privati l'harness e le scatole nere della gara \sweset{}, che è ancora in corso, e i dati
 dell'assistente. Il motore
-misurato nel testo principale e nella Parte~\ref{b:intro} è descritto nel codice del tag rilasciato (\engine); le gare della
-Parte~\ref{a:intro} sono girate su versioni nominate lì, e dove un run non ha registrato la versione lo dico. Tutto il lavoro è stato fatto da me, in vibe coding, con l'aiuto di sistemi di IA
+rilasciato è quello del tag (\engine); le prove della Sezione~\ref{sec:evidence} sono state fatte con Kairos \design{0.1.3}, le corse storiche della Tabella~\ref{b:tab:oneshot} con Kairos \design{0.1.1}; le gare della
+Parte~\ref{a:intro} sono girate su versioni nominate lì, e dove un run non ha registrato la versione lo dico. I numeri di versione partono da Kairos \design{0.1.0}, il 21 dicembre, quando il motore è passato nella repo che oggi è pubblica. Tutto il lavoro è stato fatto da me, in vibe coding, con l'aiuto di sistemi di IA
 (Claude, Codex, Cursor): hanno scritto la maggior parte del codice del motore sotto la mia direzione, letto le registrazioni black-box e i run
-falliti, contato i numeri con gli script di cui sopra, e steso la prosa di questa versione, che dirigo e rivedo. Il
+falliti, contato i numeri con gli script di cui sopra, e tradotto in inglese il testo che ho scritto e riletto io. Il
 nome su questo paper è solo il mio, e il testo è in prima persona singolare. Un sistema di IA non è un autore.
 
 \bibliography{../shared/refs}

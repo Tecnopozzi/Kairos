@@ -44,7 +44,7 @@ ciascuno, resta in testa e sempre uguale: il server lo scrive in cima al prompt,
 tutto. Ma ogni daimon riceve in fondo, insieme al suo compito, i nomi dei pochi strumenti che quel compito richiede, e può
 eseguire solo quelli. Se ne chiama un altro, il motore rifiuta la chiamata prima di eseguirla e gli dice a chi passare il lavoro.
 Il daimon vede tutto l'elenco, ma ne usa solo la sua parte. Quando Kairos lavora dietro un client, come nella gara, l'elenco è
-solo quello del client. Da qui in poi il paper ne spiega alcuni, e siccome ciascuno fa un lavoro diverso devo poterli
+solo quello del client. Da qui in poi il paper spiega alcuni daimon, e siccome ciascuno fa un lavoro diverso devo poterli
 distinguere, quindi li chiamo con i nomi che ho dato loro. I nomi sono tutti greci, e nessuno è lì per caso: ciascuno dice che cosa fa il suo
 daimon (Tabella~\ref{tab:daimons}). Dedalo, l'artigiano del mito che costruì il Labirinto, è l'unico che
 tocca i file ed esegue comandi. Il Ciclope, il gigante con un occhio solo, sorveglia il ciclo dei daimon e interviene quando il codice vede che qualcosa non va, e nient'altro. Gnothi prende
@@ -121,7 +121,7 @@ caldo, freddo & una testa già nella cache del server prima che cominci il conte
 
 \begin{table}[htbp]
 \caption{I daimon e le altre parti con un nome citate in questo paper: il nome, il suo significato greco e che cosa fa la parte in
-Kairos, dal suo codice. Il motore rilasciato contiene Dedalo, il Demiurgo e il Ciclope; gli altri vivono solo
+Kairos, dal suo codice. Il motore rilasciato contiene Dedalo, il Demiurgo, il Ciclope e l'autoanalisi di Gnothi; il resto di Gnothi e gli altri vivono solo
 nell'assistente privato (Sezione~\ref{sec:agent}).}
 \label{tab:daimons}
 \small
@@ -264,7 +264,7 @@ La ragione è che ogni ruolo legge tutti i gusci sopra il proprio compito. Con �
 codice legge di essere l'assistente, e risponde come farebbe l'assistente: passa il lavoro invece di farlo. La
 stessa regola vale per i daimon: ciascuno sa chi è, non di chi è una facoltà.
 
-La cache dà la stessa risposta per un'altra via. La persona è lunga e personale: in un turno vero
+La cache dà la stessa risposta per un'altra via. Il carattere dell'assistente è lungo e personale: in un turno vero
 il compito di D aveva \FinalTaskChars{} caratteri. In A renderebbe A diverso per utente; in B ogni
 daimon leggerebbe un'identità che non è la sua. In fondo a D viene letta una volta, dall'unico ruolo che parla alla
 persona.
@@ -277,7 +277,7 @@ persona.
 
 Un daimon è un lavoratore specializzato: un file Python che unisce un compito, un insieme di strumenti e una propria cartella di lavoro. In questo
 paper gli esempi sono Dedalo, che scrive e prova il codice; il Demiurgo (\emph{d\=emiourg\'os}, l'artefice che nel \emph{Timeo} di Platone dà forma al mondo), che
-prepara il compito di Dedalo e giudica l'esito; e il Ciclope, che guarda il lavoro e ferma i cicli a vuoto. In termini di prompt un daimon è un compito più il suo lavoro. Il suo compito
+prepara il compito di Dedalo; e il Ciclope, che guarda il lavoro e ferma i cicli a vuoto. In termini di prompt un daimon è un compito più il suo lavoro. Il suo compito
 è quello che un framework classico chiamerebbe il suo system prompt. Siccome sta in fondo, può essere diverso per ogni daimon
 e per ogni chiamata dello stesso daimon, e cambiarlo costa i suoi token, non il contesto sopra. Come si comportano i daimon
 su compiti veri è l'argomento della Parte~\ref{a:intro}.
@@ -293,7 +293,7 @@ veri; la Sezione~\ref{sec:agent} racconta che cosa rende possibile per un assist
 \section{Sopra il motore: che cosa diventa possibile}
 \label{sec:agent}
 
-Fin qui ho spiegato il motore: una testa fissa, una coda che si riscrive a ogni chiamata, e daimon che lavorano uno dopo l'altro sullo stesso contesto, ognuno col proprio compito. Chi ha seguito fin qui non farà fatica a vedere che cosa ci si può costruire sopra. Lo racconto con tre esempi presi dal mio agente, Kairos. Non sono idee campate in aria: i pezzi li ho già scritti e provati; alcuni girano, altri li sto mettendo insieme. Non le dimostro in questo paper perché questo rilascio contiene solo il motore; le rilascerò presto. Le scrivo perché mostrano che questo modo di fare inferenza le rende possibili già oggi.
+Fin qui ho spiegato il motore: una testa fissa, una coda che si riscrive a ogni chiamata, e daimon che lavorano uno dopo l'altro sullo stesso contesto, ognuno col proprio compito. Chi ha seguito fin qui non farà fatica a vedere che cosa ci si può costruire sopra. Lo racconto con tre esempi presi dal mio agente, Kairos. Non sono idee campate in aria: i pezzi li ho già scritti e provati; alcuni girano, altri li sto mettendo insieme. Non li dimostro in questo paper perché questo rilascio contiene solo il motore; li rilascerò presto. Li racconto perché mostrano che questo modo di fare inferenza le rende possibili già oggi.
 
 \emph{Una chat infinita, che sa sempre di che cosa si parla.} Quando arriva una richiesta in una conversazione già avviata, un ciclo la confronta con il contesto in cui si stava lavorando. Se la richiesta non c'entra, il modello alza la mano: «Finora si parlava di B, adesso si parla di A: mi serve quello che sai di A». Non è il modello ad andarselo a prendere. È il motore che gli prepara il contesto nuovo: toglie tutto ciò che apparteneva a B, ricalcola il contesto con dentro ciò che riguarda A, e da lì in poi si lavora su A. Se poi si torna a B, fa la stessa cosa al contrario. La chat quindi non va mai tagliata né riassunta, Kairos sa sempre di che cosa si sta parlando, e costa meno, perché nel contesto c'è solo ciò che serve adesso.
 
@@ -327,7 +327,7 @@ token in prefill. Un prefisso ricalcolato molte volte per turno è quindi un cos
 \section{Prove: il lavoro passato fra ruoli sullo stesso contesto}
 \label{sec:evidence}
 
-In questa sezione ci sono due prove, fatte sul motore che rilascio e che chiunque può rifare: un utente solo e cinque utenti insieme. Il ragionamento del modello,
+In questa sezione ci sono due prove, fatte con Kairos \design{0.1.3} e che chiunque può rifare: un utente solo e cinque utenti insieme. Il ragionamento del modello,
 cioè se con Kairos risolve più compiti, non si prova qui: lo mostra la gara della Parte~\ref{a:races}, dove Kairos e lo stesso
 modello nudo affrontano gli stessi compiti. Qui misuro una cosa più semplice: quanto lavoro il server deve rifare quando più
 ruoli si passano il lavoro sullo stesso contesto.
@@ -348,9 +348,9 @@ token che il server ha dovuto ricalcolare, presi dai suoi contatori.
 \paragraph{Come è costruito.}
 Il confronto misura l'ordine del prompt, non la qualità. Le risposte sono limitate a \design{16} token e la conversazione è un
 copione fisso di riempitivo. Fra un turno e l'altro ogni braccio tiene solo la domanda e la risposta finale. È il confronto alla pari, e i numeri che seguono
-vengono da qui. Di loro, però, tre framework su quattro passano al modello tutta la storia; Kairos tiene sempre solo domanda e
-risposta, come Agno. Con le impostazioni di default dei framework il distacco a \design{40} scambi sale da \HandoffNativeFortyMin{} a
-\HandoffNativeFortyMax{}: gran parte di quel salto viene dal taglio della storia, che nei framework è un'opzione di una riga, non
+vengono da qui. Lasciati alle loro impostazioni, però, tre framework su quattro passano al modello tutta la storia; Kairos tiene sempre solo domanda e
+risposta, come Agno. Con le impostazioni di default dei framework il distacco a \design{40} scambi sale: invece di \HandoffFortyMin{}--\HandoffFortyMax{} è \HandoffNativeFortyMin{}--\HandoffNativeFortyMax{},
+secondo il framework. Gran parte di quel salto viene dal taglio della storia, che nei framework è un'opzione di una riga, non
 dall'ordine del prompt. La configurazione di ogni framework è
 nel \texttt{README.md} dello script.
 
@@ -526,8 +526,8 @@ messaggio di sistema che vale fino al prossimo messaggio dell'utente e poi spari
 in beta; l'intestazione porta la data del 21 agosto) \citep{anthropic-midconv}. Zolotukhin abbozza agenti locali con un blocco fisso comune e il volatile per
 ultimo, e non misura \citep{zolotukhin2026}.
 
-In tutti questi la testa è il vero system prompt, o il materiale condiviso. Nessuno ha una testa neutra che dice soltanto dove
-stanno le istruzioni. Il mio contributo è la combinazione: una testa neutra che rimanda alla coda; più ruoli, ognuno con
+In tutti questi la testa è il vero system prompt, o il materiale condiviso. Nessuno ha una testa neutra, senza istruzioni di un ruolo o di una persona, che
+rimanda alla coda per il compito. Il mio contributo è la combinazione: una testa neutra che rimanda alla coda; più ruoli, ognuno con
 istruzioni proprie, sulla stessa conversazione che cresce; il compito del ruolo tolto quando ha finito, lasciando il risultato;
 tutto nel prompt, senza toccare il server; e la misura contro quattro framework veri.
 
@@ -552,7 +552,7 @@ condiviso dall'assistente principale e dai daimon per riusare la cache. Il
 30 agosto ho spostato «you are Kairos» fuori dalla testa, in D, scrivendo che un daimon che ha finito dovrebbe lasciare solo la sua
 soluzione. Il 31 agosto i gusci hanno condiviso il loro prefisso per la prima volta. Il 16 settembre le istruzioni sono andate in
 fondo e la testa ha cominciato a dire dove stanno, con il primo banco di aderenza. Il 1° ottobre il file delle regole ha fissato i
-gusci con i loro controlli. Il motore rilasciato del 23 dicembre porta il puntatore in inglese. Ho descritto il passo
+gusci con i loro controlli. Dal 23 dicembre il motore porta il puntatore in inglese. Ho descritto il passo
 in una conversazione dell'8 novembre: «a ogni inferenza potrei voler cambiare il system prompt per fargli fare qualcosa di
 diverso, e se resta in cima, questo cambia tutto \ldots\ così mi sono chiesto: perché non metterlo in fondo?»
 (da un dettato in italiano). L'hardware piccolo rendeva visibile ogni token ricalcolato, e questo ha spinto il disegno verso un

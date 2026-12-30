@@ -259,6 +259,21 @@ for _macro, _model in [("LeaderboardOne", "o1-2024-12-17 (high)"),
                        ("LeaderboardSonnet", "claude-sonnet-4-20250514 (no thinking)"),
                        ("LeaderboardGptFourOne", "gpt-4.1")]:
     add(_macro, lambda m=_model: leaderboard_score(m) / 100, pct(), LB, f"the same: {_model}")
+def aider_set_aside() -> tuple[int, int]:
+    """The 31 Kairos exercises replayed after the pod's setup fault: (how many, how many passed on the replay)."""
+    first = [json.loads(line) for line in read(AP + "kairos_set_aside.jsonl").splitlines()]
+    second = {(r["lingua"], r["esercizio"]): r["tests_outcomes"] or [] for r in map(json.loads, read(AP + "kairos.jsonl").splitlines())}
+    assert not any(any(r["tests_outcomes"]) for r in first)  # all of them had failed the first time
+    return len(first), sum(any(second[(r["lingua"], r["esercizio"])]) for r in first)
+add("AiderPodSetAside", lambda: aider_set_aside()[0], integer, (AP + "kairos_set_aside.jsonl",), "Aider pod 19/11: exercises replayed after the setup fault, engine unchanged")
+add("AiderPodSetAsidePassed", lambda: aider_set_aside()[1], integer, (AP + "kairos_set_aside.jsonl", AP + "kairos.jsonl"), "the same: passed on the replay")
+VPR = "materiale/rilascio_appendici/RICERCA_ALTRI_COMPITI_OPUS_2212.md"
+said("VideoPublicPiPassed", VPR, r"sul braccio di riferimento, ma (\d+)/\d+ su tutti i Pi", integer, "video-processing, all public Pi attempts of Opus: passed")
+said("VideoPublicPiRuns", VPR, r"sul braccio di riferimento, ma \d+/(\d+) su tutti i Pi", integer, "the same: attempts")
+add("AiderReplayGained", lambda: found(A23, r"\*\*(\d+)/225 \(69,3%\)\*\*") - aider_pairs(False)[1], integer, (A23,) + APS, "exercises gained by the replay", "secondary")
+add("AiderReplayPct", lambda: found(A23, r"\*\*(\d+)/225 \(69,3%\)\*\*") / 225, pct(), A23, "the replay in per cent", "secondary")
+add("LeaderboardReplayRank", lambda: rank(found(A23, r"\*\*(\d+)/225 \(69,3%\)\*\*") / 225), integer, (LB, A23), "rank of the replay score on the leaderboard", "secondary")
+add("LeaderboardOpusFour", lambda: leaderboard_score("claude-opus-4-20250514 (no think)") / 100, pct(), LB, "the same: claude-opus-4-20250514 (no think)")
 add("AiderPodOnlyKairos", lambda: aider_pairs(False)[2], integer, APS, "Aider pod 19/11, within two tries: passed only by Kairos")
 add("AiderPodOnlyBare", lambda: aider_pairs(False)[3], integer, APS, "the same: passed only by the bare model")
 add("AiderPodMcNemar", lambda: mcnemar(*aider_pairs(False)[2:]), dec(4), APS, "the same: exact McNemar p")
@@ -267,6 +282,13 @@ add("AiderPodFirstKairos", lambda: aider_pairs(True)[1], integer, APS, "first tr
 add("AiderPodFirstOnlyKairos", lambda: aider_pairs(True)[2], integer, APS, "first try: passed only by Kairos")
 add("AiderPodFirstOnlyBare", lambda: aider_pairs(True)[3], integer, APS, "first try: passed only by the bare model")
 add("AiderPodFirstMcNemar", lambda: mcnemar(*aider_pairs(True)[2:]), dec(4), APS, "first try: exact McNemar p")
+HIST = snap("storia_motore_3012")  # frozen 30/12 from the private git history: the public repository has one commit
+hist = lambda q: int({r["quantita"]: r["valore"] for r in table("storia_motore_3012")}[q])
+said("AiderReplayRetried", A23, r"Rigioco 23/11 dei (\d+) rossi con segni di contesto", integer, "Aider replay of 23/11: failed exercises replayed")
+add("AiderReplayCures", lambda: hist("replay_cures"), integer, HIST, "the same: fix commits between the race engine and the replay engine", "secondary")
+add("EngineVersionsSince", lambda: hist("engine_versions"), integer, HIST, "engine versions released after the Aider race", "secondary")
+add("EngineCommitsSince", lambda: hist("engine_commits"), integer, HIST, "commits to kairos/ and motore/ from the Aider race engine to 0.1.6", "secondary")
+add("EngineFixesSince", lambda: hist("engine_fixes"), integer, HIST, "the same: fix commits", "secondary")
 said("AiderReplay", A23, r"\*\*(\d+)/225 \(69,3%\)\*\*", integer, "19/11 race after replaying only its failures: never set against the bare score")
 
 
@@ -495,10 +517,23 @@ def tex(done: list[dict], failed: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def italian(tex_text: str) -> str:
+    """The same macros with Italian separators (1.618; 25,91): only the bodies of \\newcommand, never versions like 0.1.6."""
+    def number(m: re.Match) -> str:
+        n = m.group(0)
+        if n.count(".") > 1 and "," not in n:  # a version, not a number
+            return n
+        return n.translate(str.maketrans(".,", ",."))
+    def body(m: re.Match) -> str:
+        return m.group(1) + re.sub(r"\d[\d.,]*\d", number, m.group(2)) + "}"
+    return re.sub(r"^(\\newcommand\{\\\w+\}\{)(.*)\}$", body, tex_text, flags=re.M)
+
+
 def main(argv: list[str]) -> int:
     done, failed = compute()
     files = {
         LATEX / "shared/numeri.tex": tex(done, failed),
+        LATEX / "shared/numeri_it.tex": italian(tex(done, failed)),
         LATEX / "shared/numeri.json": json.dumps(done, indent=1, ensure_ascii=False) + "\n",
     }
     if "--check" in argv:

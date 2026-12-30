@@ -12,7 +12,7 @@
 \newcommand{\gb}{\design{16}~GB}
 \date{\iffinalpaper\else Draft, version \design{1}, 24 December 2026. Red marks are placeholders and missing sources.\fi}
 
-\title{The System Prompt at the End, as Anthropic Advises,\\ Hides a Door. I Looked Inside.\\[\design{0.6}em] \large A New Way of Doing Inference}
+\title{The Role's Instructions at the End of the System Prompt, as Anthropic Advises,\\ Hide a Door. I Looked Inside.\\[\design{0.6}em] \large A New Way of Doing Inference?}
 \author{\paperauthor}
 
 \begin{document}
@@ -25,8 +25,10 @@ it is a harness that puts to work the model you assign to it, whichever it is.
 I started out to improve small models, the ones that run on a card at home. The first was \qwen{}, an
 open model quantised to \design{3} bits so that it would fit in an RTX \design{3060}, and even so it does not fit entirely in VRAM. On Aider Polyglot, with two tries as in the
 public leaderboard and on the same rented GPU, it went from \AiderBare{} exercises out of \AiderTotal{} on its own to \AiderKairos{} inside
-Kairos (from \AiderBarePct{} to \AiderKairosPct). The public leaderboard measures models at full precision. Among its \LeaderboardModels{} models, \AiderBarePct{} would be number \LeaderboardBareRank{}, below the middle; \AiderKairosPct{} would be number
-\LeaderboardKairosRank{}, next to o1 (\LeaderboardOne) and above Claude Sonnet \design{4} (\LeaderboardSonnetThinking{} with thinking, \LeaderboardSonnet{} without) and GPT-\design{4.1} (\LeaderboardGptFourOne).
+Kairos (from \AiderBarePct{} to \AiderKairosPct). The public leaderboard measures models at full precision. Among its \LeaderboardModels{} models, \AiderBarePct{} would be number \LeaderboardBareRank{}, below the middle. \textbf{Inside Kairos an MoE model with \design{3} billion active parameters, quantised to \design{3} bits, on a card at home, stands at number
+\LeaderboardKairosRank{}, next to o1 (\LeaderboardOne) and above Claude Sonnet \design{4} (\LeaderboardSonnetThinking{} with thinking, \LeaderboardSonnet{} without) and GPT-\design{4.1} (\LeaderboardGptFourOne).}
+\textbf{Four days later I replayed, with a single round of \AiderReplayCures{} cures, the \AiderReplayRetried{} exercises Kairos had failed for context problems: \AiderReplayGained{} more passed, and the result rose to \AiderReplay{} out of \AiderTotal, \AiderReplayPct. On the leaderboard it would be number \LeaderboardReplayRank, next to Claude Opus \design{4} (\LeaderboardOpusFour).}
+The bare model did not get that second round, so the like-for-like comparison stays \AiderKairos{} against \AiderBare. From that engine to the one I release came \EngineVersionsSince{} versions, with \EngineCommitsSince{} commits and \EngineFixesSince{} fixes in Kairos's code. I have not replayed the race since: it costs more than I can spend, and I put the whole GPU on the more important race, \sweset{}. It also costs more in tokens: Kairos sent the model \AiderPodInputRatio{} times the tokens of the bare model, with an engine that still wasted many steps, cured in the weeks after.
 
 Then I noticed that the same method also improves frontier models. I tried it on two of them, each on a
 \tbench{} task that it never solved on its own. \astra{}, by OpenAI, on \texttt{configure-\allowbreak git-\allowbreak webserver}: on its own
@@ -51,7 +53,7 @@ already has it. Then the instruction at the end can be rewritten at every call, 
 of the instruction itself.
 
 This paper describes everything that came after that intuition, and therefore the engine I built. At the top there is a
-fixed head, the same for every role and every person, that says only where the instructions are. Below it is the material,
+fixed head, the same for every role and every person, that says where the instructions are. Below it is the material,
 ordered from the most stable to the most volatile, which grows only at the tail. Last comes the instruction of the role that acts at
 that moment, and it is removed when that role is done.
 
@@ -79,7 +81,7 @@ they are part of the core and cannot be removed; others are created by the user.
 
 \begin{center}
 \fbox{\parbox{0.92\linewidth}{\small
-\textbf{Author's note.} I was a programmer for part of my life. Today that trade, as I knew it, hardly exists any more: much of the code is written by artificial intelligence, and Kairos's code too was written by AI systems, by vibe coding, while I decided what to build, steered the work and checked its results. The English of this text is not mine either: I wrote it in Italian and AI translated it. I do not say this with resentment. I say it with gratitude, because without this help I would never have written a scientific paper, and I would never have thought I could present myself saying that I too have an idea worth hearing.
+\textbf{Author's note.} I was a programmer for part of my life. Today that trade, as I knew it, hardly exists any more: much of the code is written by artificial intelligence, and Kairos's code too was written by AI systems, by vibe coding, while I decided what to build, steered the work and checked its results. This paper, instead, I wrote myself, in Italian: I read and corrected all of it several times, and AI helped me translate it and check the numbers again. I do not say this with resentment. I say it with gratitude, because without this help I would never have written a scientific paper, and I would never have thought I could present myself saying that I too have an idea worth hearing.
 
 \smallskip
 Kairos is my way of giving something back. AI gave me a hand doing what I could not do alone; I have tried to give it a hand in return. A model that says it used a tool and did not use it does not need retraining: it needs help to work. One puts beside it what an expert would do for a colleague: code that checks the facts instead of trusting the words, the rules and practices humans have already learned, the right task at the right moment. None of this changes the model; it changes the way it is made to work.
@@ -108,10 +110,10 @@ hash; some come from the reports of the tests, not from the raw data. The engine
 figure; the black boxes of the two frontier tasks and of the Aider race, with every call of Kairos to the model; and the harness of the Aider race. Of the
 internal reports it holds only the lines the number comes from. The harness and the black boxes of the \sweset{} race, which is still running, and the
 assistant's data stay private. The engine
-measured in the main text and in Part~\ref{b:intro} is described in the code of the released tag (\engine); the races of
-Part~\ref{a:intro} ran on versions named there, and where a run recorded no version I say so. All the work was done by me, in vibe coding, with the help of AI systems
+released is the one of the tag (\engine); the tests of Section~\ref{sec:evidence} were made with Kairos \design{0.1.3}, the historical runs of Table~\ref{b:tab:oneshot} with Kairos \design{0.1.1}; the races of
+Part~\ref{a:intro} ran on versions named there, and where a run recorded no version I say so. Version numbers start at Kairos \design{0.1.0}, on 21 December, when the engine moved into the repository that is public today. All the work was done by me, in vibe coding, with the help of AI systems
 (Claude, Codex, Cursor): they wrote most of the engine's code under my direction, read the black-box records and the failed
-runs, counted the numbers through the scripts above, and drafted the prose of this version, which I direct and review. The
+runs, counted the numbers through the scripts above, and translated into English the text that I wrote and read over. The
 name on this paper is only mine, and the text is in the first person singular. An AI system is not an author.
 
 \bibliography{../shared/refs}

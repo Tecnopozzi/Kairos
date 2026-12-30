@@ -66,7 +66,7 @@ The bare model passed none of these runs; Kairos passed \RaceFPassed{} out of \R
 tokens, \RaceFCostRatio{} and \VideoKairosCostRatio{} the dollars. The bare model's conversation grows at the tail too, so the cache
 works well in both arms: here what Kairos gains is not the cache, it is getting to the end.
 
-One lesson holds for anyone who uses a cloud API: there the prefix cache works only if the client asks for it, by marking the point up to which
+One lesson holds for anyone who uses a cloud API like Anthropic's: there the prefix cache works only if the client asks for it, by marking the point up to which
 to cache. A stable prefix is worth nothing until the client asks the provider for it; Kairos asks for it.
 
 \paragraph{In one line.} Kairos costs more on a short task, because more roles work on it; in return it gets to the end where the

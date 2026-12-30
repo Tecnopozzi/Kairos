@@ -164,7 +164,7 @@ vero: falliscono sul motore di prima e passano su quello curato.
 l'archivio del cantiere: nelle ultime cinque corse di \astra{} su \url{configure-git-webserver} i prompt del giudice erano in media di
 \AstraJudgePrompt{} token contro i \AstraDedaloPrompt{} di Dedalo, e Dedalo leggeva dalla cache il \AstraDedaloShare{} del proprio
 prompt. Sui tentativi \sweset{} locali validi che hanno registrato i contatori dei token nei loro turni, \SweCacheShare{} dei token di
-ingresso è stato letto dalla cache. Un agente nudo la cui storia cresce in coda legge dalla cache altrettanto bene, ma su questi due compiti non arriva alla meta: non può cambiare le
+ingresso è stato letto dalla cache. Un agente nudo la cui storia cresce in coda legge dalla cache altrettanto bene, ma sui due compiti di frontiera non arriva alla meta: non può cambiare le
 istruzioni che dà al modello senza perdere la cache. Kairos sì. Dentro il lavoro di Dedalo ogni chiamata riparte dal prefisso già
 calcolato: su Astra il \AstraDedaloShare{} del suo ingresso viene dalla cache. Il giudice no, per scelta: legge un fascicolo breve e
 indipendente. Il Ciclope riusa il prefisso col modello locale; sui modelli a pagamento ci sto lavorando.
@@ -203,23 +203,20 @@ Aider Polyglot, 19 novembre, due tentativi & \qwen & \AiderKairos/\AiderTotal & 
 
 \paragraph{Due modelli di frontiera, due compiti.} Su \texttt{configure-git-webserver} il nudo \astra{} ha superato
 \GitBarePassed{} corse su \GitBareRuns{}; dentro Kairos, dopo le correzioni raccontate nella Sezione~\ref{a:judge}, ne ha superate
-\RaceFPassed{} su \RaceFRuns{}. Ogni corsa superata aveva installato il server SSH che il verificatore usa, e nessuna corsa fallita
+\RaceFPassed{} su \RaceFRuns{}. In quest'ultima serie ogni corsa superata aveva installato il server SSH che il verificatore usa, e nessuna corsa fallita
 lo aveva fatto. Due corse fermate da guasti d'impianto non sono contate. Su \texttt{video-processing} il nudo \opus{} ha superato
 \VideoBarePassed{} corse su \VideoBareRuns{} e \oldengine{} ne ha superate \VideoKairosPassed{} su \VideoKairosRuns{}, a
-\VideoKairosCost{} contro \VideoBareCost{} per corsa.
+\VideoKairosCost{} contro \VideoBareCost{} per corsa. Nelle prove pubbliche che si trovano in rete \opus{} a volte lo passa,
+\VideoPublicPiPassed{} volte su \VideoPublicPiRuns{}; l'ho provato anch'io, nudo, e nel mio caso ha fatto \VideoBarePassed{} su \VideoBareRuns{}: il
+confronto è con quel nudo.
 
 \paragraph{Aider Polyglot.} La gara di novembre ha dato \AiderKairos{} contro \AiderBare{} su \AiderTotal{}
 (\AiderKairosPct{} contro \AiderBarePct), con due tentativi per esercizio come nella classifica pubblica,
-entrambi i bracci sulla stessa GPU a noleggio, motore \texttt{184ca8fa3}. Il modello nudo ha girato dentro Aider, a temperatura zero; Kairos ha ricevuto gli stessi esercizi e gli stessi test da un mio script. Le registrazioni dei due bracci sono in \path{paper/aider/}.
+entrambi i bracci sulla stessa GPU a noleggio, motore \texttt{184ca8fa3}. Era la mia prima gara su una GPU a noleggio, e la macchina che avevo preparato aveva un guasto d'impianto: git senza identità, pytest e jest mancanti. L'ho riparata senza toccare il codice di Kairos e ho rigiocato i \AiderPodSetAside{} esercizi che il guasto aveva fatto fallire; \AiderPodSetAsidePassed{} sono passati. Le prime corse sono pubbliche accanto alle altre. Il modello nudo ha girato dentro Aider, a temperatura zero; Kairos ha ricevuto gli stessi esercizi e gli stessi test da un mio script. Le registrazioni dei due bracci sono in \path{paper/aider/}.
 \AiderPodOnlyKairos{} esercizi li ha superati solo Kairos, \AiderPodOnlyBare{} solo il modello nudo (test esatto di McNemar,
 $p=\AiderPodMcNemar$). Al primo tentativo: \AiderPodFirstKairos{} contro \AiderPodFirstBare{} (\AiderPodFirstOnlyKairos{} contro
-\AiderPodFirstOnlyBare, $p=\AiderPodFirstMcNemar$). I token di quel giorno sono di un motore che sprecava ancora molti passi (Sezione~\ref{a:leaner}). Dopo quella gara ho rigiocato
-i soli esercizi falliti da Kairos con le cure nate nel frattempo, e Kairos è salito a \AiderReplay{} su \AiderTotal{}. Non lo metto
-a confronto con \AiderBare{}: il modello nudo non ha avuto una seconda possibilità, e il confronto giusto sarebbe una gara intera
-rigiocata da capo con il motore di oggi, per tutti e due i bracci. Non ho i fondi per farla. Ma il modo in cui lavoro è questo: ogni
-cura nasce da un errore vero e diventa una regola che vale per tutti i compiti, e da novembre ne sono entrate molte, dalle gare
-\sweset{} e dalle altre. Sono convinto che, rigiocata oggi, la stessa gara darebbe a Kairos più di \AiderReplay{}, e sarebbe un
-numero sincero quanto \AiderKairos{}. Il codice del motore e la configurazione del client sono pubblici: chi può permetterselo la rigiochi.
+\AiderPodFirstOnlyBare, $p=\AiderPodFirstMcNemar$). I token di quel giorno sono di un motore che sprecava ancora molti passi (Sezione~\ref{a:leaner}). Quattro giorni dopo la gara ho rigiocato
+i \AiderReplayRetried{} esercizi che Kairos aveva fallito con segni di contesto, sul motore della gara più un solo giro di cure, \AiderReplayCures{} correzioni quasi tutte sul contesto: ne sono passati \AiderReplayGained, e Kairos è salito a \AiderReplay{} su \AiderTotal{}. Il nudo non ha avuto questo secondo giro: il confronto alla pari resta quello di prima. Di questo rigioco ho le scatole nere delle chiamate, ma non i file con l'esito dei test di ogni esercizio: il \AiderReplay{} viene dal mio resoconto di quel giorno, e anche per questo il numero del confronto resta \AiderKairos. Da allora sono uscite \EngineVersionsSince{} versioni del motore, con \EngineCommitsSince{} commit e \EngineFixesSince{} correzioni nel codice di Kairos, contati nella mia storia privata; ogni cura è nata da un errore vero ed è diventata una regola che vale per tutti i compiti. È un mio parere, non una misura: se un solo giro di cure ha portato \AiderReplayGained{} esercizi in più, il motore di oggi rigiocato da capo farebbe di più. Il codice del motore e la configurazione del client sono pubblici: chi può permetterselo la rigiochi.
 
 \paragraph{\sweset{}.} La gara è in corso. Kairos gira su una versione del modello compressa a \design{3} bit; il modello nudo della
 classifica ufficiale gira a precisione piena. A oggi, sui \SweLiveTasks{} compiti giocati, sono alla pari: Kairos risolve in media il

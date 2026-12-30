@@ -37,7 +37,7 @@ stesso modello dietro Kairos, esposto all'harness come modello compatibile OpenA
 Tabella~\ref{b:tab:oneshot} e la Figura~\ref{b:fig:oneshot} danno le medie per esecuzione.
 
 \begin{table}[htbp]
-\caption{Medie per esecuzione su due compiti hosted. I guasti d'impianto sono esclusi. «Quota» è la
+\caption{Medie per esecuzione su due compiti ospitati. I guasti d'impianto sono esclusi. «Quota» è la
 parte dell'input letta dalla cache: circa la stessa per Kairos sul primo compito, più bassa sul secondo.}
 \label{b:tab:oneshot}
 \small
@@ -66,7 +66,7 @@ Il modello nudo non ha superato nessuna di queste corse; Kairos ne ha superate \
 token, \RaceFCostRatio{} e \VideoKairosCostRatio{} i dollari. Anche la conversazione del nudo cresce in coda, quindi la cache
 lavora bene in tutti e due i bracci: qui il guadagno di Kairos non è la cache, è arrivare in fondo.
 
-Una lezione vale per chi usa un'API cloud: lì la cache dei prefissi scatta solo se il client la chiede, marcando il punto fino a cui
+Una lezione vale per chi usa un'API cloud come quella di Anthropic: lì la cache dei prefissi scatta solo se il client la chiede, marcando il punto fino a cui
 mettere in cache. Un prefisso stabile non vale nulla finché il client non lo chiede al provider; Kairos lo chiede.
 
 \paragraph{In una riga.} Kairos costa di più su un compito breve, perché più ruoli ci lavorano; in cambio arriva in fondo dove lo

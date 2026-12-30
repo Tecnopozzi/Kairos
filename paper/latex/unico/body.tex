@@ -44,7 +44,7 @@ stays in the head and never changes: the server writes it at the top of the prom
 everything be recomputed. But each daimon receives at the bottom, together with its task, the names of the few tools that task
 needs, and it can run only those. If it calls another one, the engine refuses the call before running it and tells it whom to
 hand the work to. The daimon sees the whole list, but uses only its own part. When Kairos works behind a client, as in the
-race, the list is only the client's. From here on the paper explains some of them, and since each does a different job I need to tell them
+race, the list is only the client's. From here on the paper explains some of the daimons, and since each does a different job I need to tell them
 apart, so I call them by the names I gave them. All the names are Greek, and none is there by chance: each says what its
 daimon does (Table~\ref{tab:daimons}). Dedalo, the craftsman of the myth who built the Labyrinth, is the only one that
 touches files and runs commands. The Ciclope, the giant with a single eye, watches over the daimons' cycle and steps in when the code sees that something is wrong, and nothing else. Gnothi takes
@@ -121,7 +121,7 @@ warm, cold & a head already in the server's cache before counting starts, and on
 
 \begin{table}[htbp]
 \caption{The daimons and other named parts that this paper mentions: the name, its Greek meaning, and what the part does in
-Kairos, from its code. The released engine contains Dedalo, the Demiurgo and the Ciclope; the others live only in the
+Kairos, from its code. The released engine contains Dedalo, the Demiurgo, the Ciclope and Gnothi's self-analysis; the rest of Gnothi and the others live only in the
 private assistant (Section~\ref{sec:agent}).}
 \label{tab:daimons}
 \small
@@ -264,7 +264,7 @@ The reason is that every role reads every shell above its own task. With ``You a
 code reads that it is the assistant, and answers as the assistant would: it hands the work over instead of doing it. The
 same rule holds for the daimons: each one knows who it is, not whose faculty it is.
 
-The cache gives the same answer by another route. The persona is long and personal: in a real turn
+The cache gives the same answer by another route. The assistant's character is long and personal: in a real turn
 the task of D had \FinalTaskChars{} characters. In A it would make A differ by user; in B every
 daimon would read an identity that is not its own. At the bottom of D it is read once, by the only role that speaks to the
 person.
@@ -277,7 +277,7 @@ person.
 
 A daimon is a specialised worker: a Python file that joins a task, a set of tools and a working folder of its own. In this
 paper the examples are Dedalo, which writes and tests code; the Demiurgo (\emph{d\=emiourg\'os}, the craftsman who in Plato's \emph{Timaeus} gives the world its form), which
-prepares Dedalo's task and judges the outcome; and the Ciclope, which watches the work and stops loops. In prompt terms a daimon is a task plus its work. Its task
+prepares Dedalo's task; and the Ciclope, which watches the work and stops loops. In prompt terms a daimon is a task plus its work. Its task
 is what a classical framework would call its system prompt. Because it sits at the bottom, it can differ for every daimon
 and for every call of the same daimon, and changing it costs its own tokens, not the context above. How the daimons behave
 on real tasks is the subject of Part~\ref{a:intro}.
@@ -327,7 +327,7 @@ prefilled ones. A prefix recomputed many times per turn is therefore a real cost
 \section{Evidence: work handed between roles on the same context}
 \label{sec:evidence}
 
-This section holds two tests, made on the engine that I release and that anyone can redo: a single user, and five users together. The model's reasoning,
+This section holds two tests, made with Kairos \design{0.1.3} and that anyone can redo: a single user, and five users together. The model's reasoning,
 that is, whether it solves more tasks with Kairos, is not tested here: the race of Part~\ref{a:races} shows it, where Kairos and the same
 bare model face the same tasks. Here I measure something simpler: how much work the server has to redo when several
 roles hand the work to each other on the same context.
@@ -349,8 +349,8 @@ tokens the server had to recompute, taken from its own counters.
 The comparison measures the order of the prompt, not quality. The answers are capped at \design{16} tokens and the conversation is a
 fixed script of filler text. From one turn to the next every arm keeps only the question and the final answer. This is the like-for-like comparison, and the numbers that follow
 come from it. On their own, though, three frameworks out of four pass the whole history to the model; Kairos always keeps only question and
-answer, like Agno. With the frameworks' default settings the gap at \design{40} exchanges rises, from \HandoffNativeFortyMin{} to
-\HandoffNativeFortyMax{} the tokens of Kairos: much of that jump comes from trimming the history, which in the frameworks is a one-line option, not
+answer, like Agno. With the frameworks' default settings the gap at \design{40} exchanges rises from \HandoffFortyMin{}--\HandoffFortyMax{} to
+\HandoffNativeFortyMin{}--\HandoffNativeFortyMax{} the tokens of Kairos, depending on the framework. Much of that jump comes from trimming the history, which in the frameworks is a one-line option, not
 from the order of the prompt. The configuration of each framework is
 in the script's \texttt{README.md}.
 
@@ -526,8 +526,8 @@ system message that holds until the user's next message and then disappears from
 in beta; the header carries the date of 21 August) \citep{anthropic-midconv}. Zolotukhin sketches local agents with a common fixed block and the volatile content
 last, and does not measure \citep{zolotukhin2026}.
 
-In all of these the head is the real system prompt, or the shared material. None has a neutral head that says only where
-the instructions are. My contribution is the combination: a neutral head that points to the tail; several roles, each with
+In all of these the head is the real system prompt, or the shared material. None has a neutral head, with no instructions of a role or a person, that
+points to the tail for the task. My contribution is the combination: a neutral head that points to the tail; several roles, each with
 its own instructions, on the same growing conversation; the role's task removed when it is done, leaving the result;
 all in the prompt, without touching the server; and the measurement against four real frameworks.
 
@@ -552,7 +552,7 @@ shared by the main assistant and the daimons to reuse the cache. On
 30 August I moved ``you are Kairos'' out of the head into D, writing that a finished daimon should leave only its
 solution. On 31 August the shells shared their prefix for the first time. On 16 September the instructions went to the
 bottom and the head began to say where they are, with the first adherence benchmark. On 1 October the rules file fixed the
-shells with their checks. The released engine of 23 December carries the pointer in English. I described the step
+shells with their checks. Since 23 December the engine carries the pointer in English. I described the step
 in a conversation of 8 November: ``at every inference I might want to change the system prompt to make it do something
 different, and if it stays at the top, that changes everything \ldots\ so I asked myself: why not put it at the bottom?''
 (from a dictation in Italian). Small hardware made every recomputed token visible, and that pushed the design towards a

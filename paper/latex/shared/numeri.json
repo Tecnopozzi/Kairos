@@ -650,6 +650,90 @@
   }
  },
  {
+  "name": "AiderPodSetAside",
+  "value": 31,
+  "tex": "31",
+  "kind": "primary",
+  "what": "Aider pod 19/11: exercises replayed after the setup fault, engine unchanged",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos_set_aside.jsonl": "082c1847f31d"
+  }
+ },
+ {
+  "name": "AiderPodSetAsidePassed",
+  "value": 8,
+  "tex": "8",
+  "kind": "primary",
+  "what": "the same: passed on the replay",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos_set_aside.jsonl": "082c1847f31d",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "VideoPublicPiPassed",
+  "value": 7.0,
+  "tex": "7",
+  "kind": "secondary",
+  "what": "video-processing, all public Pi attempts of Opus: passed",
+  "sources": {
+   "materiale/rilascio_appendici/RICERCA_ALTRI_COMPITI_OPUS_2212.md": "d1e06f4aefd3"
+  }
+ },
+ {
+  "name": "VideoPublicPiRuns",
+  "value": 18.0,
+  "tex": "18",
+  "kind": "secondary",
+  "what": "the same: attempts",
+  "sources": {
+   "materiale/rilascio_appendici/RICERCA_ALTRI_COMPITI_OPUS_2212.md": "d1e06f4aefd3"
+  }
+ },
+ {
+  "name": "AiderReplayGained",
+  "value": 17.0,
+  "tex": "17",
+  "kind": "secondary",
+  "what": "exercises gained by the replay",
+  "sources": {
+   "materiale/PONTE_2026-11-23.md": "1d7337e09d4b",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderReplayPct",
+  "value": 0.6933333333333334,
+  "tex": "69.3\\%",
+  "kind": "secondary",
+  "what": "the replay in per cent",
+  "sources": {
+   "materiale/PONTE_2026-11-23.md": "1d7337e09d4b"
+  }
+ },
+ {
+  "name": "LeaderboardReplayRank",
+  "value": 19,
+  "tex": "19",
+  "kind": "secondary",
+  "what": "rank of the replay score on the leaderboard",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535",
+   "materiale/PONTE_2026-11-23.md": "1d7337e09d4b"
+  }
+ },
+ {
+  "name": "LeaderboardOpusFour",
+  "value": 0.7070000000000001,
+  "tex": "70.7\\%",
+  "kind": "primary",
+  "what": "the same: claude-opus-4-20250514 (no think)",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535"
+  }
+ },
+ {
   "name": "AiderPodOnlyKairos",
   "value": 60,
   "tex": "60",
@@ -738,13 +822,63 @@
   }
  },
  {
+  "name": "AiderReplayRetried",
+  "value": 59.0,
+  "tex": "59",
+  "kind": "secondary",
+  "what": "Aider replay of 23/11: failed exercises replayed",
+  "sources": {
+   "materiale/PONTE_2026-11-23.md": "1d7337e09d4b"
+  }
+ },
+ {
+  "name": "AiderReplayCures",
+  "value": 11,
+  "tex": "11",
+  "kind": "secondary",
+  "what": "the same: fix commits between the race engine and the replay engine",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/storia_motore_3012.csv": "9943d3f23cb2"
+  }
+ },
+ {
+  "name": "EngineVersionsSince",
+  "value": 6,
+  "tex": "6",
+  "kind": "secondary",
+  "what": "engine versions released after the Aider race",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/storia_motore_3012.csv": "9943d3f23cb2"
+  }
+ },
+ {
+  "name": "EngineCommitsSince",
+  "value": 1063,
+  "tex": "1,063",
+  "kind": "secondary",
+  "what": "commits to kairos/ and motore/ from the Aider race engine to 0.1.6",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/storia_motore_3012.csv": "9943d3f23cb2"
+  }
+ },
+ {
+  "name": "EngineFixesSince",
+  "value": 679,
+  "tex": "679",
+  "kind": "secondary",
+  "what": "the same: fix commits",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/storia_motore_3012.csv": "9943d3f23cb2"
+  }
+ },
+ {
   "name": "AiderReplay",
   "value": 156.0,
   "tex": "156",
   "kind": "secondary",
   "what": "19/11 race after replaying only its failures: never set against the bare score",
   "sources": {
-   "materiale/PONTE_2026-11-23.md": "8763522f3baf"
+   "materiale/PONTE_2026-11-23.md": "1d7337e09d4b"
   }
  },
  {

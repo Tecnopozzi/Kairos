@@ -1,0 +1,5 @@
+quantita,valore,comando
+replay_cures,11,git log 184ca8fa3..pod/rigioco-2211 (fix commits)
+engine_commits,1063,git rev-list 184ca8fa3..6adc8eac5 -- kairos/ motore/
+engine_fixes,679,git log 184ca8fa3..6adc8eac5 -- kairos/ motore/ (fix commits)
+engine_versions,6,released 0.1.1 0.1.2 0.1.3 0.1.4 0.1.5 0.1.6
