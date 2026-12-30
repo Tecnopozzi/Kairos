@@ -18,6 +18,7 @@ import json
 import re
 import shlex
 import zlib
+from collections.abc import Collection
 from typing import Any
 
 # One probe = one client step, for at most two checks. Its own cap, not shared with the test runs of cure B.
@@ -447,29 +448,38 @@ def _isolated(argv: list[str]) -> bool:
     return False
 
 
-def offered_checks(history: list[dict[str, Any]], limit: int | None = _CHECKS) -> dict[str, tuple[str, str]]:
-    """Check -> (command shown, line to run): the latest the delivery rests on, most recent first."""
+def offered_checks(history: list[dict[str, Any]], cited: Collection[str] = ()) -> dict[str, tuple[str, str]]:
+    """Check -> (command shown, line to run): the ones the delivery rests on, most recent first.
+
+    The line is '' for a check that ran code and must not be run again: it proves something the engine cannot measure.
+
+    ``cited``: the checks a DONE names as proof. They count without a red run before the fix and with an
+    unknown outcome (a script that only prints PASS): which lines ran does not depend on it.
+    """
     from kairos.core.proof_runs import (
         _check_command, _not_executed, _passed, reproduction_pair, requirement_proof_facts)
-    from kairos.core.verifica_completamento import _executed, _request_text, _running_line, recorded_command
+    from kairos.core.verifica_completamento import _executed, _ran_code, _request_text, _running_line, recorded_command
 
     pair = reproduction_pair(history)
     green = {_check_command(command) for command in pair['passing_after_last_edit']}
     red_first = {proof['step'] for proof in requirement_proof_facts(_request_text(), history)['proofs']
                  if proof['red_before_fix']}
     found: dict[str, tuple[str, str]] = {}
-    for step in range(len(history), pair['last_source_edit'], -1):
+    last = pair['last_source_edit']
+    # The last edit itself counts when cited: a proof that writes a file, or the fix and its run in one command.
+    for step in range(len(history), max(last, 1) - 1, -1):
         record = history[step - 1]
         command = recorded_command(record)
         if _not_executed(record) or not _executed(command):
             continue
         key = _check_command(command)
-        if key in found or key not in green and step not in red_first or _passed(record) is False:
+        if (found.get(key, ('', ''))[1]
+                or key not in cited and (step == last or key not in green and step not in red_first)
+                or _passed(record) is False):
             continue
-        if line := _check_line(record, history[:step]):
+        line = _check_line(record, history[:step])
+        if line or _ran_code(record):
             found[key] = (' '.join(_running_line(command).split())[:_COMMAND_CHARS], line)
-            if len(found) == limit:
-                break
     return found
 
 
@@ -554,8 +564,10 @@ def _measure(history: list[dict[str, Any]]) -> tuple[str, str, set[str]]:
     if bridge is None:
         return nothing
     state = bridge.completion_state
-    checks = offered_checks(history)
-    if not checks:
+    checks = offered_checks(history, state.get('cited_checks', set()))
+    lines = [line for _, line in checks.values()]
+    # A check that cannot be measured may be the one that runs the changed lines: no probe can state the fact.
+    if not lines or '' in lines:
         return nothing
     diff = delivery_diff()[0]
     files = changed_python_lines(diff, history)
@@ -564,9 +576,17 @@ def _measure(history: list[dict[str, Any]]) -> tuple[str, str, set[str]]:
     total = sum(sum(count for _, count in added) + sum(after >= 0 for after in removed) for added, removed in files.values())
     revision = hashlib.sha256(diff.encode('utf-8', 'surrogatepass')).hexdigest()
     known = state.setdefault('righe_eseguite', {})
-    missing = [check for check in checks.values() if (check[1], revision) not in known]
-    if missing and state.get('changed_line_probes', 0) < CHANGED_LINE_PROBES_CAP:
-        probe = _probe(files, total, [line for _, line in missing])
+
+    def unmeasured() -> list[str]:
+        return [line for line in lines if (line, revision) not in known]
+
+    def all_blind() -> bool:
+        return all(known.get((line, revision), False) is False for line in lines)
+
+    # Two at a time until one check settles it, within the cap for the whole job.
+    while (batch := unmeasured()[:_CHECKS]) and all_blind() and (
+            state.get('changed_line_probes', 0) < CHANGED_LINE_PROBES_CAP):
+        probe = _probe(files, total, batch)
         output = None
         if len(probe) + _STAT_ROOM <= (client_command_limit(bridge) or _ARGUMENT_LIMIT):
             state['diff_probe_measure'] = client_tools._command_key(bridge)
@@ -576,12 +596,15 @@ def _measure(history: list[dict[str, Any]]) -> tuple[str, str, set[str]]:
                 state.pop('diff_probe_measure', None)
         if output is not None:
             state['changed_line_probes'] = state.get('changed_line_probes', 0) + 1
-        for (_, line), result in zip(missing, _read(output or '', [line for _, line in missing])):
+        for line, result in zip(batch, _read(output or '', batch)):
             known[line, revision] = None if result is False and _fed_by_the_shell(line, list(files)) else result
-    results = {key: known.get((line, revision)) for key, (_, line) in checks.items()}
-    blind = {key for key, result in results.items() if result is False}
-    if not blind or True in results.values():
+    blind = {key for key, (_, line) in checks.items() if known.get((line, revision)) is False}
+    if not blind or not all_blind():
         return nothing
+    # The cap is no proof: what was left out is stated, never taken for a run of the changed lines.
+    left = len(unmeasured())
+    incomplete = (f' {left} more offered check(s) were not measured, the budget is spent. '
+                  'A run that calls the changed code itself proves the change.' if left else '')
     blocks = ('\n' + diff).split('\ndiff --git ')
     source = hashlib.sha256('\n'.join(
         block for block in blocks if block.split('\n', 1)[0].rstrip('\r').rsplit(' b/', 1)[-1] in files
@@ -591,7 +614,7 @@ def _measure(history: list[dict[str, Any]]) -> tuple[str, str, set[str]]:
     # Sorted: running one of two checks again changes their order, not the evidence.
     shown = '; '.join(sorted(f"'{checks[key][0]}'" for key in blind))
     return (f'[engine fact] the check(s) offered as proof ran on the current files and executed 0 of the {total} '
-            f'changed lines ({listed}): {shown}.', source, blind)
+            f'changed lines ({listed}): {shown}.{incomplete}', source, blind)
 
 
 def unexecuted_change_fact(history: list[dict[str, Any]]) -> str:
@@ -599,15 +622,24 @@ def unexecuted_change_fact(history: list[dict[str, Any]]) -> str:
     return _measure(history)[0]
 
 
-def unexecuted_change_refusal(history: list[dict[str, Any]]) -> str:
-    """The same fact, only when it rests on a check that did not exist at the last refusal of this revision."""
-    from kairos.core import client_tools
+def unexecuted_change_refusal(history: list[dict[str, Any]], reply: str = '') -> str:
+    """The same fact, only when it rests on a check that did not exist at the last refusal of this revision.
 
-    fact, revision, blind = _measure(history)
+    The checks ``reply`` cites are remembered: the next judge reads the fact before it cites anything.
+    """
+    from kairos.core import client_tools
+    from kairos.core.proof_runs import _check_command
+    from kairos.core.verifica_completamento import cited_results, recorded_command
+
     bridge = client_tools.active()
-    if not fact or bridge is None:
+    if bridge is None:
+        return ''
+    cited = bridge.completion_state.setdefault('cited_checks', set())
+    cited.update(_check_command(recorded_command(record)) for record in cited_results(reply, history))
+    fact, revision, blind = _measure(history)
+    if not fact:
         return ''
     refused = bridge.completion_state.setdefault('blind_checks_refused', {}).setdefault(revision, set())
     new = blind - refused
-    refused.update(offered_checks(history, None))
+    refused.update(offered_checks(history, cited))
     return fact if new else ''

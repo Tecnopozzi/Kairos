@@ -3002,12 +3002,12 @@ def _reproduction_gap(turn: dict, history: list[dict]) -> str:
             + repr(failing) + '; not rerun with the same source: ' + repr(missing) + '.'))
 
 
-def _unexecuted_change_gap(history: list[dict]) -> str:
+def _unexecuted_change_gap(history: list[dict], reply: str) -> str:
     """The delivery rests on checks that execute none of the changed lines: refused once per source revision."""
     from kairos.core.executed_lines import unexecuted_change_refusal
 
     # Said once: the judge keeps reading the fact and its later decision stands.
-    fact = unexecuted_change_refusal(history)
+    fact = unexecuted_change_refusal(history, reply)
     return 'DONE rejected: ' + fact if fact else ''
 
 
@@ -3255,6 +3255,47 @@ def _request_command_order_open(request: str) -> bool:
     return bool(set(commands) & {written for _, written, _ in judge.request_commands(request, since)})
 
 
+@dataclass
+class _HeldDone:
+    """A DONE the judge gave above the threshold, and the delivery it was given on."""
+
+    request: str
+    diff: str
+    fingerprint: str | None
+    steps: int
+    reply: str
+    verdict: _VerdettoDedalo
+    citations_asked: bool = False
+
+
+def _held_done(state: dict, request: str, diff: str, history: list[dict]) -> tuple[_HeldDone | None, list[str]]:
+    """The judge's DONE while the delivery is the one it was given on, and the new red tests that dropped it.
+
+    Reads, test runs and scripts leave it standing: judging the same diff again gave opposite verdicts.
+    It never stands while the engine itself measures a repository test this diff broke.
+    The engine's own objections are measured at every review and do not depend on it.
+    """
+    from kairos.core.verifica_completamento import _tree_revisions, tests_turned_red
+
+    held = state.get('judge_done')
+    if held is None or (held.request, held.diff) != (request, diff) or held.steps > len(history):
+        return None, []
+    # The client or the probe may cut a long diff: with the same text the two measured trees must be equal.
+    # Only without one of the two measurements does the absence of a recorded write settle it.
+    current = state.get('diff_probe_fingerprint')
+    if held.fingerprint is None or current is None:
+        revisions = [0, *_tree_revisions(history)]
+        if revisions[held.steps] != revisions[-1]:
+            return None, []
+    elif held.fingerprint != current:
+        return None, []
+    if red := tests_turned_red(history, held.steps):
+        guardia_uscita.scatto('router.judge_done_dropped_on_new_red', ', '.join(red)[:300])
+        state.pop('judge_done')
+        return None, red
+    return held, []
+
+
 def _completion_gap(request: str, reply: str, *, judge_decides: bool = False, room: bool = True) -> str:
     """Reject completion from recorded red evidence, uncovered asks or an empty diff.
 
@@ -3276,7 +3317,7 @@ def _completion_gap(request: str, reply: str, *, judge_decides: bool = False, ro
                 or open_completion_objection(failure))
     gap = (test_edit_gap(turn.get('completion_test_diff', ''), history)
            or _reproduction_gap(turn, history)
-           or _unexecuted_change_gap(history)
+           or _unexecuted_change_gap(history, reply)
            or _request_command_gap(request, history, room)
            or citation_gap(request, reply, history, turn.get('delivery_diff', ''), room=room and not (
                bridge is not None and bridge.remaining_steps is not None and bridge.remaining_steps <= 0)))
@@ -5790,21 +5831,27 @@ def esegui_turno(
             # One client command measures what every check below reads.
             demiurgo_giudice.measure_locations(guardia_uscita.stato_estensioni().get('completion_history', []))
         reproduction_gap = reproduction_fact = ''
+        no_baseline_warning = False
         from kairos.core.verifica_completamento import richiamo_riproduzione, stato_riproduzione
 
         if ((client_tools.active() is not None or not client_tools.protected())
                 and review_reason not in _JUDGE_DECIDES):
             # Missing evidence goes to the judge too; it can still invalidate a proposed DONE.
+            warned = stato_riproduzione().get('completion_reproduction_warned')
             reproduction_gap = richiamo_riproduzione(stato_riproduzione())
+            no_baseline_warning = bool(reproduction_gap) and not warned and bool(
+                stato_riproduzione().get('completion_reproduction_warned'))
             # Once a red check ran again the overturn is given once: the judge still reads the gap while
             # it holds, so unchanged evidence makes an identical request and reuses the verdict.
             reproduction_fact = reproduction_gap or richiamo_riproduzione(stato_riproduzione(), once=False)
         short_judge = client_tools.active() is not None
         reading = False  # only the short judge can ask what the request delivers
+        held: _HeldDone | None = None  # and only its verdict is tied to a measured diff
         if short_judge:
             from kairos.extensions.daimones.core.demiurgo import demiurgo_giudice as judge
             from kairos.extensions.observability import traccia_gusci
-            from kairos.core.verifica_completamento import delivery_diff
+            from kairos.core.verifica_completamento import (
+                _engine_regressions, _ran_code, delivery_diff, delivery_lines, new_red_fact)
 
             turn_facts = guardia_uscita.stato_estensioni()
             diff, no_repository = delivery_diff()
@@ -5821,9 +5868,13 @@ def esegui_turno(
             client_review_diff = diff
             history = turn_facts.get('completion_history', [])
             _completion_facts()  # Refresh the existing test-diff observations, without copying output.
+            held, new_red = _held_done(bridge.completion_state, richiesta, diff, history)
             facts = judge.recorded_facts(history, diff, turn_facts.get('completion_test_diff', ''))
             if turn_facts.get('engine_test_facts'):
                 facts += '\n' + turn_facts['engine_test_facts']
+            # The engine's own measurement is stated above: here only what the recorded runs show.
+            if recorded_red := [red for red in new_red if red not in _engine_regressions(history)]:
+                facts += '\n' + new_red_fact(recorded_red)
             if status := bridge.completion_state.get('untested_input_status'):
                 facts += '\nAdditional input round: ' + status + '.'
             judge_diff, measured = judge.judge_evidence(richiesta, diff, no_repository, history,
@@ -5863,8 +5914,15 @@ def esegui_turno(
                     if previous is not None:
                         prosecuzioni['C:demiurgo'] = previous
                     judge.RESPONSE.reset(token)
-            grezzo = call_judge(prompt)
-            p_done, decision = judge.decision(response, grezzo)
+            if held is not None:
+                guardia_uscita.scatto('router.judge_done_held_on_same_diff')
+                if no_baseline_warning:
+                    # It asks for evidence, it is none: a later script run cannot undo what the DONE was given on.
+                    reproduction_gap = ''
+                grezzo, p_done, decision = held.reply, None, 'DONE'
+            else:
+                grezzo = call_judge(prompt)
+                p_done, decision = judge.decision(response, grezzo)
         else:
             prompt = daimon_disponibili["demiurgo"]
             segnale += _requirement_review(richiesta) + _completion_facts()
@@ -5883,6 +5941,10 @@ def esegui_turno(
             verdict = 'FATTO' if decision == 'DONE' else 'NON FATTO'
             verdetto = _VerdettoDedalo(verdict, verdetto.segnale, verdetto.ipotesi,
                                       verdetto.compito or ('' if verdict == 'FATTO' else _COMPITO_ASSENTE))
+        if held is not None:
+            verdetto = held.verdict
+        judged = (grezzo, verdetto)  # What the judge said, before the engine's own objections.
+        citations_refused = held is not None and held.citations_asked
         overturned = False
         if verdetto.esito not in _ESITI_VERDETTO and client_tools.active() is not None:
             gap = _MOTIVO_VERDETTO_MANCANTE
@@ -5894,7 +5956,12 @@ def esegui_turno(
             stato_riproduzione()['answer_delivery'] = len(history)
         elif verdetto.esito == 'FATTO' and (gap := reproduction_gap or _completion_gap(
                 richiesta, grezzo, judge_decides=review_reason in _JUDGE_DECIDES, room=worker_round_affordable())):
-            if _solo_citazioni_mancanti(richiesta, grezzo, gap):
+            if citations_refused and _solo_citazioni_mancanti(richiesta, grezzo, gap) and any(
+                    _ran_code(record) for record in history[held.steps:]):
+                # The worker already ran code for these references: what is missing is the judge's bookkeeping.
+                guardia_uscita.scatto('router.citations_not_asked_twice_on_same_diff')
+                gap = ''
+            elif _solo_citazioni_mancanti(richiesta, grezzo, gap):
                 # The citations are the judge's own answer: it fixes them before the worker
                 # is reopened, without spending client steps (five DONE replies without them).
                 guardia_uscita.scatto("router.citazioni_chieste_al_giudice")
@@ -5916,12 +5983,14 @@ def esegui_turno(
                     secondo = _VerdettoDedalo('FATTO' if decision == 'DONE' else 'NON FATTO',
                                               secondo.segnale, secondo.ipotesi,
                                               secondo.compito or ('' if decision == 'DONE' else _COMPITO_ASSENTE))
-                if secondo.esito in _ESITI_VERDETTO:
-                    grezzo, verdetto = ripetuto, secondo
+                # A held DONE is not judged again here: this answer can only add its references.
+                if secondo.esito == 'FATTO' or held is None and secondo.esito in _ESITI_VERDETTO:
+                    grezzo, verdetto = judged = ripetuto, secondo
                     gap = _completion_gap(
                         richiesta, grezzo, judge_decides=review_reason in _JUDGE_DECIDES,
                         room=worker_round_affordable(),
                     ) if secondo.esito == 'FATTO' else ''
+                citations_refused = _solo_citazioni_mancanti(richiesta, grezzo, gap)
             if gap:
                 from kairos.core.verifica_completamento import worker_gap
 
@@ -5934,6 +6003,11 @@ def esegui_turno(
                           f'HYPOTHESIS: {gap}\nDEDALO_TASK: {gap}')
                 verdetto = _VerdettoDedalo('NON FATTO', verdetto.segnale, gap, gap)
                 overturned = True
+        if short_judge and judged[1].esito == 'FATTO' and delivery_lines(diff):
+            # Without a changed line the delivery is not in the diff: nothing to hold the verdict on.
+            bridge.completion_state['judge_done'] = _HeldDone(
+                richiesta, diff, bridge.completion_state.get('diff_probe_fingerprint'),
+                held.steps if held is not None else len(history), *judged, citations_refused)
         input_deferred = False
         if verdetto.esito == 'FATTO' and short_judge:
             kind, order = pending_input if input_review else _untested_input(worker_round_affordable())
@@ -5957,7 +6031,7 @@ def esegui_turno(
             # The correction is the worker's task (C): the command is tried in this round, not after it.
             guardia_uscita.scatto("router.request_command_order_with_not_done")
             verdetto = dataclasses.replace(verdetto, compito=f'{verdetto.compito or verdetto.ipotesi}\n\n{order}')
-        if short_judge:
+        if short_judge and held is None:
             traccia_gusci.judge_decision(p_done=p_done, decision=decision,
                 threshold=config.JUDGE_DONE_MIN_P, text_verdict=_leggi_verdetto_dedalo(grezzo).esito,
                 final=verdetto.esito)

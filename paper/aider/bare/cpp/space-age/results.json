@@ -1,0 +1,42 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/space-age",
+    "testcase": "space-age",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        true
+    ],
+    "cost": 0.0,
+    "duration": 40.55826377868652,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 4,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 12251,
+    "completion_tokens": 2637,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "cbd841b0b8e9a63bcfd80b37992c0ac39772ea1c"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "9e8b4e8318d8637f035fb8c2559ecef23b9a9f4b"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "de8853020ac5261998cd188944d2216773606d97"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f91a8f9cda27fbdf4c08f69eda8bb1ebb776fe4a"
+        ]
+    ]
+}

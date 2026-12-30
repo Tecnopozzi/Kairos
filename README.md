@@ -1,5 +1,27 @@
 # Kairos engine
 
+> **The paper:** *The System Prompt at the End, as Anthropic Advises, Hides a Door. I Looked Inside. A New Way of Doing Inference*,
+> by Luca Iacopozzi. [English PDF](paper/unico.pdf) · [Italian PDF](paper/unico_it.pdf) (the original).
+> Every number in it is a macro computed by a script from data in this repository.
+
+## Check the paper in five minutes
+
+No GPU, no API key and no model are needed: Python 3.12 and the commands below, from the repository root.
+
+| Claim in the paper | Command | Expected output |
+|---|---|---|
+| Aider Polyglot, 225 exercises, same local model: Kairos 139, bare model 103 (two tries, as on the public leaderboard); exact McNemar p = 0.0001 | `python3 paper/aider/conta.py` | the paper's counts next to the recomputed ones, ending in `0 counts differ from the paper` |
+| Every number of the paper is what the data give | `cd paper/latex && python3 scripts/build_numeri.py --check` | `up to date` |
+| Frontier tasks (GPT-6.3 Astra, Claude Opus 5.5 on Terminal-Bench 2.1): tokens, cost and outcome of every run, from every recorded model call | `cd paper/black_boxes && ./unpack.sh && python3 ../latex/scripts/riproduci/appendici.py` | `0 numbers differ from shared/numeri.json` |
+| The whole paper rebuilds from the data, figures and both PDFs | `cd paper/latex && ./build.sh` (needs `tectonic`; see [paper/README.md](paper/README.md)) | `unico.pdf`, `unico_it.pdf` |
+
+The raw material: [`paper/aider/`](paper/aider/README.md) holds both arms of the Aider race call by call, and its harness;
+[`paper/black_boxes/`](paper/black_boxes/README.md) every model call of the frontier runs; `paper/latex/dati/` the frozen tables.
+Not here: the SWE-rebench race, still running (one row per attempt is in `paper/latex/dati/swe_attempts.csv`).
+Reviewing the engine's code, or checking that it holds no benchmark solutions: [AGENTS.md](AGENTS.md).
+
+## What the engine is
+
 Kairos engine is an OpenAI-compatible HTTP server that sits between a coding
 client and a model. The client talks to it exactly as it would talk to the
 OpenAI API; the engine forwards the work to a local or cloud model and adds

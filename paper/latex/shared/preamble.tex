@@ -1,0 +1,63 @@
+% Shared by the four papers. Loaded right after \documentclass. pdfLaTeX-safe (arXiv) and tectonic-safe.
+% A paper switches to its final form with \finalpapertrue before \input{../shared/preamble}:
+% every placeholder then stops the build.
+\ifcsname iffinalpaper\endcsname\else\expandafter\newif\csname iffinalpaper\endcsname\fi
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+% tectonic is XeTeX: inputenc is ignored and these Latin-1 code points would hit the T1 slots (« -> ń, » -> ż, ° -> Ű)
+\usepackage{newunicodechar}
+\newunicodechar{«}{\guillemetleft}\newunicodechar{»}{\guillemetright}\newunicodechar{°}{\textdegree}
+\usepackage{tgtermes}
+\usepackage[scaled=0.9]{helvet}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{url}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\setlist{nosep,leftmargin=1.4em}
+\captionsetup{font=small,labelfont=bf,justification=raggedright,singlelinecheck=false}
+\bibliographystyle{plainnat}
+\setlength{\bibsep}{2pt}
+\renewcommand{\bibfont}{\small}
+\graphicspath{{../figs/}}
+
+% --- author line, one place for all papers
+\newcommand{\paperauthor}{Luca Iacopozzi\\ \small Independent researcher, Fiesole (Florence), Italy}
+\date{\iffinalpaper\else Skeleton: no prose yet\fi}
+
+% --- placeholders: visible in a draft, an error in a final paper
+\newcommand{\placeholder}[2]{\iffinalpaper\errmessage{#1 left in a final paper: #2}\else{\color{red!65!black}\small\textsf{[#1: #2]}}\fi}
+\newcommand{\plan}[1]{\par\noindent\placeholder{PLAN}{#1}\par}
+\newcommand{\figplan}[1]{\par\noindent\placeholder{FIGURE}{#1}\par}
+\newcommand{\todo}[1]{\placeholder{TODO}{#1}}
+\newcommand{\missingnumber}[1]{\placeholder{NUMBER WITHOUT SOURCE}{#1}}
+% --- number read from a report or transcript, not computed from raw data: marked in the draft only
+\newcommand{\secondary}[1]{#1\iffinalpaper\else\textsuperscript{\color{red!65!black}\textsf{s}}\fi}
+% --- a numeral that is part of the design (turns, rounds, thresholds), not a result; the checker accepts it
+\newcommand{\design}[1]{#1}
+% A number quoted from a cited source (its date, an identifier, its own result): the source is the \citep next to it.
+\newcommand{\quotednum}[1]{#1}
+
+% --- one name per thing, the same in every paper
+\newcommand{\qwen}{qwen3.6-35b-a3b}
+\newcommand{\gemma}{gemma-4-26b-a4b-it}
+\newcommand{\sonnet}{Claude Sonnet 4.6}
+\newcommand{\opus}{Claude Opus 5.5}
+\newcommand{\astra}{GPT-6.3 Astra}
+\newcommand{\gptsei}{GPT-6.2}
+\newcommand{\gemini}{Gemini 2.5 Flash}
+\newcommand{\gpuhome}{RTX 5060 Ti}
+\input{../shared/versione}
+% Version that played the SWE-rebench runs counted in Part A: a measurement, never moved to the release.
+\newcommand{\sweengine}{Kairos 0.1.2}
+\newcommand{\sweset}{SWE-rebench}
+% Version that played the Astra configure-git-webserver runs of Part A, before and after the cure: a measurement too.
+\newcommand{\astraengine}{Kairos 0.1.1}
+
+\input{../shared/numeri}

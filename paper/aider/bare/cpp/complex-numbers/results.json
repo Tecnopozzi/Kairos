@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/complex-numbers",
+    "testcase": "complex-numbers",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 245.88013529777527,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 8,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 72284,
+    "completion_tokens": 13536,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "08487ff483c2bcab274a96068beeccc895d554f2"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "2e44ccd687b1714baf4e7e8850cea6a0eaf6410c"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "0afd81beb36dd107bd0e0dbd5429a7e77b474d06"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "9039f519d5f34bc3ec4f324a17f360bb413772d5"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "3ebc48e81db5c584e1769cd497c1f94f3b2cc7ed"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6e3f6a6d6db1d0443967cbe62defb8e5512dd944"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6e3f6a6d6db1d0443967cbe62defb8e5512dd944"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6e3f6a6d6db1d0443967cbe62defb8e5512dd944"
+        ]
+    ]
+}

@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import contextvars
+import dataclasses
+import json
+
 import httpx
 import pytest
+from agno.agent import Agent
 from agno.exceptions import ModelProviderError
 from agno.models.message import Message
 
-from kairos.core import llm
+from kairos import config
+from kairos.core import context, gusci, llm
+from kairos.extensions.daimones.core.ciclope import ciclope
 from kairos.extensions.providers import openrouter
+from kairos.extensions.providers.api_http import client_api
 from kairos.extensions.providers.openrouter import OpenRouterGusci
 
 
@@ -108,3 +116,105 @@ def test_other_402_stays_fatal(monkeypatch):
     with pytest.raises(ModelProviderError):
         _invoke(model)
     assert len(calls) == 1 and len(calls2) == 1 and waits == []
+
+
+def _reply(message: dict) -> httpx.Response:
+    reason = "tool_calls" if message.get("tool_calls") else "stop"
+    return httpx.Response(200, json={
+        "id": "x", "object": "chat.completion", "created": 0, "model": "m",
+        "choices": [{"index": 0, "finish_reason": reason,
+                     "message": {"role": "assistant", "content": None, "refusal": None, "reasoning": None, **message}}]})
+
+
+def _call(call_id: str, path: str) -> dict:
+    return {"type": "function", "index": 0, "id": call_id,
+            "function": {"name": "look", "arguments": json.dumps({"path": path})}}
+
+
+def _run_with_ciclope(monkeypatch, model_id: str, wake_after: int, prefix: str = "call_") -> list[dict]:
+    """A worker on the real OpenRouter model and transport hooks; the Ciclope wakes inside a tool call."""
+    monkeypatch.setattr(openrouter, "_api_key", lambda: "test")
+    monkeypatch.setattr(config, "SCATOLA_NERA", False)
+    monkeypatch.setattr(config, "livello_sicurezza", lambda: "aperto")
+    sent: list[dict] = []
+    details = [{"type": "reasoning.encrypted", "data": "abc", "format": "f", "id": "rs_1", "index": 0}]
+    worker = iter([
+        {"tool_calls": [_call(prefix + "a", "1")], "reasoning_details": details},
+        {"tool_calls": [_call(prefix + "b", "2"), _call(prefix + "c", "3")], "reasoning_details": details},
+        {"content": "done"},
+    ])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sent.append(body)
+        if body.get("tool_choice") == "none":
+            return _reply({"content": '{"outcome": "advance", "reason": "ok"}'})
+        return _reply(next(worker))
+
+    monkeypatch.setattr(openrouter, "client_api", lambda **_: client_api(transport=httpx.MockTransport(handler)))
+    done: list[str] = []
+
+    def look(path: str) -> str:
+        """Look at a path."""
+        result = f"content of {path}"
+        gusci.accoda_risultato_strumento(result)
+        done.append(path)
+        if len(done) == wake_after:
+            ciclope._chiedi_libero(ciclope._SYSTEM, "judge")
+        return result
+
+    monkeypatch.setattr(context, "strumenti_di_testa", lambda *a, **k: [look])
+    model = llm.build_model("openrouter:" + model_id)
+    model = dataclasses.replace(model, extra_body={"reasoning_effort": "high"}, max_tokens=9000)
+    llm._osserva_avanzamento(model)
+
+    def turn() -> None:
+        gusci.ULTIMA_CHIAMATA_DAIMON.set(None)
+        gusci.ULTIMA_RICHIESTA_MODELLO.set(None)
+        agent = Agent(model=model, system_message="A\n\nB", tools=[look])
+        assert agent.run("the task").content.endswith("done")
+
+    contextvars.copy_context().run(turn)
+    return sent
+
+
+@pytest.mark.parametrize("model_id", ["openai/gpt-6.3-astra", "anthropic/claude-opus-5.5"])
+@pytest.mark.parametrize("prefix", ["call_", "toolu_"])
+@pytest.mark.parametrize("wake_after", [1, 2, 3])
+def test_ciclope_continues_the_worker_call_on_the_cloud(monkeypatch, model_id, prefix, wake_after):
+    """R6b on the wire: same parameters, same messages up to the new tool results, every call answered."""
+    sent = _run_with_ciclope(monkeypatch, model_id, wake_after, prefix)
+    position = next(i for i, body in enumerate(sent) if body.get("tool_choice") == "none")
+    judge, following = sent[position], sent[position + 1]
+
+    def bare(messages: list[dict]) -> list[dict]:
+        """Cache marks are not content: the provider compares the text."""
+        return [{**m, "content": "".join(b["text"] for b in m["content"])}
+                if isinstance(m.get("content"), list) else m for m in messages]
+
+    fixed = {key: value for key, value in judge.items() if key not in ("messages", "tool_choice")}
+    assert fixed == {key: value for key, value in following.items() if key not in ("messages", "tool_choice")}
+    assert judge["reasoning_effort"] == "high"
+    messages, after = bare(judge["messages"]), bare(following["messages"])
+    last = max(i for i, m in enumerate(messages) if m["role"] == "assistant")
+    assert messages[:last + 1] == after[:last + 1]
+    assert messages[last]["reasoning_details"]
+    calls = [call["id"] for call in messages[last]["tool_calls"]]
+    assert [m["tool_call_id"] for m in messages[last + 1:-1]] == calls
+    ready = 1 if wake_after < 3 else 2  # results already in stay as the worker will see them
+    assert messages[last + 1:last + 1 + ready] == after[last + 1:last + 1 + ready]
+    # Inside a tool result the question reads as data, and the model answers as the worker.
+    assert messages[-1]["role"] == "user"
+    assert "judge" in messages[-1]["content"]
+
+
+def test_protected_mode_keeps_no_placeholder_conversation(monkeypatch):
+    monkeypatch.setattr(config, "SCATOLA_NERA", False)
+    monkeypatch.setattr(config, "livello_sicurezza", lambda: "protetto")
+    token = gusci.ULTIMA_RICHIESTA_MODELLO.set(None)
+    try:
+        with client_api(transport=httpx.MockTransport(lambda request: _reply({"content": "hi"}))) as client:
+            client.post("https://x.test/v1/chat/completions", json={"model": "m", "messages": []})
+        assert gusci.ULTIMA_RICHIESTA_MODELLO.get() is None
+    finally:
+        gusci.ULTIMA_RICHIESTA_MODELLO.reset(token)

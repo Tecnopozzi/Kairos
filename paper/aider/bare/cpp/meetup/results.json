@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/meetup",
+    "testcase": "meetup",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 349.21297812461853,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 1,
+    "num_user_asks": 9,
+    "num_exhausted_context_windows": 1,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 128971,
+    "completion_tokens": 18341,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "64a603652bb53ba0d2464365462abf3d10b73c37"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "19263f3aed614e362398fdc5c1af691c3890d068"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "af146f41dd98ec1ca4c6a1d2598860e0fe5d5778"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f4fccd3fb3819193b5c069d5d1e725f2bfc6ea68"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "c8132a190dc6b31e1993057e92cc70fc528effdc"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "e2b2dd342b59c7486043e641c88891b4c65a079a"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6aa9519add11c4c2e642518f5f62ea72e2026e8e"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "cc840046772d1b50d8702fbd1dde7db773add132"
+        ]
+    ]
+}

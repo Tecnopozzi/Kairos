@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/dnd-character",
+    "testcase": "dnd-character",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 240.99672102928162,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 13,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 57664,
+    "completion_tokens": 10052,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6d5b722af188668c02971bf04a48eee7247b43fb"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "c11e4fe77feb41a0b366eaae04145b2524f1315c"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "3b4a7ddec07f4a9a180013b9185f774e27287175"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "5e1ffc9e29179cb4a40a03806b0750f878ef3597"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "95d313bba646cc270cadc861eab2f890b48657f0"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "9814835ae083b53d111809d9e4400b08b9780c35"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "5e7b8812f2d0bd6a6f74f62149d281ad736b3603"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "5e7b8812f2d0bd6a6f74f62149d281ad736b3603"
+        ]
+    ]
+}

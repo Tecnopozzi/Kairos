@@ -872,6 +872,8 @@ _avanzamento_invoke_lock = threading.Lock()
 
 def _invoca_con_avanzamento(self, *args, **kwargs):
     """Ogni inferenza legge lo scope del chiamante, anche sui modelli in cache."""
+    # The Ciclope continues the call on this instance: same model, same reasoning setting, same prefix.
+    gusci.ULTIMO_MODELLO_LOCALE.set(self)
     nome = str(getattr(self, "id", "modello")).rsplit("/", 1)[-1]
     avanzamento.segnala_corrente(f"chiedo a {nome}")
     prefix = getattr(self, "_kairos_prefix", "")
@@ -1063,7 +1065,8 @@ def _marca_i_gusci(model: Any, system: str) -> str:
     """
     if SEPARATORE_GUSCI not in (system or ""):
         return system
-    pezzi = [p for p in system.split(SEPARATORE_GUSCI) if p.strip()]
+    # Stripped like `gusci_in_messaggi`: one blank line more and the prefix is another one.
+    pezzi = [p.strip() for p in system.split(SEPARATORE_GUSCI) if p.strip()]
     try:
         from agno.models.anthropic import SystemPromptBlock
     except ImportError:
@@ -1139,7 +1142,7 @@ def _run_agno(model: Any, prompt: str, system: str,
     system_effettivo = system
     if SEPARATORE_GUSCI in (system or ""):
         system_effettivo = "\n\n".join(
-            pezzo for pezzo in system_effettivo.split(SEPARATORE_GUSCI) if pezzo.strip()
+            pezzo.strip() for pezzo in system_effettivo.split(SEPARATORE_GUSCI) if pezzo.strip()
         )
     messaggi = None
     if messaggi_prima is not None:
@@ -1173,25 +1176,23 @@ def _run_agno(model: Any, prompt: str, system: str,
         else:
             from agno.models.message import Message
             prima = list(messaggi_prima)
-            if prompt_nel_tool and prima and getattr(prima[-1], "role", None) == "tool":
+            aperte = gusci.chiamate_senza_risposta(prima)
+            if prompt_nel_tool and prima and not aperte and getattr(prima[-1], "role", None) == "tool":
                 ultimo = prima[-1].model_copy(deep=True)
                 ultimo.content = f"{ultimo.content}\n\n{prompt}"
                 prima[-1] = ultimo
                 result = agent.run(prima, images=agno_images)
-            elif prompt_nel_tool and prima and getattr(prima[-1], "tool_calls", None):
-
-
-
-
-
-                chiamate = list(prima[-1].tool_calls or [])
-                for indice, chiamata in enumerate(chiamate):
-                    ultima = indice == len(chiamate) - 1
+            elif aperte:
+                # Every open call needs an answer: an API refuses the request otherwise.
+                for indice, chiamata in enumerate(aperte):
+                    ultima = prompt_nel_tool and indice == len(aperte) - 1
                     prima.append(Message(
                         role="tool",
-                        tool_call_id=(chiamata or {}).get("id"),
+                        tool_call_id=chiamata,
                         content=prompt if ultima else "[not executed: the Ciclope is watching the run]",
                     ))
+                if not prompt_nel_tool:
+                    prima.append(Message(role="user", content=prompt))
                 result = agent.run(prima, images=agno_images)
             else:
                 result = agent.run(

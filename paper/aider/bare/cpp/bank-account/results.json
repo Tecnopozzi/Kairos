@@ -1,0 +1,42 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/bank-account",
+    "testcase": "bank-account",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        true
+    ],
+    "cost": 0.0,
+    "duration": 60.43763184547424,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 5,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 14245,
+    "completion_tokens": 5065,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "308682ca3a7581f466df8cca74609f3314072880"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "ccb1c4fcfba121b6fe2b4e9df0e306be79b0896a"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "84d53716e24aba38661bf765e8d1ff4850063623"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "a0f13f58c2f1621a46bf6a9faf6ccda77cbb1c22"
+        ]
+    ]
+}

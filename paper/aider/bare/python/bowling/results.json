@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/python/exercises/practice/bowling",
+    "testcase": "bowling",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 43.62748050689697,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 0,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 19180,
+    "completion_tokens": 3383,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "78272e8b2b3e44028a3dd66f32cc547359cda4ae"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "12dc94760e17dc7267874abeb22494d422544031"
+        ]
+    ]
+}

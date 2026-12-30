@@ -48,9 +48,10 @@ the bundled run records. `results.json` contains the exact paper cohort IDs.
 
 These cure descriptions summarize the supplied diagnostic and preparation notes;
 they do not independently establish a causal mechanism. Per-run numeric evidence
-and engine SHAs come from the run files, not those narrative notes. The public
-records export only selected fields and source-file hashes; raw prompts, tool
-transcripts, full verifier traces and machine-specific metadata remain private.
+and engine SHAs come from the run files, not those narrative notes. The
+records in this folder export only selected fields and source-file hashes. The
+prompts, the tool transcripts and the verifier traces of the runs the paper
+counts are in `paper/black_boxes/`; machine-specific metadata remain private.
 
 ## Interpretation and selection
 

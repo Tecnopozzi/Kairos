@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/rust/exercises/practice/decimal",
+    "testcase": "decimal",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 104.89012479782104,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 0,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 15668,
+    "completion_tokens": 7716,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "69b2604d07eb246361943f8933424074b3a8de70"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "03e289b3aa2c739f4dce8be503909a7e4e8ef7fe"
+        ]
+    ]
+}

@@ -1,0 +1,32 @@
+{
+ "aider_pod_1911/nudo_server_calls.jsonl": {
+  "origin": "e3-pod-live.tar.zst (sha256 257bff61813bc659), live/20261119-1316/moe/chiamate_nudo.jsonl",
+  "rows": 1023,
+  "taken_utc": "2026-12-30T13:23:29+00:00"
+ },
+ "appendix_runs": {
+  "origin": "materiale/rilascio_appendici/*/runs/*/summary.json",
+  "rows": 41,
+  "taken_utc": "2026-12-24T09:32:03+00:00"
+ },
+ "astra_judgements": {
+  "origin": "materiale/rilascio_appendici/gitweb_gpt_2212/runs/curato_2*/proxy/calls.jsonl",
+  "rows": 5,
+  "taken_utc": "2026-12-30T01:21:36+00:00"
+ },
+ "astra_roles": {
+  "origin": "materiale/rilascio_appendici/gitweb_gpt_2212/runs/curato_f_*/proxy/calls.jsonl",
+  "rows": 25,
+  "taken_utc": "2026-12-29T10:08:31+00:00"
+ },
+ "swe_attempts": {
+  "origin": "materiale/gara_kairos/{runs,runs_successive/<version>}/*/*/run_1/{esito.json,turni.jsonl}",
+  "rows": 669,
+  "taken_utc": "2026-12-30T02:18:05+00:00"
+ },
+ "swe_bare": {
+  "origin": "materiale/cure_0912/pagina_gara/classifica/python_spring2026-2026-12-12.json",
+  "rows": 110,
+  "taken_utc": "2026-12-30T02:18:05+00:00"
+ }
+}

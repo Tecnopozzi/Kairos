@@ -122,7 +122,8 @@ _RUNNER_SUMMARY = re.compile(
 
 def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | None]:
     """The latest relevant failure; a newer text-only run does not certify a pass."""
-    from kairos.core.proof_runs import _check_command, on_original_code, runs_input, runs_repository_code
+    from kairos.core.proof_runs import (
+        _check_command, exploratory_red, on_original_code, runs_input, runs_repository_code)
 
     flags = _base_flags(history)
     original = on_original_code(history)
@@ -181,6 +182,8 @@ def _last_red_run(history: list[dict[str, Any]]) -> tuple[str, dict[str, Any] | 
                 continue
             # The change itself can break an import: the run stays open, without a count of failed tests.
             told = f'not measured, {unmeasured}' if unmeasured else f'{failed or 1} failed'
+            if exploratory_red(history, command):
+                return '', None
             return f'last run: {told}' + (f' (exit {exit_code})' if exit_code else ''), record
         if (runner_di(command) or failures or errors or statuses or record.get('exit_code') == 0
                 or re.search(r'\b\d+ (?:passed|passing)\b|\nOK\b', output)):
@@ -729,7 +732,7 @@ def weakened_evidence(history: list[dict[str, Any]], *, narrowed_only: bool = Fa
     ``narrowed_only`` reports only red runs followed by such a narrower green run: a red run left
     as the latest status of its scope is not weakened scope.
     """
-    from kairos.core.proof_runs import on_original_code, recorded_edits
+    from kairos.core.proof_runs import exploratory_red, on_original_code, recorded_edits
 
     pre_existing, measured, covered = _base_results(history)
     base_counts = _base_counts(history)
@@ -805,6 +808,8 @@ def weakened_evidence(history: list[dict[str, Any]], *, narrowed_only: bool = Fa
     facts = []
     for target, entry in widest.items():
         if narrowed_only and not entry.get('narrowed'):
+            continue
+        if entry['run'] is None and exploratory_red(history, entry['command']):
             continue
         nodes = entry.get('nodes', [])
         unmeasured = [n for n in nodes if n not in measured
@@ -1032,6 +1037,61 @@ def _passes(node: str, run: Any, red: Any) -> bool:
         return False
     return not scope[1] or any(node == p or node.startswith((p + '[', p + '::')) or (
         '::' not in p and _covers((p,), node.split('::', 1)[0])) for p in scope[1])
+
+
+def _runner_absent(record: dict[str, Any], output: str) -> bool:
+    """The runner itself was missing: no test was started."""
+    return (_exit_status(record, output) in (126, 127)
+            or bool(re.search(r'(?mi)^\S*python[\d.]*(?:\.exe)?: No module named\b', output)))
+
+
+def tests_turned_red(history: list[dict[str, Any]], start: int) -> list[str]:
+    """Repository tests whose latest run, recorded after step `start`, is red and was not known by then.
+
+    Known: red on the original code, or already red on this same revision before `start`. A test never
+    seen before is new evidence as much as one that was green. Scripts, reads and green runs add nothing.
+    What the engine measured itself on the current tree counts whenever it was measured: a DONE
+    given with that fact on the page contradicts it.
+    """
+    from kairos.core.proof_runs import _check_command, _passed, _repository_test, on_original_code
+
+    runs, pre_existing, base_counts = _patched_runs(history), _base_results(history)[0], _base_counts(history)
+    original = on_original_code(history)
+    found = set(regressions(history)) - set(regressions(history[:start])) | _engine_regressions(history)
+    for index in range(start, len(history)):
+        record = history[index]
+        command, output = _running_line(recorded_command(record)), _clean_output(record)
+        if (runs[index] is None or not _repository_test(command)
+                or _not_measured(record, output) and not _collection_errors(output)):
+            continue
+        tree, (scope, counts, reds, *_) = runs[index]
+        known = {unit for run in runs[:start] if run and run[0] == tree for unit in run[1][2]}
+        for unit in _new_units(reds, pre_existing):
+            node = unit.partition(' (')[0] if '::' not in unit else unit  # A file that failed to collect, without its error.
+            if (not _passed_on(tree, node, runs[index + 1:], (scope, counts))
+                    and (_new_units({unit}, known)
+                         or any(run and _passes(node, run[1], (scope, counts)) for run in runs[:index]))):
+                found.add(unit)
+        if (not reds and _passed(record) is False and not _runner_absent(record, output)
+                and not _same_counts_as_base(command, output, pre_existing, base_counts)):
+            # A runner that names no failing case is compared with the other runs of the same check.
+            check = _check_command(command)
+            same = [(position, _passed(other)) for position, other in enumerate(history)
+                    if (runs[position] or original[position]) and _check_command(recorded_command(other)) == check]
+            before = [passed for position, passed in same if position < index and runs[position]]
+            red_before = any(passed is False and (original[position] or position < start and runs[position][0] == tree)
+                             for position, passed in same)
+            if ((before and before[-1] or not red_before)
+                    and not any(passed for position, passed in same if position > index and runs[position])):
+                found.add(command[:_REVIEW_COMMAND_CHARS])
+    return sorted(found)
+
+
+def new_red_fact(reds: list[str]) -> str:
+    """What reopened a verdict already given on this diff, for the judge that reads it again."""
+    return ('Repository tests recorded failing after the previous review of this same diff, with no later pass: '
+            + ', '.join(reds[:_ENGINE_FACT_NODES])
+            + (f'; {len(reds) - _ENGINE_FACT_NODES} more' if len(reds) > _ENGINE_FACT_NODES else '') + '.')
 
 
 def _vanished(history: list[dict[str, Any]], passed_on_base: set[str]) -> set[str]:
@@ -1463,6 +1523,23 @@ def worker_gap(gap: str) -> str:
     return gap.replace(_CITED_READS, 'No recorded run of the code was given as proof for ')
 
 
+def _result_references(reply: str) -> dict[str, Any]:
+    from kairos.extensions.tools.json_llm import json_object
+
+    field = re.search(r'(?m)^REQUIREMENT_RESULTS:\s*(\{[^\n]*\})\s*$', reply)
+    try:
+        return json_object(field[1], 'requirement_results') if field else {}
+    except ValueError:
+        return {}
+
+
+def cited_results(reply: str, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The recorded results a DONE cites as proof, whatever requirement they are cited for."""
+    refs = {ref for value in _result_references(reply).values()
+            for ref in (value if isinstance(value, list) else [value]) if type(ref) is int}
+    return [history[ref - 1] for ref in sorted(refs) if 1 <= ref <= len(history)]
+
+
 def requirement_gap(request: str, reply: str, history: list[dict[str, Any]], diff: str = '',
                     *, room: bool = True) -> str:
     """Each list item needs valid references to recorded results, at least one of a command that ran code.
@@ -1471,16 +1548,10 @@ def requirement_gap(request: str, reply: str, history: list[dict[str, Any]], dif
     The engine's own green measurement is not in ``history``, yet it ran the code (``engine_tests_green``).
     ``room``: another worker round fits the budget; without it no run can be asked for any more.
     """
-    from kairos.extensions.tools.json_llm import json_object
-
     items = enumerated_requirements(request)
     if not items:
         return ''
-    field = re.search(r'(?m)^REQUIREMENT_RESULTS:\s*(\{[^\n]*\})\s*$', reply)
-    try:
-        references = json_object(field[1], 'requirement_results') if field else {}
-    except ValueError:
-        references = {}
+    references = _result_references(reply)
     missing, unproved = [], []
     needs_run = room and not _reads_are_evidence(history, diff) and not engine_tests_green()
     for index, item in enumerate(items, 1):

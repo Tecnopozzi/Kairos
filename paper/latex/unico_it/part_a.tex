@@ -1,0 +1,242 @@
+% Part A: the mechanism at work. Self-contained: it can be lifted out as a paper.
+\section{Il meccanismo al lavoro: che cosa un motore può e non può fare per il modello che ha dentro}
+\label{a:intro}
+
+Un modello linguistico che lavora da solo fa tutto in un'unica conversazione: pianifica, agisce, legge il proprio output e decide quando
+ha finito. Se ha provato la cosa sbagliata, riferisce un successo. Kairos dà allo stesso modello un ambiente di lavoro diverso.
+Divide una richiesta tra ruoli interpretati dallo stesso modello: un pianificatore (il Demiurgo), un esecutore (Dedalo), un controllore dei passi (il
+Ciclope) e un giudice di completamento; è il codice a decidere chi agisce dopo e quali affermazioni accetta. Questa parte descrive quel meccanismo
+a partire dal codice rilasciato (\engine), lo mostra al lavoro in corse registrate, anche negli errori da cui sono nate le sue regole, ed espone
+le gare. Della disposizione del prompt descritta nel testo principale usa una sola proprietà: il materiale condiviso cresce in
+coda e l'istruzione del ruolo che agisce viene per ultima, quindi si può dare a un ruolo una nuova istruzione senza riscrivere il contesto.
+
+\paragraph{Che cosa afferma questa parte.} Il meccanismo esiste nel codice rilasciato e si può seguire chiamata per chiamata nei registri
+(Sezioni~\ref{a:engine}--\ref{a:restart}). Nelle corse che ho letto, un controllo imposto dal codice ha cambiato ciò che il modello faceva, e un
+fatto offerto in un prompt spesso no (Sezione~\ref{a:judge}).
+Nelle tre gare finite Kairos supera più compiti dello stesso modello da solo (Sezione~\ref{a:races}).
+
+
+\subsection{Il motore in una pagina}
+\label{a:engine}
+
+Per il client, Kairos appare come un modello compatibile con OpenAI. Quando il client offre strumenti, l'esecutore li usa, quindi i comandi
+girano nello spazio di lavoro del client. La Tabella~\ref{a:tab:roles} elenca i ruoli. Un daimon è un ruolo con un proprio compito e propri strumenti; il
+pianificatore e l'esecutore sono daimon. Il Ciclope è infrastruttura: nessun ruolo può rivolgersi a lui, ed è il motore a chiamarlo quando
+succede qualcosa. Nelle gare qui sotto ogni ruolo è interpretato dallo stesso modello. I passaggi di consegne li esegue il codice, non un modello. Una
+regola del progetto riassume il disegno: un fatto che il codice conosce non si chiede al modello. È stata scritta dopo che il Ciclope
+aveva segnalato errori che non esistevano.
+
+\begin{table}[htbp]
+\caption{Ruoli del motore rilasciato. Sono tutti interpretati dallo stesso modello.}
+\label{a:tab:roles}
+\small
+\begin{tabular}{lp{0.7\textwidth}}
+\toprule
+Ruolo & Che cosa fa \\
+\midrule
+Demiurgo (pianificatore) & legge la richiesta, affida il lavoro all'esecutore \\
+Dedalo (esecutore) & l'unico ruolo che modifica file ed esegue i comandi del client \\
+Ciclope (controllore dei passi) & guarda i passi registrati e dice se il lavoro sta avanzando \\
+Giudice di completamento & confronta la richiesta con le evidenze e risponde done o not done \\
+D (voce finale) & scrive la risposta al client \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../figs/engine_loop.pdf}
+\caption{Il ciclo del motore. In un colore le decisioni di un modello, nell'altro quelle del codice.}
+\label{a:fig:loop}
+\end{figure}
+
+\subsection{Passare il lavoro: marcatori, e un passaggio di consegne}
+\label{a:passing}
+
+I ruoli si passano il lavoro con una riga di testo che il codice riconosce con un'espressione regolare: un passaggio di consegne con un nome, un riassunto, una
+domanda alla persona, un thread nuovo o diverso, un richiamo, e la richiesta di una versione più lunga delle istruzioni del proprio ruolo.
+Quando una risposta contiene sia una domanda sia un passaggio di consegne, vince la domanda, perché la prima ferma il lavoro e il secondo
+lo continua.
+
+L'esempio è un compito di \tbench{}, \texttt{configure-git-webserver}, giocato da \astra{}, un modello OpenAI ospitato raggiunto
+tramite OpenRouter. Il client chiede un server Git che
+pubblichi i push su un server web, mostra i comandi che eseguirà (un clone via SSH, poi add, commit, push e una richiesta alla
+pagina web), e aggiunge: «I'll setup login with the server to work, you don't have to worry about that.» Il pianificatore ha trasformato
+quella frase in «leave SSH authentication to the user». L'esecutore non ha ricevuto quel restringimento: il suo primo compito contiene
+la richiesta del client alla lettera.
+È voluto che la richiesta passi intera: se un ruolo la capisce male, chi fa il lavoro ha comunque davanti le parole del cliente.
+
+\subsection{Controllare il lavoro: Ciclope, giudice e codice}
+\label{a:checking}
+
+\paragraph{Che cosa fa il Ciclope.} Il Ciclope si sveglia su segnali rilevati dal codice: azioni fallite ripetute, lo stesso comando o
+la stessa lettura ripetuti, le stesse righe riscritte, un file ripristinato dopo una modifica, una lunga serie di passi senza cambiamenti ai file,
+nuove evidenze da un test runner, o un numero fisso di passi. Risponde con uno di cinque esiti: progress, stalled,
+blocked, change course, looks done. Un cambio di rotta deve dire che cosa fermare, che cosa provare e quali passi numerati lo
+giustificano, altrimenti il motore non lo consegna come ordine. «Looks done» è solo una proposta, e quando un test runner fornisce nuove
+evidenze si apre una revisione qualunque cosa dica il Ciclope.
+
+\paragraph{Lo stesso modello, da un altro punto di vista.} Su video-processing, \opus{} dentro Kairos ha scritto un
+primo script per trovare il salto del corridore, e lo script lo trovava nel posto sbagliato. Il Ciclope non conosce il compito: è
+lo stesso modello, con un altro prompt. Non lavora e non può andare avanti al posto dell'esecutore; legge soltanto i passi
+registrati, comprese le misure stampate dagli script, e risponde a una domanda sola: il lavoro sta avanzando? Leggendo quelle
+misure si è accorto che il «salto» era un cambiamento su tutta la larghezza della parte alta dell'immagine, non il corridore, e
+l'ha detto all'esecutore: cerca solo sulla pista, oppure tieni conto di quel cambiamento. Gli script successivi hanno fatto tutte
+e due le cose, e la corsa è passata.
+
+È come quando ci si ferma e si guarda il proprio problema da un'altra parte, come si fa da uno psicologo: nessuno ti dà la
+risposta, ma la vedi. Nel motore non c'è niente di questo compito. Il codice decide in modo deterministico quando svegliare il
+Ciclope e che cosa fargli leggere; il modello ragiona. È lo stesso modello che, da solo, non ce la faceva: dentro Kairos si accorge
+dell'errore e si dice di ricominciare da un altro punto di vista. È questo che intendo con un ragionamento tenuto in piedi da una
+base deterministica, e chissà che un giorno, su questa base, un modello non arrivi a ragionare come noi, o meglio.
+
+\paragraph{Quanto spesso parla.} Il più delle volte il Ciclope dice soltanto «si va avanti»: è il capocantiere che passa,
+guarda e lascia lavorare. Ma non di rado alza la mano: «sei fermo», «sei bloccato», «cambia strada». Un cambio di strada diventa un
+ordine solo se dice che cosa fermare, che cosa provare e su quali passi si basa. È in quei momenti che il Ciclope serve, come nel caso
+del video. Quando poi controlla se Dedalo ha eseguito l'ordine, sa anche rispondere «non l'ha fatto».
+
+\paragraph{Il giudice, e perché dietro c'è il codice.}
+\label{a:judge}
+Quando Dedalo dice «ho finito», il lavoro passa a un giudice: un'altra chiamata, che non ha visto la conversazione. È come un
+collaudatore chiamato a fine cantiere, che non ha visto lavorare i muratori. Riceve la richiesta del cliente, le modifiche fatte, una
+scheda di fatti misurati dal motore e le ultime frasi di Dedalo, segnate come affermazioni da verificare, e risponde con un esito, un
+segnale, un'ipotesi e un compito per Dedalo. Quando il server restituisce le probabilità dei token, un suo «fatto» vale solo se il
+modello ne è sicuro almeno al \design{65\%}.
+
+Il collaudatore però è anche lui un modello, e un modello può avere un fatto sotto gli occhi e non dargli peso. Il compito di \astra{}
+della Sezione~\ref{a:passing} mostra sia questo sia il modo in cui il motore impara. Lo racconto per intero, errori compresi, e le corse
+escono col motore, in \url{appendix/gpt-6.3-astra-configure-git-webserver/}: una scheda per corsa, con token, costo ed
+esito della verifica ufficiale, e l'harness. I prompt e le tracce complete di queste corse sono in \path{paper/black_boxes/}. Il verificatore clona un repository via SSH, ma nel container il server SSH non c'è. Il modello da solo
+non ci è mai arrivato: \GitBarePassed{} su \GitBareRuns{}. Dentro \astraengine{} è passato \GitFirstPassed{} volte su \GitFirstRuns{}, ma
+per fortuna: nessuna di quelle corse aveva provato il clone, la pagina di prova era rimasta pubblicata e il verificatore l'ha trovata
+(\texttt{ANALYSIS.md}, nella stessa cartella). Nelle corse fallite nessuno aveva detto al giudice che il comando di clone della richiesta non era mai
+stato eseguito. La mia prima cura è stata aggiungere quel fatto alla sua scheda: \GitSecondPassed{} su \GitSecondRuns{}. Il giudice l'ha letto in tutti i \GitSecondJudgements{} giudizi della serie, l'ha archiviato come un dettaglio e ha detto
+«fatto». La pubblico proprio perché è sbagliata: a un modello che ha il foglio in mano e non lo guarda,
+un foglio in più non serve.
+
+Il problema non era quel compito, era un tipo di errore: un fatto misurato, affidato al giudizio di un modello, può essere lasciato
+cadere. Una cura sul compito non serve a niente; serve una regola che valga in ogni compito in cui quell'errore può tornare, e se la
+regola si trova entra nel motore. Qui la regola è stata togliere quella decisione al modello. Quando la richiesta contiene comandi che il
+cliente eseguirà e nessuno li ha provati, il codice non accetta il «fatto» del giudice e ordina all'esecutore di lanciarli esattamente
+come sono scritti, con l'indirizzo sostituito da localhost se non si risolve (\url{kairos/core/router_engine.py}, \url{_request_command_gap}). Nell'ultima serie il compito è passato \RaceFPassed{} volte su \RaceFRuns{}. Nella maggior parte di
+quelle corse è stato proprio l'ordine del codice a far partire il clone: l'esecutore ha ricevuto «cannot run ssh: No such file or
+directory», ha installato il client e il server SSH, ha avviato il servizio, e il push è andato a buon fine; nelle altre il clone
+l'aveva già chiesto il giudice. L'ordine non nomina SSH né il pacchetto mancante: dice solo «prova quello che il cliente proverà».
+
+Una regola così deve scattare anche dove non l'ho mai vista. Su Terminal-Bench c'è un candidato gemello, pypi-server, che non ho mai
+studiato: anche lì il cliente proverà comandi su un server che l'agente deve mettere in piedi. Non l'ho ancora fatto girare, e sono
+convinto che, se la richiesta la chiama in causa, la regola scatterà e farà il suo lavoro. Il codice del motore e la configurazione del client sono pubblici: provatelo,
+e ditemi se ho ragione.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../figs/gitweb_series.pdf}
+\caption{Le corse su \texttt{configure-git-webserver}, una riga per serie e un cerchio per corsa, in ordine di tempo: il modello nudo, \astraengine{}, la prima cura e la regola nel codice.
+Non è disegnata una serie intermedia, con una prima versione della regola: \GitThirdPassed{} superate su \GitThirdRuns{}.}
+\label{fig:gitweb}
+\end{figure}
+
+\subsection{Correggere la rotta, e quando ricominciare distrugge lavoro}
+\label{a:restart}
+
+Quando il giudice dice «not done», il suo compito per Dedalo diventa la successiva istruzione di Dedalo. In una corsa di \astra{}
+il giudice ha trovato due volte la lacuna SSH che gli era sfuggita in altre corse, e l'esecutore ha installato il server. La corsa è passata.
+
+Lo stesso meccanismo, in una versione precedente del motore, ha perso una corsa su un compito \sweset{} in cui le altre corse
+valide sono passate, e il modo in cui l'ha persa è il secondo esempio del metodo. Dedalo aveva scritto una correzione quasi giusta e il
+giudice l'aveva accettata; un controllo di chiusura ha poi trovato una lacuna e il motore è ripartito, passando al nuovo giro soltanto la
+richiesta e una frase. È come cambiare muratore a metà lavoro senza dirgli che il muro è già quasi su. Il nuovo Dedalo non sapeva di
+aver scritto la correzione («This seems to already be fixed»), più tardi ha danneggiato il file, lo ha ripristinato con
+\texttt{git checkout}, ha riscritto il metodo a memoria dimenticando un import, e ha finito i passi prima di arrivare a un test. Il
+motore aveva salvato la correzione persa e lo diceva nel suo output; nessuno l'ha riapplicata.
+
+Anche qui il problema non era quel compito, ma un tipo di errore: ripartire senza memoria. La regola generica è che chi riparte riceve
+quello che è già stato fatto, ed è entrata nel motore rilasciato. Quando il motore riparte, il nuovo Dedalo trova, prima del proprio
+compito, le modifiche già fatte, le letture ancora valide, la storia delle esecuzioni e il motivo del verdetto, detto una volta sola,
+con la lacuna come ultimo ordine (\url{kairos/core/router_engine.py}; i test sul turno vero stanno in
+\url{tests/test_delivery_resume_unit.py}). Quei test girano su un turno reale, con un modello a copione e un repository
+vero: falliscono sul motore di prima e passano su quello curato.
+
+\subsection{L'inferenza è più leggera?}
+\label{a:leaner}
+
+\emph{Per ruolo, sì.} Un controllo non ha bisogno di rileggere tutta la storia, come il collaudatore guarda la casa finita e non
+l'archivio del cantiere: nelle ultime cinque corse di \astra{} su \url{configure-git-webserver} i prompt del giudice erano in media di
+\AstraJudgePrompt{} token contro i \AstraDedaloPrompt{} di Dedalo, e Dedalo leggeva dalla cache il \AstraDedaloShare{} del proprio
+prompt. Sui tentativi \sweset{} locali validi che hanno registrato i contatori dei token nei loro turni, \SweCacheShare{} dei token di
+ingresso è stato letto dalla cache. Un agente nudo la cui storia cresce in coda legge dalla cache altrettanto bene, ma su questi due compiti non arriva alla meta: non può cambiare le
+istruzioni che dà al modello senza perdere la cache. Kairos sì. Dentro il lavoro di Dedalo ogni chiamata riparte dal prefisso già
+calcolato: su Astra il \AstraDedaloShare{} del suo ingresso viene dalla cache. Il giudice no, per scelta: legge un fascicolo breve e
+indipendente. Il Ciclope riusa il prefisso col modello locale; sui modelli a pagamento ci sto lavorando.
+Chiamata per chiamata Kairos costa un po' di più, dal \RaceFCallCostExtra{} al \VideoKairosCallCostExtra{} sui due compiti di
+frontiera, e fa da \VideoKairosCallsRatio{} a \RaceFCallsRatio{} le chiamate del nudo: ha più prompt, e li usa meglio.
+
+\emph{Per compito costa di più, e compra qualità.} Più ruoli significano più chiamate. Su \url{configure-git-webserver} Kairos ha usato
+\RaceFTokens{} token di ingresso e uscita in cinque corse contro \GitBareTokens{} del modello nudo (\RaceFTokensRatio{}), e
+\RaceFCostRatio{} il denaro; su \url{video-processing} \VideoKairosTokensRatio{} i token e \VideoKairosCostRatio{} il denaro. Nella gara Aider del 19 novembre, quella della tabella, Kairos ha mandato al modello \AiderPodKairosInput{} milioni di token di
+ingresso contro \AiderPodBareInput{} milioni del modello nudo, contati come quelli di Kairos dal server del modello: \AiderPodInputRatio{} volte tanto. L'\AiderPodCachedShare{} è stato letto
+dalla cache; quelli ricalcolati sono \AiderPodRecomputed{} milioni. Quella gara l'ha giocata il motore del 19 novembre. Nelle settimane dopo ho trovato e curato molti passi sprecati: il modello rileggeva le stesse righe dello stesso file, ripeteva la stessa verifica su un codice che non era cambiato, ricominciava da capo quando una risposta finiva troncata, e un lavoro già finito veniva riaperto. Ognuno di questi passi rimandava al modello l'intera conversazione. Non ho rigiocato la gara Aider con il motore di oggi, quindi non ho un numero da mettere accanto a questo: mi aspetto che oggi i token siano molto meno. È un costo alto, e lo pago per la qualità: nella stessa gara
+Kairos ha risolto \AiderKairos{} esercizi su \AiderTotal{}, il nudo \AiderBare{}. È come
+un'impresa con il capocantiere e il collaudatore: costa più del muratore da solo, ma così è molto più probabile che la casa venga
+finita.
+
+\subsection{Le gare come evidenza}
+\label{a:races}
+
+La Tabella~\ref{a:tab:races} raccoglie le gare finite.
+
+\begin{table}[htbp]
+\caption{Le gare finite. La colonna di confronto è lo stesso modello, nudo.}
+\label{a:tab:races}
+\small
+\begin{tabular}{llrr}
+\toprule
+Gara & Modello & Kairos & Confronto \\
+\midrule
+\texttt{configure-git-webserver} & \astra & \RaceFPassed/\RaceFRuns & \GitBarePassed/\GitBareRuns \\
+\texttt{video-processing} & \opus & \VideoKairosPassed/\VideoKairosRuns & \VideoBarePassed/\VideoBareRuns \\
+Aider Polyglot, 19 novembre, due tentativi & \qwen & \AiderKairos/\AiderTotal & \AiderBare/\AiderTotal \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\paragraph{Due modelli di frontiera, due compiti.} Su \texttt{configure-git-webserver} il nudo \astra{} ha superato
+\GitBarePassed{} corse su \GitBareRuns{}; dentro Kairos, dopo le correzioni raccontate nella Sezione~\ref{a:judge}, ne ha superate
+\RaceFPassed{} su \RaceFRuns{}. Ogni corsa superata aveva installato il server SSH che il verificatore usa, e nessuna corsa fallita
+lo aveva fatto. Due corse fermate da guasti d'impianto non sono contate. Su \texttt{video-processing} il nudo \opus{} ha superato
+\VideoBarePassed{} corse su \VideoBareRuns{} e \oldengine{} ne ha superate \VideoKairosPassed{} su \VideoKairosRuns{}, a
+\VideoKairosCost{} contro \VideoBareCost{} per corsa.
+
+\paragraph{Aider Polyglot.} La gara di novembre ha dato \AiderKairos{} contro \AiderBare{} su \AiderTotal{}
+(\AiderKairosPct{} contro \AiderBarePct), con due tentativi per esercizio come nella classifica pubblica,
+entrambi i bracci sulla stessa GPU a noleggio, motore \texttt{184ca8fa3}. Il modello nudo ha girato dentro Aider, a temperatura zero; Kairos ha ricevuto gli stessi esercizi e gli stessi test da un mio script. Le registrazioni dei due bracci sono in \path{paper/aider/}.
+\AiderPodOnlyKairos{} esercizi li ha superati solo Kairos, \AiderPodOnlyBare{} solo il modello nudo (test esatto di McNemar,
+$p=\AiderPodMcNemar$). Al primo tentativo: \AiderPodFirstKairos{} contro \AiderPodFirstBare{} (\AiderPodFirstOnlyKairos{} contro
+\AiderPodFirstOnlyBare, $p=\AiderPodFirstMcNemar$). I token di quel giorno sono di un motore che sprecava ancora molti passi (Sezione~\ref{a:leaner}). Dopo quella gara ho rigiocato
+i soli esercizi falliti da Kairos con le cure nate nel frattempo, e Kairos è salito a \AiderReplay{} su \AiderTotal{}. Non lo metto
+a confronto con \AiderBare{}: il modello nudo non ha avuto una seconda possibilità, e il confronto giusto sarebbe una gara intera
+rigiocata da capo con il motore di oggi, per tutti e due i bracci. Non ho i fondi per farla. Ma il modo in cui lavoro è questo: ogni
+cura nasce da un errore vero e diventa una regola che vale per tutti i compiti, e da novembre ne sono entrate molte, dalle gare
+\sweset{} e dalle altre. Sono convinto che, rigiocata oggi, la stessa gara darebbe a Kairos più di \AiderReplay{}, e sarebbe un
+numero sincero quanto \AiderKairos{}. Il codice del motore e la configurazione del client sono pubblici: chi può permetterselo la rigiochi.
+
+\paragraph{\sweset{}.} La gara è in corso. Kairos gira su una versione del modello compressa a \design{3} bit; il modello nudo della
+classifica ufficiale gira a precisione piena. A oggi, sui \SweLiveTasks{} compiti giocati, sono alla pari: Kairos risolve in media il
+\SweLiveKairosPct{} dei tentativi di ogni compito, il nudo il \SweLiveBarePct{}. Sono numeri provvisori e mescolano più versioni del
+motore, perché una gara intera richiede più di cinque giorni: la pubblicherò con una versione sola. Un rosso del nudo resta rosso.
+Un rosso di Kairos spesso ha la causa nel motore, e quella si cura: molti di questi vengono da versioni già corrette, e quei compiti
+sono ancora da rigiocare.
+
+\subsection{Minacce alla validità}
+\label{a:limits}
+
+\paragraph{Limiti e invito.} I limiti di queste gare sono nella Sezione~\ref{sec:limits}: pochi compiti di frontiera, scelti da me. Il codice del motore, la configurazione dei client e le cartelle dei
+due compiti di frontiera sono pubblici: chi ha più mezzi allarghi la prova, e mi racconti che cosa trova.
+
+\paragraph{Conclusione di questa parte.} Il motore passa la richiesta all'esecutore con le parole del cliente, pone allo stesso modello
+una seconda domanda sulle sue stesse evidenze, e tiene nel codice i cancelli che un modello potrebbe lasciar cadere. Il codice decide
+quando svegliare il Ciclope, che cosa fargli leggere e quando un «fatto» non basta; il modello ragiona. Dove il codice ha tenuto il
+cancello, il comportamento è cambiato: su \url{configure-git-webserver} lo stesso modello è passato da \GitBarePassed{} a
+\RaceFPassed{} su \RaceFRuns{}, e su Aider Kairos ha superato \AiderKairos{} esercizi contro \AiderBare{} del nudo. Costa di più per
+compito, perché lavorano più ruoli; ma è così che la casa viene finita.

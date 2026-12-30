@@ -1,0 +1,38 @@
+{
+ "computed": true,
+ "measured": false,
+ "users": 5,
+ "exchanges": 5,
+ "cache_mib": 8192,
+ "written_before_the_run": "materiale/claude2_2312/M290_utenti/calibrazione/griglia.jsonl, 29/12/2026 09:44 UTC; run started 09:56 UTC",
+ "recomputed_tokens": {
+  "openai_agents": {
+   "reply_as_scripted": 161073,
+   "reply_differs": 163814
+  },
+  "langgraph": {
+   "reply_as_scripted": 230102,
+   "reply_differs": 234958
+  },
+  "agno": {
+   "reply_as_scripted": 82281,
+   "reply_differs": 83920
+  },
+  "autogen": {
+   "reply_as_scripted": 132991,
+   "reply_differs": 133372
+  },
+  "kairos": {
+   "reply_as_scripted": 39695,
+   "reply_differs": 39695
+  },
+  "plain_bare": {
+   "reply_as_scripted": 3939,
+   "reply_differs": 3654
+  },
+  "plain_kairos": {
+   "reply_as_scripted": 7247,
+   "reply_differs": 7247
+  }
+ }
+}

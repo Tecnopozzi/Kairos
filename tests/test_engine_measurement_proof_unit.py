@@ -136,8 +136,9 @@ BARE = 'OUTCOME: DONE\nSIGNAL: Both cases checked.\nHYPOTHESIS: none\nDEDALO_TAS
 def test_done_citing_only_the_diff_holds_when_the_engine_measured_green(workspace, monkeypatch, verdict, recalls):  # noqa: F811,E501
     monkeypatch.setattr(config, 'DEDALO_RESTART_CAP', 3)
     workers, _, judges = _turn(workspace, [LOOK, FIX, 'git diff'], verdict)
-    # The first DONE is held once for the missing reproduction: the second round closes the delivery.
-    assert len(workers) == 2 and len(judges) == 2 + recalls
+    # The engine sends the first DONE back once for the missing reproduction. The second round leaves the
+    # diff as it was: the same DONE closes the delivery without a second judgment.
+    assert len(workers) == 2 and len(judges) == 1 + recalls
     assert sum(RECALL in text for text in judges) == recalls
     assert not any(JUDGE_ONLY[1] in text or NO_TESTS in text for text in judges)
     assert not any('requirement 1' in text for text in workers)

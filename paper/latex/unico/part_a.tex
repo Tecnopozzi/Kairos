@@ -1,0 +1,242 @@
+% Part A: the mechanism at work. Self-contained: it can be lifted out as a paper.
+\section{The mechanism at work: what an engine can and cannot do for the model inside it}
+\label{a:intro}
+
+A language model working alone does everything in one conversation: it plans, acts, reads its own output and decides when it
+has finished. If it tested the wrong thing, it reports success. Kairos gives the same model a different working environment.
+It splits a request among roles played by the same model: a planner (the Demiurgo), a worker (Dedalo), a step checker (the
+Ciclope) and a completion judge; code decides who acts next and which claims it accepts. This part describes that mechanism
+from the released code (\engine), shows it at work in recorded runs, including the errors from which its rules were born, and sets out
+the races. Of the prompt layout described in the main text it uses only one property: the shared material grows at the
+tail and the instruction of the acting role comes last, so a role can be given a new instruction without rewriting the context.
+
+\paragraph{What this part claims.} The mechanism exists in the released code and can be followed call by call in the records
+(Sections~\ref{a:engine}--\ref{a:restart}). In the runs I read, a check enforced by code changed what the model did, and a
+fact offered in a prompt often did not (Section~\ref{a:judge}).
+In the three finished races Kairos passes more tasks than the same model alone (Section~\ref{a:races}).
+
+
+\subsection{The engine in one page}
+\label{a:engine}
+
+To the client, Kairos looks like an OpenAI-compatible model. When the client offers tools, the worker uses them, so commands
+run in the client's workspace. Table~\ref{a:tab:roles} lists the roles. A daimon is a role with its own task and its own tools; the
+planner and the worker are daimons. The Ciclope is infrastructure: no role can address it, and it is the engine that calls it when
+something happens. In the races below every role is played by the same model. Code, not a model, performs the hand-overs. One
+project rule sums up the design: a fact that the code knows is not asked of the model. It was written after the Ciclope
+had reported errors that did not exist.
+
+\begin{table}[htbp]
+\caption{Roles of the released engine. All are played by the same model.}
+\label{a:tab:roles}
+\small
+\begin{tabular}{lp{0.7\textwidth}}
+\toprule
+Role & What it does \\
+\midrule
+Demiurgo (planner) & reads the request, hands the work to the worker \\
+Dedalo (worker) & the only role that changes files and runs the client's commands \\
+Ciclope (step checker) & looks at the recorded steps and says whether the work is progressing \\
+Completion judge & compares the request with the evidence and answers done or not done \\
+D (final voice) & writes the answer to the client \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../figs/engine_loop_en.pdf}
+\caption{The engine loop. One colour marks the decisions of a model, the other those of the code.}
+\label{a:fig:loop}
+\end{figure}
+
+\subsection{Passing the work: markers, and one hand-over}
+\label{a:passing}
+
+Roles pass the work to each other with one line of text that code recognises with a regular expression: a hand-over with a name, a summary, a
+question to the person, a new or different thread, a recall, and a request for a longer version of the role's own instructions.
+When a reply holds both a question and a hand-over, the question wins, because the first stops the work and the second
+continues it.
+
+The example is a \tbench{} task, \texttt{configure-git-webserver}, played by \astra{}, a hosted OpenAI model reached
+through OpenRouter. The client asks for a Git server that
+publishes pushes on a web server, shows the commands it will run (a clone over SSH, then add, commit, push and a request to the
+web page), and adds: ``I'll setup login with the server to work, you don't have to worry about that.'' The planner turned
+that sentence into ``leave SSH authentication to the user''. The worker did not receive that narrowing: its first task contains
+the client's request word for word.
+It is by design that the request passes whole: if a role misunderstands it, whoever does the work still has the client's words in front of them.
+
+\subsection{Checking the work: Ciclope, judge and code}
+\label{a:checking}
+
+\paragraph{What the Ciclope does.} The Ciclope wakes on signals that code detects: repeated failed actions, the same command or
+the same read repeated, the same lines rewritten, a file restored after an edit, a long run of steps without file changes,
+new evidence from a test runner, or a fixed number of steps. It answers with one of five outcomes: progress, stalled,
+blocked, change course, looks done. A change of course must say what to stop, what to try and which numbered steps
+justify it, or the engine does not deliver it as an order. ``Looks done'' is only a proposal, and when a test runner supplies new
+evidence a review opens whatever the Ciclope says.
+
+\paragraph{The same model, from another point of view.} On video-processing, \opus{} inside Kairos wrote a
+first script to find the runner's jump, and the script found it in the wrong place. The Ciclope does not know the task: it is
+the same model, with another prompt. It does not do the work and cannot go on in the worker's place; it only reads the recorded
+steps, including the measurements printed by the scripts, and answers a single question: is the work progressing? Reading those
+measurements, it noticed that the ``jump'' was a change across the full width of the upper part of the image, not the runner, and
+it told the worker: search only on the track, or else take that change into account. The next scripts did both
+things, and the run passed.
+
+It is like when you stop and look at your own problem from another side, as you do with a psychologist: nobody gives you the
+answer, but you see it. There is nothing about this task in the engine. The code decides deterministically when to wake the
+Ciclope and what to give it to read; the model reasons. It is the same model that could not do it on its own: inside Kairos it notices
+the mistake and tells itself to start again from another point of view. This is what I mean by reasoning held up by a
+deterministic base, and who knows whether one day, on this base, a model may come to reason as humans do, or better.
+
+\paragraph{How often it speaks.} Most of the time the Ciclope only says ``carry on'': it is the site foreman who comes by,
+looks and lets people work. It often raises its hand: ``you are stalled'', ``you are blocked'', ``change course''. A change of course becomes
+an order only if it says what to stop, what to try and which steps it rests on. Those are the moments when the Ciclope is needed, as in the case
+of the video. When it later checks whether Dedalo carried out the order, it is also able to answer ``it did not''.
+
+\paragraph{The judge, and why code stands behind it.}
+\label{a:judge}
+When Dedalo says ``I am done'', the work passes to a judge: another call, which has not seen the conversation. It is like an
+inspector called in when the building work is finished, who has not seen the bricklayers at work. It receives the client's request, the changes made, a
+sheet of facts measured by the engine and Dedalo's last sentences, marked as claims to verify, and it answers with an outcome, a
+signal, a hypothesis and a task for Dedalo. When the server returns token probabilities, its ``done'' counts only if the
+model is at least \design{65\%} sure of it.
+
+But the inspector is a model too, and a model can have a fact before its eyes and give it no weight. The \astra{} task
+of Section~\ref{a:passing} shows both this and the way the engine learns. I tell it in full, errors included, and the runs
+ship with the engine, in \url{appendix/gpt-6.3-astra-configure-git-webserver/}: one record per run, with tokens, cost and
+the outcome of the official verification, and the harness. The prompts and the full traces of these runs are in \path{paper/black_boxes/}. The verifier clones a repository over SSH, but there is no SSH server in the container. The model on its own
+never got there: \GitBarePassed{} out of \GitBareRuns{}. Inside \astraengine{} it passed \GitFirstPassed{} times out of \GitFirstRuns{}, but
+by luck: none of those runs had tried the clone, the test page had stayed published and the verifier found it
+(\texttt{ANALYSIS.md}, in the same folder). In the failed runs nobody had told the judge that the clone command of the request had never
+been run. My first cure was to add that fact to its sheet: \GitSecondPassed{} out of \GitSecondRuns{}. The judge read it in all \GitSecondJudgements{} judgements of the series, filed it away as a detail and said
+``done''. I publish it precisely because it is wrong: to a model that has the sheet in its hand and does not look at it,
+one more sheet is of no use.
+
+The problem was not that task, it was a type of error: a measured fact, entrusted to a model's judgement, can be
+dropped. A cure for the task is of no use; what is needed is a rule that holds in every task where that error can come back, and if the
+rule is found it goes into the engine. Here the rule was to take that decision away from the model. When the request contains commands that the
+client will run and nobody has tried them, the code does not accept the judge's ``done'' and orders the worker to run them exactly
+as they are written, with the address replaced by localhost if it does not resolve (\url{kairos/core/router_engine.py}, \url{_request_command_gap}). In the last series the task passed \RaceFPassed{} times out of \RaceFRuns{}. In most of
+those runs it was the code's order itself that set off the clone: the worker got ``cannot run ssh: No such file or
+directory'', installed the SSH client and server, started the service, and the push went through; in the others the judge had already
+asked for the clone. The order names neither SSH nor the missing package: it only says ``try what the client will try''.
+
+A rule like this must also fire where I have never seen it. Terminal-Bench has a twin candidate, pypi-server, which I have never
+studied: there too the client will try commands on a server that the agent has to set up. I have not run it yet, and I am
+convinced that, if the request calls for it, the rule will fire and do its job. The engine's code and the client configuration are public: try it,
+and tell me if I am right.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{../figs/gitweb_series_en.pdf}
+\caption{The runs on \texttt{configure-git-webserver}, one row per series and one circle per run, in order of time: the bare model, \astraengine{}, the first cure and the rule in the code.
+One series in between, with a first version of the rule, is not drawn: \GitThirdPassed{} passed out of \GitThirdRuns{}.}
+\label{fig:gitweb}
+\end{figure}
+
+\subsection{Correcting course, and when starting again destroys work}
+\label{a:restart}
+
+When the judge says ``not done'', its task for Dedalo becomes Dedalo's next instruction. In one \astra{} run
+the judge twice found the SSH gap it had missed in other runs, and the worker installed the server. The run passed.
+
+The same mechanism, in an earlier version of the engine, lost a run on a \sweset{} task where the other valid
+runs passed, and the way it lost it is the second example of the method. Dedalo had written an almost correct fix and the
+judge had accepted it; a closing check then found a gap and the engine restarted, passing to the new round only the
+request and one sentence. It is like changing bricklayer halfway through the job without telling the new one that the wall is already nearly up. The new Dedalo did not know it
+had written the fix (``This seems to already be fixed''), later damaged the file, restored it with
+\texttt{git checkout}, rewrote the method from memory forgetting an import, and ran out of steps before reaching a test. The
+engine had saved the lost fix and said so in its output; nobody applied it again.
+
+Here too the problem was not that task, but a type of error: starting again without memory. The generic rule is that whoever restarts receives
+what has already been done, and it is now in the released engine. When the engine restarts, the new Dedalo finds, before its own
+task, the changes already made, the reads that are still valid, the history of the executions and the reason for the verdict, said only once,
+with the gap as the last order (\url{kairos/core/router_engine.py}; the tests on the real turn are in
+\url{tests/test_delivery_resume_unit.py}). Those tests run on a real turn, with a scripted model and a real
+repository: they fail on the earlier engine and pass on the cured one.
+
+\subsection{Is the inference lighter?}
+\label{a:leaner}
+
+\emph{Per role, yes.} A check does not need to re-read the whole history, just as the inspector looks at the finished house and not at the
+archive of the building site: in the last five \astra{} runs on \url{configure-git-webserver} the judge's prompts averaged
+\AstraJudgePrompt{} tokens against Dedalo's \AstraDedaloPrompt{}, and Dedalo read \AstraDedaloShare{} of its own prompt from the
+cache. Across the valid local \sweset{} attempts that recorded token counters in their turns, \SweCacheShare{} of the input
+tokens were read from the cache. A bare agent whose history grows at the tail reads from the cache just as well, but on these two tasks it does not reach the goal: it cannot change the
+instructions it gives the model without losing the cache. Kairos can. Inside Dedalo's work every call starts again from the prefix already
+computed: on Astra \AstraDedaloShare{} of its input comes from the cache. The judge does not, by choice: it reads a short and
+independent dossier. The Ciclope reuses the prefix with the local model; on paid models I am working on it.
+Call by call Kairos costs a little more, from \RaceFCallCostExtra{} to \VideoKairosCallCostExtra{} on the two frontier tasks, and it makes
+\VideoKairosCallsRatio{} to \RaceFCallsRatio{} the calls of the bare model: it has more prompts, and uses them better.
+
+\emph{Per task it costs more, and it buys quality.} More roles mean more calls. On \url{configure-git-webserver} Kairos used
+\RaceFTokens{} input and output tokens in five runs against \GitBareTokens{} for the bare model (\RaceFTokensRatio{}), and
+\RaceFCostRatio{} the money; on \url{video-processing} \VideoKairosTokensRatio{} the tokens and \VideoKairosCostRatio{} the money. In the Aider race of 19 November, the one in the table, Kairos sent the model \AiderPodKairosInput{} million input tokens
+against \AiderPodBareInput{} million for the bare model, counted like Kairos's by the model server: \AiderPodInputRatio{} times as many. \AiderPodCachedShare{} was read from the
+cache; the recomputed ones are \AiderPodRecomputed{} million. That race was played by the engine of 19 November. In the weeks after, I found and cured many wasted steps: the model reread the same lines of the same file, repeated the same check on code that had not changed, started over when an answer came back truncated, and finished work was reopened. Each of these steps sent the whole conversation to the model again. I have not replayed the Aider race with today's engine, so I have no number to put next to this one: I expect today's tokens to be far fewer. It is a high cost, and I pay it for the quality: in the same race
+Kairos solved \AiderKairos{} exercises out of \AiderTotal{}, the bare model \AiderBare{}. It is like
+a building firm with a foreman and an inspector: it costs more than the bricklayer alone, but this way it is much more likely that the house gets
+finished.
+
+\subsection{The races as evidence}
+\label{a:races}
+
+Table~\ref{a:tab:races} collects the finished races.
+
+\begin{table}[htbp]
+\caption{The finished races. The comparison column is the same model, bare.}
+\label{a:tab:races}
+\small
+\begin{tabular}{llrr}
+\toprule
+Race & Model & Kairos & Comparison \\
+\midrule
+\texttt{configure-git-webserver} & \astra & \RaceFPassed/\RaceFRuns & \GitBarePassed/\GitBareRuns \\
+\texttt{video-processing} & \opus & \VideoKairosPassed/\VideoKairosRuns & \VideoBarePassed/\VideoBareRuns \\
+Aider Polyglot, 19 November, two tries & \qwen & \AiderKairos/\AiderTotal & \AiderBare/\AiderTotal \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\paragraph{Two frontier models, two tasks.} On \texttt{configure-git-webserver} the bare \astra{} passed
+\GitBarePassed{} runs out of \GitBareRuns{}; inside Kairos, after the fixes told in Section~\ref{a:judge}, it passed
+\RaceFPassed{} out of \RaceFRuns{}. Every passing run had installed the SSH server that the verifier uses, and no failing run
+had. Two runs stopped by infrastructure faults are not counted. On \texttt{video-processing} the bare \opus{} passed
+\VideoBarePassed{} runs out of \VideoBareRuns{} and \oldengine{} passed \VideoKairosPassed{} out of \VideoKairosRuns{}, at
+\VideoKairosCost{} against \VideoBareCost{} per run.
+
+\paragraph{Aider Polyglot.} The November race gave \AiderKairos{} against \AiderBare{} out of \AiderTotal{}
+(\AiderKairosPct{} against \AiderBarePct), with two tries per exercise as in the public leaderboard,
+both arms on the same rented GPU, engine \texttt{184ca8fa3}. The bare model ran inside Aider, at temperature zero; Kairos received the same exercises and the same tests from a script of mine. The recordings of both arms are in \path{paper/aider/}.
+\AiderPodOnlyKairos{} exercises were passed only by Kairos, \AiderPodOnlyBare{} only by the bare model (McNemar's exact test,
+$p=\AiderPodMcNemar$). At the first try: \AiderPodFirstKairos{} against \AiderPodFirstBare{} (\AiderPodFirstOnlyKairos{} against
+\AiderPodFirstOnlyBare, $p=\AiderPodFirstMcNemar$). The tokens of that day come from an engine that still wasted many steps (Section~\ref{a:leaner}). After that race I replayed
+only the exercises Kairos had failed, with the cures born in the meantime, and Kairos rose to \AiderReplay{} out of \AiderTotal{}. I do not
+compare it with \AiderBare{}: the bare model did not get a second chance, and the right comparison would be a whole race
+replayed from scratch with today's engine, for both arms. I do not have the funds to do it. But this is the way I work: every
+cure is born from a real error and becomes a rule that holds for all tasks, and since November many have gone in, from the \sweset{}
+races and from the others. I am convinced that, replayed today, the same race would give Kairos more than \AiderReplay{}, and it would be a
+number as honest as \AiderKairos{}. The engine's code and the client configuration are public: whoever can afford it should replay it.
+
+\paragraph{\sweset{}.} The race is under way. Kairos runs on a version of the model compressed to \design{3} bits; the bare model of the
+official leaderboard runs at full precision. As of today, on the \SweLiveTasks{} tasks played, they are level: Kairos solves on average
+\SweLiveKairosPct{} of the attempts at each task, the bare model \SweLiveBarePct{}. These numbers are provisional and mix several versions of the
+engine, because a whole race takes more than five days: I will publish it with a single version. A red of the bare model stays red.
+A red of Kairos often has its cause in the engine, and that gets cured: many of these come from versions already corrected, and those tasks
+are still to be replayed.
+
+\subsection{Threats to validity}
+\label{a:limits}
+
+\paragraph{Limits and an invitation.} The limits of these races are in Section~\ref{sec:limits}: few frontier tasks, chosen by me. The engine's code, the client configuration and the folders of the
+two frontier tasks are public: whoever has more means should extend the test, and tell me what they find.
+
+\paragraph{Conclusion of this part.} The engine passes the request to the worker in the client's own words, asks the same model
+a second question about its own evidence, and keeps in code the gates that a model might let drop. The code decides
+when to wake the Ciclope, what to give it to read and when a ``done'' is not enough; the model reasons. Where the code held the
+gate, the behaviour changed: on \url{configure-git-webserver} the same model went from \GitBarePassed{} to
+\RaceFPassed{} out of \RaceFRuns{}, and on Aider Kairos passed \AiderKairos{} exercises against the bare model's \AiderBare{}. It costs more per
+task, because more roles are at work; but that is how the house gets finished.

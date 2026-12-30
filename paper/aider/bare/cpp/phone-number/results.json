@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/phone-number",
+    "testcase": "phone-number",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 112.64951276779175,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 9,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 56321,
+    "completion_tokens": 6451,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "d5073ad3402cd01be49eae191308ecdaaddf19b0"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "31b0c0a4945aa697f1b03654f99ec40449ba4020"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "89f3efff629b9ddabb45abe452e958a060e9b8e7"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "111816929a9f86382cccf9e77cc9387d6def69fb"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "459ac5ce106fad2a9872b289c792735be337a6f0"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "dc65eb3949ee306ecd7d641fdc362552d69e40e6"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "3914ef6f3e0384a74a210ffff5b06d74dfa97d59"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "aca959f981842d4e10b370d02b4c8fac68ea7ff6"
+        ]
+    ]
+}

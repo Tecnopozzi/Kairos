@@ -1,0 +1,571 @@
+% Main body of the single paper: the layout and its mechanism.
+\section{Introduction}
+\label{sec:intro}
+
+\paragraph{Where it started.} I wanted Jarvis: a personal assistant that really works for me. It remembers, it acts, it
+learns from its own mistakes and it improves by itself. I looked at the projects that existed, and none of them came even
+remotely close. I knew almost nothing about AI: I decided to learn it, and I am building Jarvis on my own (the engine at its core already runs; the assistant around it is not finished yet).
+
+\paragraph{The system prompt at the top looked wrong to me.} While building it I ran into the way inference works today. The
+system prompt sits at the top. Every time the instruction changes, the beginning changes, and the model has to read
+everything again from the start. That seemed foolish to me. This mechanism was born when only chats existed; with agents it is different. So I
+looked for another way.
+
+\paragraph{How I got there.} I tried putting the system prompt at the end, and it did not work: many models want it at the
+top, otherwise they do not work well. So I put a fake one at the top, which says only that the real one is at the end. This
+trivial thing worked, and it changed everything. At the top there is a head that never changes. Below it is the material, which grows only at the tail. Last comes
+the instruction of the role that acts now, and it is removed when that role is done, and replaced with that of the next role.
+
+\paragraph{Anthropic.} While building, I kept looking for anyone who had already had the same idea, or was working
+in the same direction, and had perhaps done it better. I wanted this thing; I did not need to be the one who made it: had I
+found it, I would have used it and stopped building Kairos. I found
+nobody going that way. I did find, however, two pieces of advice from Anthropic.
+
+The first: in long contexts, putting the question after the documents improves the quality of the answer
+\citep{anthropic-longcontext}. The second: an instruction needed halfway through a conversation can be added at the end, as
+a system message, without breaking the cache \citep{anthropic-caching,anthropic-midconv}. In both cases the real system
+prompt stays at the top. They serve to work better and to make use of the cache, not to change the way an agent is
+built.
+
+At that moment I was already working on the daimons, and still looking for a way to make the model re-read less and to make
+better use of the KV cache. That page confirmed that the daimons were the right road: I already had the idea.
+
+\paragraph{The door.} It was this: if the beginning never changes, the KV cache already holds it. Then the instruction at the end does not
+have to stay: it can be rewritten at every call, for every role, and changing it costs almost nothing, because only the
+tail is recomputed. So every call can receive the instruction that is right for that moment. Others had come close to
+that door, and after me some went through it; nobody, as far as I found, with a neutral head that points to the tail
+inside a multi-role conversation. Section~\ref{sec:related} reports the search and its limits. On this a new way of
+doing inference can be built.
+
+\paragraph{The daimons.} From this came the daimons: workers whose prompt is rewritten at every call, each with one task.
+They also solve another problem that people who build agents often meet: the more tools you give a model, the harder it is
+for it to pick the right one, and small models suffer from this the most. The list of tools, with the description of each,
+stays in the head and never changes: the server writes it at the top of the prompt, and changing it for every daimon would make
+everything be recomputed. But each daimon receives at the bottom, together with its task, the names of the few tools that task
+needs, and it can run only those. If it calls another one, the engine refuses the call before running it and tells it whom to
+hand the work to. The daimon sees the whole list, but uses only its own part. When Kairos works behind a client, as in the
+race, the list is only the client's. From here on the paper explains some of them, and since each does a different job I need to tell them
+apart, so I call them by the names I gave them. All the names are Greek, and none is there by chance: each says what its
+daimon does (Table~\ref{tab:daimons}). Dedalo, the craftsman of the myth who built the Labyrinth, is the only one that
+touches files and runs commands. The Ciclope, the giant with a single eye, watches over the daimons' cycle and steps in when the code sees that something is wrong, and nothing else. Gnothi takes
+its name from \emph{gn\=othi seaut\'on}, ``know thyself'', the words carved at the temple of Apollo at Delphi: it reads its
+own inference turns, finds where they went wrong and reasons about why. Whenever one of these names comes back in the pages that
+follow, it carries its job with it. Each one is a file of Kairos. The engine released with this work contains Dedalo,
+the Demiurgo and the Ciclope, plus three service daimons: Cliduco keeps the keys, the Guardiano filters what arrives from the web, Hodegos chooses the model for each role. Of Gnothi there is the self-analysis, which is switched on by request; the other daimons belong to the complete agent, which stays outside the engine.
+
+\paragraph{Kairos.} Put together, the daimons became Kairos: a harness that sits around the model and works with it. It is an operating system in which the model is helped to do its work.
+It adds a determinism that can be checked, where before it could not be: code that measures the facts (which file
+changed, which command was run, which test is missing, the model said it would look for a file and did not
+do it) and puts them back in front of the model. It works like a good psychologist. It does not know the solution in
+your place; it leads you to find it yourself, by reasoning about it. In this way the inference of a model works better. Where this happens, and where
+the measurements say it does not, is in Part~\ref{a:intro}.
+
+\paragraph{What this paper tells.} In this paper I describe what I saw behind that door: how this
+inference is built, what I measured, and the scripts and the data with which anyone can redo the calculations. Almost all the measurements can be redone; Section~\ref{sec:reproduce} says which cannot.
+
+\paragraph{The cost the layout removes.} Every token that enters a language model has to be processed. A server with a
+prefix cache can reuse the keys and values of a token processed in an earlier request, but only if everything before it
+is identical to what it was when it was computed. Most of a prompt is the same from one call to the next: the tools, the person who writes, the conversation
+so far. Whether it is reused depends on whether something earlier in the prompt has changed.
+
+In a chat with a single agent and a fixed system prompt nothing earlier changes, and the cache works by itself.
+
+An assistant that does real work is often different. A router decides who acts, a worker writes code, a reviewer
+checks the work, a writer composes the answer: all on the same conversation, and each with its own instructions.
+It is the hand-over of the most widely used frameworks. If those instructions are the system prompt, and the system prompt comes
+first, every hand-over changes the first tokens. A server that remembers a single prompt recomputes everything that comes after; one
+that remembers more of them needs a copy for every role. The layout described above removes this cost with a single copy.
+I measured it on a real server, with the same history for all: at \design{40} exchanges four frameworks recompute from
+\HandoffFortyMin{} to \HandoffFortyMax{} the tokens of Kairos (Section~\ref{sec:mechanism}). Around the layout, Kairos adds the shells,
+the daimons and the rule that the assistant's identity lives only in the last shell (Sections~\ref{sec:shells}
+and~\ref{sec:daimons}).
+
+\paragraph{What I claim.}
+\begin{enumerate}
+\item A fixed head that points to the tail keeps the prefix byte-identical across the roles of the same turn; from one turn to the next it stays
+  identical up to the last exchange, and across users the head stays identical, on an unmodified server.
+\item With the fixed head, at every call the server recomputes only the new tail. In a long chat, almost all of the
+  prompt stays in the cache.
+\item When one role hands over to another on the same conversation, the prefix does not change, and the hand-over does not cost the
+  recomputation of the context. With each role's system prompt at the top, instead, a server that remembers a single prompt recomputes
+  everything at every hand-over, and one that remembers more of them needs a copy for every role.
+\item Because the instruction sits at the tail, it can be rewritten at every call for the price of its own tokens. The daimons of
+  Kairos rely on this.
+\end{enumerate}
+For each claim, Section~\ref{sec:evidence} gives the measurement and Table~\ref{tab:reproduce} the command.
+
+\paragraph{Words used in this paper.} Table~\ref{tab:glossary} fixes the terms. The workers of Kairos are called daimons,
+and each has a Greek name that says what it does; Table~\ref{tab:daimons} gives the ones this paper mentions, with their
+role checked in the code. After it I use the names freely.
+
+\begin{table}[htbp]
+\caption{Terms used throughout the paper and its two parts. One word per concept.}
+\label{tab:glossary}
+\small
+\begin{tabular}{lp{0.75\textwidth}}
+\toprule
+Term & Meaning \\
+\midrule
+head, shell A & the first block of every prompt, identical for every role and person; it holds the pointer to the tail \\
+pointer & the sentence in the head that says the instructions are the last thing to read \\
+shell & one block of the prompt (A, B, C, D and their parts), with a fixed place and a fixed content \\
+task & the instruction of the role that acts now, at the bottom; what a classical agent calls its system prompt \\
+daimon & a specialised worker with its own task, tools and folder, named in Table~\ref{tab:daimons} \\
+D & the final shell, which writes the answer to the person; the persona (the assistant's character) exists only there \\
+bare model & the same model without Kairos, in an agent harness of its own \\
+reused, recomputed & prompt tokens served from the cache, and prompt tokens computed again, as counted by the server \\
+warm, cold & a head already in the server's cache before counting starts, and one that must be computed first \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{The daimons and other named parts that this paper mentions: the name, its Greek meaning, and what the part does in
+Kairos, from its code. The released engine contains Dedalo, the Demiurgo and the Ciclope; the others live only in the
+private assistant (Section~\ref{sec:agent}).}
+\label{tab:daimons}
+\small
+\begin{tabular}{>{\rr}p{0.12\textwidth}>{\rr}p{0.25\textwidth}>{\rr}p{0.55\textwidth}}
+\toprule
+Name & Greek meaning & What it does in Kairos \\
+\midrule
+Dedalo & Daedalus, the craftsman of myth & the worker: the only role that changes files and runs commands; writes and tests code \\
+Demiurgo & \emph{d\=emiourg\'os}, the maker & in the released engine, the planner: reads the request and hands the work to
+Dedalo; in the full assistant it also builds, tests and switches on new daimons \\
+Ciclope & the Cyclops, the one-eyed giant & the step checker: one eye on Dedalo's cycles, it says whether the work advances;
+the engine calls it on signals detected by code, and no role can address it \\
+Gnothi & \emph{gn\=othi seaut\'on}, know thyself & looks inside Kairos: reads the records of its own turns, read-only, finds
+where a turn went wrong and reasons on it, by itself or with a frontier model chosen for its role; it changes nothing \\
+Aion & \emph{ai\'on}, time without end & the background process: the queue of all work that is not a person's turn
+(night memory, reminders), meant to yield the GPU to the person \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{The constraint: the cache is positional, and the role counts}
+\label{sec:constraint}
+
+A prefix cache reuses computed keys and values up to the first token that differs between a new request and a cached one;
+after that token everything is recomputed. This is how llama.cpp, the server I use, behaves \citep{llamacpp,llamacpp-kvreuse}; on hybrid models such as \qwen{} it restarts instead from the last checkpoint saved before the difference, or from zero if it has none \citep{schmalbach2026}; my local GPUs sit behind Sinergo
+(\emph{syn\'ergos}, the one who works alongside), the gateway I wrote to put them behind a single OpenAI-compatible door,
+and this is how hosted providers describe their caches \citep{anthropic-caching,openai-caching}.
+
+Which differences matter I tested on the server's template endpoint, which shows the prompt as the chat template really
+renders it (\gemma{} on an \gpuhome{}, \gb{}). A request with the same prefix and another tail, without tools, reused \PrefixSameTail{} of the prefix, and adding tools after a common prefix kept \PrefixWithTools{}. Two system prompts that differed from the first
+character reused \PrefixOtherSystem{}. Even the same text placed in the system message in one call and in the user message in the
+next reused \PrefixOtherRole{}: the template rewrites the start of the turn.
+
+So a layout that wants the cache must keep the beginning of the prompt the same, in the same roles, across every call that
+should share it. A system prompt that changes with the role cannot sit there. On hosted APIs the rule is the same with one
+difference that recurs in this paper: Anthropic caches only where the request asks for it with a marker; OpenAI caches automatically, and since Gemini \design{2.5}
+so does Google \citep{anthropic-caching,openai-caching,google-caching}.
+
+The system prompt at the head was born for chat: one user, one model, a single prompt that never changes. There it is the wisest
+choice, because everything that comes after rests on a beginning that is always the same, and the server reuses it at every turn.
+
+Where every agent starts from a context of its own, like agents used as tools or CrewAI, there is nothing to share and
+Kairos has no advantage on the cache. Where the provider already puts the instructions after the conversation, like OpenAI's Responses API since
+the \gptsei{} models, the problem is already solved on the server side \citep{openai-caching}.
+
+The scheme breaks when several agents share the same conversation but each has its own system prompt. It is the
+hand-over of the most widely used frameworks: OpenAI Agents SDK, LangGraph, AutoGen, Google ADK. At every hand-over the first line of the
+request changes, and the server reuses only the identical initial part. If it keeps a single prompt in memory, it recomputes the whole
+conversation; if it keeps one per role, it pays less, but it has to keep a saved copy for every agent, in memory or on disk: a large server has the room to do it, a
+small machine, like the ones Kairos is designed for, does not.
+
+Kairos always puts the same lines at the head and the role of whoever acts at the end: a single copy is enough for all the roles.
+
+\section{The idea: a fixed head that points to the tail}
+\label{sec:idea}
+
+The idea fits in one sentence: the system prompt goes at the end (Figure~\ref{fig:layout}). What stays at the head is a block that is the same for
+every call and every person, and that tells the model where its instructions are. In the released engine the head begins
+with this text:
+
+\begin{quote}\small
+\textit{Where your instructions are.} Everything that follows is MATERIAL: what can be done, who is speaking, the
+conversation so far, and the work already done. The TASK FOR NOW --- what you must do and how to deliver it --- is the LAST
+thing you read, at the very bottom. If you are about to answer without having read it, you have not read far enough.
+\end{quote}
+
+Below the head the material is ordered from the most stable to the most volatile, and it grows only at the tail. The task
+of the role that acts now comes last. When that role finishes, its task and its working steps are removed and only its
+result stays. The next role puts its own task at the new bottom. On the local model each shell after the head is a separate
+user message labelled as material, ``not a request: the task is at the bottom''.
+
+\begin{figure}[htbp]
+\includegraphics{layout_two_prompts_en}
+\caption{The same hand-over in the two layouts. (a) Each role's system prompt comes first: when the next role takes over, token zero changes and everything below it is computed
+again. (b) The head never changes and only points to the bottom; at a hand-over only the new result and the new task are
+computed.}
+\label{fig:layout}
+\end{figure}
+
+\subsection{Why a pointer, and what else the head carries}
+\label{sec:pointer}
+
+A model trained on chat data expects its instructions at the top. If the top holds only material, it might take
+instructions from the material, for example from an earlier cycle still in the context. The pointer is there to prevent that,
+and it costs nothing in recomputation because it sits inside the cached head. It is also the first
+thing I saw when I tried: with the system prompt at the end and nothing at the top, many models did not work well.
+
+I considered two alternatives. An empty head would make the prompt start with material, which is the case the
+pointer addresses. A head that holds the shared instructions, as in Zolotukhin
+\citep{zolotukhin2026}, keeps the prefix stable only while those instructions are the same for every
+role; mine differ by role and by person, so they cannot sit at the top. The head is not small. After the pointer it carries
+everything that is the same for every person and every call: the common rules, the full list of tools and the roster of
+daimons. In a turn of the complete assistant shell A had \HeadChars{} characters of text and listed all \HeadTools{}
+tools, whose schemas are not in that count: the server held \HeadTokens{} tokens of it in the cache. Behind a client, as in the race, the tools are only the client's and the head is smaller. Every call pays for the head in
+context, and it dominates short conversations (Section~\ref{sec:limits}).
+
+\section{The shells, and why Kairos exists only in D}
+\label{sec:shells}
+
+I call each block of the prompt a \emph{shell}. Table~\ref{tab:shells} gives the order used by the released engine, from
+the project's rules file. Each rule in that file is written next to the check that verifies it: a unit test that runs
+without a model and a checker that reads real traces. I ran them
+on 30 December 2026 on \engine, commit \texttt{757d48ab5}: the unit test passes in all its \ShellTests{} cases, and the checker
+finds no violations in the traces of two \sweset{} runs played with that version, \ShellTraceCalls{} model calls in all.
+
+\begin{table}[htbp]
+\caption{The shells of one prompt, top to bottom. On the local model every shell after A is a separate user message
+labelled as material; on hosted providers the material shells are joined into one string.}
+\label{tab:shells}
+\small
+\begin{tabular}{llp{0.62\textwidth}}
+\toprule
+Shell & Role & Content \\
+\midrule
+A & system & the same for everyone, always: pointer, tools, faculties, common rules \\
+B & user & who is writing (name, permissions, memory) and the current thread \\
+B1, B2, \dots & user & the history of the thread, one exchange per shell, oldest first; each turn appends one \\
+time & user & the time and the thread: the volatile end of the context \\
+request & user & the person's new message, verbatim: the last piece of material \\
+C0, C1, \dots & user & only the results of finished daimons, one per shell \\
+task & user & the instruction of whoever acts now; exists only in that role's calls; read last; then removed \\
+work & assistant, tool & the acting daimon's tool calls and results, growing after the task; removed with it \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The rules that matter here: A is identical in every call and for every user; the tool list is identical in every call, so
+a phase limits what can be executed, never what is listed (different tools per phase would change shell A at every phase); material grows only at the tail, except B, which is replaced when the thread changes; the task of
+whoever acts is at the bottom; only the result of a daimon stays in C; the history is cut in blocks, so that the cut is rare
+instead of happening at every turn.
+
+\subsection{Kairos exists only in D}
+\label{sec:onlyd}
+
+The first rule in the file is not about the cache: Kairos exists only in D. There is no ``You are Kairos'' in A, B or C. The
+profile of the person, the assistant's character, its tone and the forwarding rules all live in the task of D, the shell
+that writes the answer.
+
+The reason is that every role reads every shell above its own task. With ``You are Kairos'' in B, the worker that writes
+code reads that it is the assistant, and answers as the assistant would: it hands the work over instead of doing it. The
+same rule holds for the daimons: each one knows who it is, not whose faculty it is.
+
+The cache gives the same answer by another route. The persona is long and personal: in a real turn
+the task of D had \FinalTaskChars{} characters. In A it would make A differ by user; in B every
+daimon would read an identity that is not its own. At the bottom of D it is read once, by the only role that speaks to the
+person.
+
+\section{Daimons: system prompts that can be rewritten at every call}
+\label{sec:daimons}
+
+\subsection{What a daimon is, in prompt terms}
+\label{sec:daimon}
+
+A daimon is a specialised worker: a Python file that joins a task, a set of tools and a working folder of its own. In this
+paper the examples are Dedalo, which writes and tests code; the Demiurgo (\emph{d\=emiourg\'os}, the craftsman who in Plato's \emph{Timaeus} gives the world its form), which
+prepares Dedalo's task and judges the outcome; and the Ciclope, which watches the work and stops loops. In prompt terms a daimon is a task plus its work. Its task
+is what a classical framework would call its system prompt. Because it sits at the bottom, it can differ for every daimon
+and for every call of the same daimon, and changing it costs its own tokens, not the context above. How the daimons behave
+on real tasks is the subject of Part~\ref{a:intro}.
+
+\subsection{What this makes possible}
+\label{sec:possible}
+
+Once the instruction is a tail that can be rewritten for the price of its own tokens, an engine can steer a model one step
+at a time: pass the same context from one daimon to the next, insert a checker that lets the work continue or stops it,
+and load a longer version of a task only when the model asks for it. Part~\ref{a:intro} shows how this works on real
+tasks; Section~\ref{sec:agent} tells what it makes possible for an assistant.
+
+\section{Above the engine: what becomes possible}
+\label{sec:agent}
+
+So far I have explained the engine: a fixed head, a tail rewritten at every call, and daimons that work one after the other on the same context, each with its own task. Anyone who has followed this far will not find it hard to see what can be built on top of it. I tell it with three examples taken from my agent, Kairos. They are not ideas out of thin air: I have already written and tested the pieces; some are running, others I am putting together. I do not demonstrate them in this paper because this release contains only the engine; I will release them soon. I write about them because they show that this way of doing inference makes them possible already today.
+
+\emph{An endless chat that always knows what is being talked about.} When a request arrives in a conversation already under way, a loop compares it with the context the work was in. If the request does not belong there, the model raises its hand: ``So far the talk was about B, now it is about A: I need what you know about A.'' It is not the model that goes and fetches it. It is the engine that prepares the new context for it: it removes everything that belonged to B, recomputes the context with what concerns A inside, and from then on the work is on A. If the conversation then goes back to B, it does the same in reverse. So the chat never has to be cut or summarised, Kairos always knows what is being talked about, and it costs less, because the context holds only what is needed now.
+
+\emph{Background work that gives way to the person.} With Aion one can tell Kairos: ``While you are idle and I am not asking you anything, carry on with this task.'' When the person speaks, the engine sets aside what it was doing, saves to a file the cache and everything needed to resume, and leaves the GPU to the new request. When the request is done, after the person has been inactive for a while, it resumes the earlier work. And simply by talking one can give more or less urgent tasks: Kairos follows this priority queue. The pieces are already written and tested one by one; I am putting them together.
+
+\emph{A new daimon, designed by talking.} One can ask Kairos to invent a daimon that does something it cannot do today, and discuss it together until the design is good. Then the daimon is written and tested, and from there it joins the work of Kairos. From that moment Kairos can do one more thing, or can do it better, because the person taught it, or because they built it together.
+
+This is the future that an engine like this opens. All of it rests on the same thing shown in the previous sections: changing the instruction at the end costs only its own tokens, and the context above it stays.
+
+\section{Why it works}
+\label{sec:why}
+
+The layout works for three reasons.
+
+\emph{The prefix does not change, so the server reuses it.} Every call within a turn shares A, B, the history, the request
+and the results so far; only the bottom changes. Between turns of the same person one exchange is appended. Between people,
+A stays. This is a design invariant checked on traces, not a theorem: it holds up to tokenisation at shell boundaries, and
+only while the server still holds the prefix (Section~\ref{sec:limits}).
+
+\emph{One head for everybody.} Because A carries nothing personal, a server shared by several people keeps one prefix warm
+for all of them.
+
+\emph{The instruction is the last thing read.} In long contexts models use the beginning and the end best
+\citep{liu2023lost,guo2024serial}, and vendor guides advise putting the query after long documents
+\citep{anthropic-longcontext}. For this reason I expect an instruction at the end to be followed well; I do not measure it here.
+
+The hardware shapes the size of the effect in both directions. On my machine prefill ran at about \PrefillRate{} tokens per
+second and generation at about \GenerationRate{}, so one generated token costs about as much time as \GenerationOverPrefill{}
+prefilled ones. A prefix recomputed many times per turn is therefore a real cost.
+
+\section{Evidence: work handed between roles on the same context}
+\label{sec:evidence}
+
+This section holds two tests, made on the engine that I release and that anyone can redo: a single user, and five users together. The model's reasoning,
+that is, whether it solves more tasks with Kairos, is not tested here: the race of Part~\ref{a:races} shows it, where Kairos and the same
+bare model face the same tasks. Here I measure something simpler: how much work the server has to redo when several
+roles hand the work to each other on the same context.
+
+\paragraph{What is compared.}
+\label{sec:mechanism}
+The most widely used agent frameworks build multi-role work in the same way: a role that routes, and specialists that
+receive the conversation and carry it forward. At every hand-over the system prompt changes, and the system prompt sits at the top. But the
+server's cache is positional: if the top changes, everything that comes after must be recomputed, even if the conversation is the
+same. Kairos instead keeps the head fixed and puts the role at the end: at every hand-over only the tail changes.
+
+\paragraph{How it is measured.}
+I took four real frameworks: OpenAI Agents SDK, LangGraph, Agno and AutoGen. I ran the same multi-role
+conversation through each of them and recorded the requests they really send to the server. Then I replayed those requests, and
+those of Kairos, on the same server: same model (\qwen{} served by llama.cpp on an RTX \design{5060} Ti), same history in all the arms. I count the
+tokens the server had to recompute, taken from its own counters.
+
+\paragraph{How it is built.}
+The comparison measures the order of the prompt, not quality. The answers are capped at \design{16} tokens and the conversation is a
+fixed script of filler text. From one turn to the next every arm keeps only the question and the final answer. This is the like-for-like comparison, and the numbers that follow
+come from it. On their own, though, three frameworks out of four pass the whole history to the model; Kairos always keeps only question and
+answer, like Agno. With the frameworks' default settings the gap at \design{40} exchanges rises, from \HandoffNativeFortyMin{} to
+\HandoffNativeFortyMax{} the tokens of Kairos: much of that jump comes from trimming the history, which in the frameworks is a one-line option, not
+from the order of the prompt. The configuration of each framework is
+in the script's \texttt{README.md}.
+
+\paragraph{A single cache against one per role.}
+A classical framework needs the server to keep in memory a different prompt for every role; Kairos uses only one, for
+all of them. On a server that keeps a single prompt, at every change of role the framework recomputes everything: at \design{10} exchanges
+and with equal history, from \HandoffOneCacheEqualMin{} to \HandoffOneCacheEqualMax{} the tokens of Kairos, from \HandoffOneCacheNativeMin{} to \HandoffOneCacheNativeMax{} with the default history of the frameworks (calculated, not measured, with a model
+of the server that reproduces \HandoffModelRight{} of the \HandoffModelCalls{} calls of the real run). On a server that keeps several, the frameworks stay close to Kairos as long as their caches fit; when the
+conversation grows and they no longer fit, they recompute everything at every call, from \HandoffFortyMin{} to \HandoffFortyMax{} the tokens of
+Kairos at \design{40} exchanges. Kairos instead grows in a straight line, about \HandoffKairosPerExchange{} tokens per exchange, and never falls off. Over \design{40} exchanges Kairos finds \HandoffKairosCachedShare{} of the prompt tokens in the cache; a single agent, which never hands the work to another role, \HandoffBareCachedShare. The
+chart shows the curve exchange by exchange (Figure~\ref{fig:handoff}).
+
+With the frameworks' default history, and Kairos always with question and answer, the frameworks recompute from \HandoffNativeTenMin{} to \HandoffNativeTenMax{} the tokens of Kairos at \design{10}
+exchanges, and from \HandoffNativeFortyMin{} to \HandoffNativeFortyMax{} at \design{40} (Figure~\ref{fig:handoff-one-user}). On the same server, with the
+default cache of llama-server (\design{8192} MiB), I then measured \design{5} users together, \design{5} exchanges each, with the calls
+alternating among the users: the frameworks recompute from \HandoffUsersFiveMin{} to \HandoffUsersFiveMax{} the tokens of Kairos, against
+\HandoffUsersOneMin{}--\HandoffUsersOneMax{} with a single user (Figure~\ref{fig:handoff-five-users}). With equal history the gap with five users is smaller: the frameworks recompute from \HandoffUsersFinalFiveMin{} to \HandoffUsersFinalFiveMax{} the tokens of Kairos, against \HandoffUsersFinalOneMin{}--\HandoffUsersFinalOneMax{} with a single user; with a single user AutoGen recomputes less than Kairos. The gap grows with the users: from one to five Kairos recomputes
+\HandoffUsersKairosGrowth{} the tokens, the frameworks from \HandoffUsersGrowthMin{} to \HandoffUsersGrowthMax{}, because their copies, one per role and per user, no longer
+all fit in the cache. The model of the server had predicted these numbers before the run, with a maximum error of
+\HandoffUsersForecastError{}.
+
+\begin{figure}[htbp]
+\includegraphics{handoff_per_exchange_en}
+\caption{Tokens recomputed by the server at every exchange, \design{40} exchanges, same server and same history for all. The frameworks recompute
+from \HandoffTenMin{} to \HandoffTenMax{} the tokens of Kairos as long as the server keeps the cache of every role; then they lose it and recompute everything at every call: AutoGen from
+exchange \HandoffCliffAutogen{}, Agno and OpenAI Agents SDK from \HandoffCliffSdk{}, LangGraph from \HandoffCliffLanggraph{}. Kairos stays flat.}
+\label{fig:handoff}
+\end{figure}
+
+\begin{figure}[htbp]
+\includegraphics{handoff_one_user_en}
+\caption{One user, default history of the frameworks; Kairos keeps question and answer: tokens recomputed over the whole conversation, at \design{10} and at \design{40} exchanges. In brackets the
+ratio to Kairos at \design{40} exchanges. The scale is logarithmic: the longer the segment, the more the arm grows.}
+\label{fig:handoff-one-user}
+\end{figure}
+
+\begin{figure}[htbp]
+\includegraphics{handoff_five_users_en}
+\caption{From one to five users, default history of the frameworks; Kairos keeps question and answer; \design{5} exchanges per user, cache of \design{8192} MiB. Kairos grows with the
+users; the frameworks grow much more, because their copies drop out of the cache. One user: the first \design{5} exchanges of the run of
+\design{10}.}
+\label{fig:handoff-five-users}
+\end{figure}
+
+\paragraph{The control: a single role.}
+I also measured the case with a single role, where there is no hand-over of work. There a well-built bare agent, with the
+system prompt fixed at the top and the history at the end, recomputes less than Kairos: \HandoffFortyBare{} tokens against
+\HandoffFortyKairosOne{} at \design{40} exchanges. At every turn Kairos re-reads at the end the role's instruction, the labels and the previous
+request: about \HandoffOneRoleGapPerExchange{} more tokens per exchange, and with a single role it has nothing to gain. The advantage of Kairos lies in the
+hand-over between roles, not in the single agent.
+
+\paragraph{How to redo it.}
+The script ships with the engine, in \path{examples/framework_handoff/}: it records the requests of every framework, replays them on
+the server of your choice and prints the recomputed tokens per arm.
+
+\section{``The model does not re-read anything'': what is true}
+\label{sec:reread}
+
+\emph{True}: a prefix already computed is not computed again. If the head and the history are the same as in the call before,
+the server restarts from the point where it had stopped and computes only the new piece.
+\emph{Not true, literally}: cached tokens stay in the context. The model attends to them, they fill the window, and
+hosted APIs charge for them, although less. A cache avoids computation, not reading.
+\emph{Where it does not hold}: when the server throws the cache away. A server with a single slot in memory, which meanwhile does other work,
+loses the prefix and recomputes it from scratch. The layout makes reuse possible, it does not guarantee it.
+
+\section{Limits}
+\label{sec:limits}
+
+\begin{enumerate}
+\item \emph{Who Kairos is made for.} Kairos is designed to make agents work on small machines: a consumer card, a
+  server that keeps a single prefix in memory at a time. There the hand-over between roles is expensive, and there Kairos removes it. A large
+  server, with a lot of memory, can keep a separate cache for every role, as vLLM and SGLang do
+  \citep{vllm-prefix,zheng2024sglang}: on those machines the problem that Kairos solves is much smaller. That is another game, and
+  it is not mine.
+\item \emph{Other servers.} All the local measurements in this paper were made on llama.cpp (\texttt{llama-server}); I expect Kairos to work
+  with other servers compatible with the OpenAI API too, but I have not measured their cache counters.
+\item \emph{A single bench.} One server, one model and scripted conversations, from one to five users: the ratios hold for these tests.
+\item \emph{The head costs.} Every call carries the head of Kairos with it. In a short conversation this cost weighs more than the
+  gain.
+\item \emph{The cache is not guaranteed.} If the server throws it away, the advantage disappears for that call.
+\item \emph{The pieces are not measured one by one.} I measured the whole engine: the pointer, the Ciclope, the judge and the code
+  checks have never been switched off one at a time.
+\item \emph{Two frontier tasks, five runs per arm.} I chose them myself, and no race was pre-registered. On
+  \texttt{configure-\allowbreak git-\allowbreak webserver} the result is the last of four series, and I wrote the rule that produced it after
+  reading the verifier and the reference solution.
+\item \emph{A single role.} In a chat with a single agent and a fixed prompt, the bare model recomputes less than Kairos.
+\item \emph{Tokens, not seconds.} I measured the recomputed tokens, not the time gained.
+\item \emph{The leaderboard is a comparison of mine.} Putting Kairos next to the public Aider leaderboard is a comparison I made myself,
+  with a quantised model, not an official placement.
+\item \emph{On short tasks it costs more.} On a task that the model solves in one shot, Kairos spends more than the model
+  alone (Section~\ref{a:leaner}, Part~\ref{b:oneshot}).
+\end{enumerate}
+
+\section{How to reproduce}
+\label{sec:reproduce}
+
+Every main claim has a command that re-runs it (Table~\ref{tab:reproduce}). The script of this paper's
+test ships with the engine, in \path{examples/framework_handoff/}. The example scripts have a \texttt{-{}-dry-run} that tests the
+wiring with a fake local model. The harness of the Aider race is in \path{paper/aider/harness/}, those of the two frontier tasks in \path{appendix/}. The harness of the \sweset{} race is
+private while the race is running.
+
+\begin{table}[htbp]
+\caption{Claims, the command that re-runs them, and what it needs. ``Private'' means that the script or the data are in the
+project's private repository; the section of the paper gives the method. Commands run from the engine's folder;
+in \texttt{examples/framework\_handoff/} \texttt{python} stands for \texttt{uv run -{}-frozen python}, and every \texttt{replay} writes
+\texttt{measurement.json}, unless \texttt{-{}-output} is given.}
+\label{tab:reproduce}
+\small
+\begin{tabular}{>{\rr}p{0.27\textwidth}>{\rr}p{0.38\textwidth}>{\rr}p{0.27\textwidth}}
+\toprule
+Claim (section) & Command & Needs \\
+\midrule
+Work handed between roles costs less with Kairos, and the gain grows with the exchanges (Section~\ref{sec:evidence}) &
+in \path{examples/framework_handoff/}: \texttt{python run.py record -{}-history final -{}-turns 40
+-{}-output requests-final.json}, then \texttt{python run.py replay
+-{}-input requests-final.json -{}-base-url <server> -{}-model <model>} & an OpenAI-compatible server, local or remote \\
+With the frameworks' default history the gap is larger (Section~\ref{sec:evidence}) &
+\texttt{python run.py record -{}-history native -{}-turns 40 -{}-output requests-native.json}, then \texttt{replay -{}-input
+requests-native.json} as above & the same server; \texttt{-{}-turns 10} for the \design{10} exchanges \\
+With five users at once the gap grows (Section~\ref{sec:evidence}) &
+\texttt{python run.py record -{}-history native -{}-users 5 -{}-turns 5 -{}-output requests-users.json}, then \texttt{replay
+-{}-input requests-users.json} as above & \texttt{llama-server} with its default cache (\design{8192} MiB); for a single user, the first \design{5} exchanges of the \texttt{native} run of \design{10} \\
+On a server that keeps a single prompt the frameworks recompute everything at every change of role: calculated value (Section~\ref{sec:evidence}) &
+\texttt{python run.py record -{}-history native -{}-turns 10 -{}-output requests-one.json}, then \texttt{python server\_model.py
+simulate -{}-input requests-one.json -{}-cache-mib 0}; \texttt{-{}-history final} for equal history & CPU only, no model \\
+Kairos sends more tokens than the bare model on a one-shot task (Part~\ref{b:oneshot}) &
+\texttt{python} \path{examples/try_it/try_it.py} \texttt{-{}-model vendor/model} & own API key, a few paid calls \\
+Wiring of the scripts, no model & \texttt{run.py replay} and \texttt{try\_it.py} with \texttt{-{}-dry-run}; \texttt{record} never calls a model & nothing \\
+Which differences break the prefix (Section~\ref{sec:constraint}) & probes made by hand on the server & local GPU; script to be written \\
+The counts of the Aider race (Part~\ref{a:races}) & \texttt{python} \path{paper/aider/conta.py} & nothing \\
+Playing the Aider and \sweset{} races again (Part~\ref{a:races}) & Aider, bare model: \path{paper/aider/harness/}; Kairos: \texttt{examples/aider} and \texttt{examples/pi} &
+GPU, hours; the engine of 19 November and the \sweset{} harness are private \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Related work and novelty}
+\label{sec:related}
+
+\paragraph{Prefix caching in servers.} PagedAttention shares key-value blocks among requests with a common prefix
+\citep{kwon2023efficient}; vLLM hashes each block together with its predecessors \citep{vllm-prefix}; SGLang keeps the cache in a
+radix tree \citep{zheng2024sglang,zheng2024radix}; LMCache, Mooncake, Preble, ChunkAttention and Hydragen move, schedule or
+accelerate shared prefixes
+\citep{liu2025lmcache,qin2026mooncake,srivatsa2024preble,ye2024chunkattention,juravsky2024hydragen}. All presuppose that a
+shared prefix exists. Keeping a common prefix costs no memory per session in the eviction policies measured on
+SWE-agent sessions \citep{ampavatina2026eviction}; at the opposite end, Agent Memory Below the Prompt saves to disk one cache for every
+agent on small devices \citep{shkolnikov2026agentmemory}. llama.cpp reuses a prefix per slot \citep{llamacpp-kvreuse,schmalbach2026}. My layout is a way of
+writing prompts so that the roles have one; it changes nothing in the server.
+
+\paragraph{Reuse without a common prefix.} Prompt Cache, CacheBlend, EPIC and KVLink reuse chunks at arbitrary positions
+\citep{gim2024prompt,yao2025cacheblend,hu2025epic,yang2025kvlink}; KVCOMM, TokenDance, RelayCaching, DroidSpeak, LRAgent, SparseX
+and LatentRemedy share caches across agents, models, adapters or segments
+\citep{ye2025kvcomm,bian2026tokendance,geng2026relaycaching,liu2025droidspeak,jeon2026lragent,zhang2026sparsex,chen2026latentremedy}.
+They modify the serving engine and reuse approximately, which can change the outputs \citep{liang2026kv}; KVShareArena
+compares eleven of them \citep{shi2026kvsharearena}. PrefillShare takes another road: it trains models to share a frozen
+prefill module, and the reuse is exact \citep{woo2026prefillshare}. They exist because prefixes differ; the layout removes
+the difference at the source, with exact reuse on every server that keeps a prefix cache. I have not compared them with mine.
+
+\paragraph{Practice and the closest work.} Vendor guides advise stable content first, dynamic content
+last, and the instructions after long documents \citep{anthropic-caching,openai-caching,anthropic-longcontext}:
+the instruction at the end is established advice, not mine. Manus keeps the context append-only and rewrites a to-do list
+at its end \citep{ji2025manus}; Lumer et al.\ measure prompt caching in long-horizon agentic tasks
+\citep{lumer2026don}. Four works are closer, and come before my step of 16 September. Claude Code, to compact
+a conversation, sends the same system prompt and the same history again and adds at the end the instruction to summarise
+(30 April) \citep{claude-code-caching}. Rickesh, for a system of ten agents on the same input, proposes to put the shared
+material at the head and each agent's persona at the tail (\quotednum{11} August) \citep{rickesh-multiagent}. PR \quotednum{566} of mergewatch does the
+same with six review agents (6 September) \citep{mergewatch566}. The orchestrator of Magentic-One adds the prompt of its check at the end of a
+copy of the history (\quotednum{2024}) \citep{fourney2024magentic}. Three come after: since \gptsei{} OpenAI's Responses
+API appends the instructions after the input and lets them change at every turn without losing the cache (17 November)
+\citep{openai-caching}; MORTIS, a compiler for agent programs, keeps the system prompt constant at the head and puts the
+specification of each call right after it or at the end, as the compiler chooses, and measures it against SGLang (5 November) \citep{ma2026mortis}; RebaseKV poses the same problem, with role instructions that shift a shared context and every hand-over between agents paying a full prefill, and solves it in the server: it decodes from an inherited, realigned cache while it builds the exact one (26 November) \citep{qin2026rebasekv}. Anthropic now allows a
+system message that holds until the user's next message and then disappears from the cache key (\texttt{clear\_at},
+in beta; the header carries the date of 21 August) \citep{anthropic-midconv}. Zolotukhin sketches local agents with a common fixed block and the volatile content
+last, and does not measure \citep{zolotukhin2026}.
+
+In all of these the head is the real system prompt, or the shared material. None has a neutral head that says only where
+the instructions are. My contribution is the combination: a neutral head that points to the tail; several roles, each with
+its own instructions, on the same growing conversation; the role's task removed when it is done, leaving the result;
+all in the prompt, without touching the server; and the measurement against four real frameworks.
+
+\paragraph{Where instructions go.} Position effects exist in both directions \citep{liu2023lost,guo2024serial};
+in question-answering tasks, demonstrations placed after the question changed more than \quotednum{30}\% of the predictions without
+improving their correctness, while at the head they were the most stable and accurate (up to +\quotednum{6} points) \citep{cobbina2025where}: this concerns
+demonstrations, not instructions. In LatentRemedy, repeating the instructions after the reused block improves all the cases tested
+\citep{chen2026latentremedy}. The position of instructions matters in long contexts \citep{gupta2024systematic}; adherence
+to system messages is fragile \citep{qin2024sysbench,geng2025control}.
+
+\paragraph{Novelty.} On 28 December 2026 I repeated the search: arXiv (also through its API), vendor documentation, blogs, GitHub issues
+and pull requests, in English and in Chinese, and Google Patents by title and abstract. Google Scholar did not respond. The
+precedents I found are those above. A head that points to instructions at the tail I did not find in any source, nor
+the combination described above.
+
+\section{How the idea arose}
+\label{sec:origin}
+
+I give the order because it explains the design: the shells came before the formulation ``instructions at the bottom''. The
+project started on 22 June 2026 on consumer hardware, as an attempt to build a personal assistant. On 26 July one shell was
+shared by the main assistant and the daimons to reuse the cache. On
+30 August I moved ``you are Kairos'' out of the head into D, writing that a finished daimon should leave only its
+solution. On 31 August the shells shared their prefix for the first time. On 16 September the instructions went to the
+bottom and the head began to say where they are, with the first adherence benchmark. On 1 October the rules file fixed the
+shells with their checks. The released engine of 23 December carries the pointer in English. I described the step
+in a conversation of 8 November: ``at every inference I might want to change the system prompt to make it do something
+different, and if it stays at the top, that changes everything \ldots\ so I asked myself: why not put it at the bottom?''
+(from a dictation in Italian). Small hardware made every recomputed token visible, and that pushed the design towards a
+prefix that never changes.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Moving the system prompt from the top to the bottom is a small change. The top can then be the same for every role, turn and
+person, so a prefix cache reuses it, and the instruction can be rewritten at every call for the price of its own tokens.
+When several roles hand the work to each other on the same conversation, at \design{40} exchanges four real frameworks recomputed from
+\HandoffFortyMin{} to \HandoffFortyMax{} the tokens of Kairos, on the same server.
+The engine built on this idea took \qwen{} from \AiderBare{} to \AiderKairos{} exercises out of \AiderTotal{} on Aider
+Polyglot, and made two frontier models each pass a task that on their own, in five runs, they had never passed. The
+model is the same: what changes is the way it is made to work. The engine is public, and can be tried on your own model with your own
+key. The two parts that follow show it at work and do the token accounting.

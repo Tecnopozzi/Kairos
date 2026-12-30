@@ -271,7 +271,13 @@ def _chiedi_libero(system_proprio: str, corpo: str) -> tuple[str, str]:
     if messaggi_prima and isinstance(messaggi_prima[0], dict):
         from agno.models.message import Message
 
-        messaggi_prima = [Message(**m) for m in messaggi_prima]
+        # Agno sends the provider's reasoning blocks back from `provider_data`: dropped, the prefix changes.
+        messaggi_prima = [
+            Message(**{k: v for k, v in m.items() if k != "reasoning_details"},
+                    provider_data={"reasoning_details": m["reasoning_details"]}
+                    if m.get("reasoning_details") else None)
+            for m in messaggi_prima
+        ]
     if messaggi_prima and system_proprio.startswith(_SYSTEM):
         system_proprio = _SYSTEM_IN_CODA
     system, prompt, ctx = gusci.chiamata_in_fondo(
@@ -310,8 +316,10 @@ def _chiedi_libero(system_proprio: str, corpo: str) -> tuple[str, str]:
             else context.strumenti_di_testa(ctx),
             tool_choice="none",
             messaggi_prima=messaggi_prima,
+            # Inside the tool result only for the local template; an API model reads that as data and
+            # answers as the worker (30/12, 3 judgments out of 3): there the question is a user message.
             prompt_nel_tool=bool(
-                messaggi_prima and (
+                getattr(modello_caldo, "kairos_gusci_in_messaggi", False) and (
                     getattr(messaggi_prima[-1], "role", None) == "tool"
                     or getattr(messaggi_prima[-1], "tool_calls", None)
                 )
@@ -633,7 +641,8 @@ def check_order(order: dict, steps: Sequence[dict]) -> Verdetto | None:
               "Each step's engine_record distinguishes issued writes, known status and "
               'program runs. Report unknown outcomes as unknown.')
     body = json.dumps({"order": order, "steps": list(steps)}, ensure_ascii=False)
-    variables = (gusci.ULTIMA_CHIAMATA_DAIMON, gusci.ULTIMA_RICHIESTA_MODELLO, gusci.MATERIALE)
+    variables = (gusci.ULTIMA_CHIAMATA_DAIMON, gusci.ULTIMA_RICHIESTA_MODELLO, gusci.MATERIALE,
+                 gusci.ULTIMO_MODELLO_LOCALE)
     tokens = [variable.set(None) for variable in variables]
     try:
         from kairos.extensions.observability import inferenze

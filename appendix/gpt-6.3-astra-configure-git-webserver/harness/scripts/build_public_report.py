@@ -250,8 +250,8 @@ descriptive after adaptive development, not confirmatory evidence of general ben
         (out / 'runs' / (r['run']+'.md')).write_text(detail)
     text += '''
 Rebuild: `uv run --no-project python harness/scripts/build_public_report.py`.
-Historical inputs are small allowlisted records, not raw conversation logs; original
-file hashes support later private audit, not public reconstruction of removed text.
+Historical inputs are small allowlisted records, not raw conversation logs. The full
+recordings of the runs the paper counts are in `paper/black_boxes/`.
 See [ANALYSIS.md](ANALYSIS.md) for interpretation and [harness/SETUP.md](harness/SETUP.md)
 for running a new experiment. No new paid benchmark runs were made for this appendix.
 '''
@@ -293,9 +293,10 @@ the bundled run records. `results.json` contains the exact paper cohort IDs.
 
 These cure descriptions summarize the supplied diagnostic and preparation notes;
 they do not independently establish a causal mechanism. Per-run numeric evidence
-and engine SHAs come from the run files, not those narrative notes. The public
-records export only selected fields and source-file hashes; raw prompts, tool
-transcripts, full verifier traces and machine-specific metadata remain private.
+and engine SHAs come from the run files, not those narrative notes. The
+records in this folder export only selected fields and source-file hashes. The
+prompts, the tool transcripts and the verifier traces of the runs the paper
+counts are in `paper/black_boxes/`; machine-specific metadata remain private.
 
 ## Interpretation and selection
 

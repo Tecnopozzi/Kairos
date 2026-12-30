@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/java/exercises/practice/change",
+    "testcase": "change",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 18.893495321273804,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 0,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 10275,
+    "completion_tokens": 1246,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "5e69f44f3ac035be13bd75156e19c5827053ca61"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "a9ad59e5279dcba07a373ddc99107ee8ec7309f2"
+        ]
+    ]
+}

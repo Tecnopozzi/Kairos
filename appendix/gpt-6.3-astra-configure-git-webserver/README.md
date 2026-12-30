@@ -127,7 +127,7 @@ descriptive after adaptive development, not confirmatory evidence of general ben
 - [curato_f_20261223T115022Z](runs/curato_f_20261223T115022Z.md)
 
 Rebuild: `uv run --no-project python harness/scripts/build_public_report.py`.
-Historical inputs are small allowlisted records, not raw conversation logs; original
-file hashes support later private audit, not public reconstruction of removed text.
+Historical inputs are small allowlisted records, not raw conversation logs. The full
+recordings of the runs the paper counts are in `paper/black_boxes/`.
 See [ANALYSIS.md](ANALYSIS.md) for interpretation and [harness/SETUP.md](harness/SETUP.md)
 for running a new experiment. No new paid benchmark runs were made for this appendix.

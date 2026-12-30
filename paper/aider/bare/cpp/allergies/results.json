@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/allergies",
+    "testcase": "allergies",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 202.50083327293396,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 1,
+    "num_user_asks": 8,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 1,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 96910,
+    "completion_tokens": 6546,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "21453715dcd9152b7aad030d9038bcc02bb40be2"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "9d7c3b4de0b3ae140f283b8a35f9afdd0391b1f7"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f44d08a429bd43bb606574fb8f802c2b195c9e10"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "d8d1e4ccd8bd8381da8a1b0f50a7cc166a56dbe6"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "bdd11667e2b004b2a2d7930c444c22b9b2d1ca8a"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "ba8c8708c51b484ac8bfe9a05e033a3dabdaf955"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "527470a9afe790c4f2ce3a8cde13dae27455404f"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "2a2f3eab319be1e93e833cc77bb12a61a2c8a0e2"
+        ]
+    ]
+}

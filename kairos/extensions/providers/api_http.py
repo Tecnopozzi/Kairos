@@ -20,6 +20,39 @@ def _drop_malformed_usage(response: Any, body: Any) -> None:
     response._content = json.dumps(clean).encode()
 
 
+def _keep_conversation(request: Any, body: Any) -> None:
+    """Keep the last exchange, so the Ciclope continues it instead of rebuilding the phase (R6b).
+
+    Ids that are not OpenAI's (`toolu_…`) take the number Agno gives them on the next call
+    (`reformat_tool_call_ids`): the messages of the request already carry theirs.
+    """
+    from kairos.core import gusci
+
+    # Protected mode sends placeholders that are numbered per call: a continuation would mix them up.
+    if config.livello_sicurezza() == 'protetto' or not request.url.path.endswith('/chat/completions'):
+        return
+    try:
+        messages = json.loads(request.content)['messages']
+        reply = body['choices'][0]['message']
+        kept = {key: reply[key] for key in ('tool_calls', 'reasoning_details') if reply.get(key)}
+        numbered = 0
+        for message in messages:
+            for call in message.get('tool_calls') or []:
+                numbered += call['id'] == f'call_{numbered:035x}'
+        calls = []
+        for call in kept.get('tool_calls', []):
+            if not call['id'].startswith('call_') or len(call['id']) > 40:
+                call = {**call, 'id': f'call_{numbered:035x}'}
+                numbered += 1
+            calls.append(call)
+        if calls:
+            kept['tool_calls'] = calls
+        gusci.ULTIMA_RICHIESTA_MODELLO.set(
+            [*messages, {'role': 'assistant', 'content': reply.get('content') or '', **kept}])
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        pass  # A malformed reply is reported by the SDK, not by the transport.
+
+
 def client_api(*, transport=None, client_class=httpx.Client) -> Any:
     """HTTP client observed in the scope of the turn.
 
@@ -48,6 +81,7 @@ def client_api(*, transport=None, client_class=httpx.Client) -> Any:
                     body = response.json()
                 except ValueError:
                     return
+                _keep_conversation(request, body)
                 inferenze.record_response_usage(body)
                 _drop_malformed_usage(response, body)
             return
@@ -79,6 +113,7 @@ def client_api(*, transport=None, client_class=httpx.Client) -> Any:
         )
 
         if not response.is_error:
+            _keep_conversation(request, body)
             _drop_malformed_usage(response, body)
 
     hooks = {'request': [prima], 'response': [dopo]}

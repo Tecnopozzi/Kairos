@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/javascript/exercises/practice/bottle-song",
+    "testcase": "bottle-song",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 29.651289463043213,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 0,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 5771,
+    "completion_tokens": 1103,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "551d23c8c3d03cb10dbf62004f61ebf0c45f3cac"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "3f703b32996749a59b935d044d5046d9cdfa9715"
+        ]
+    ]
+}

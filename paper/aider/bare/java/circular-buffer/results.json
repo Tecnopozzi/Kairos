@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/java/exercises/practice/circular-buffer",
+    "testcase": "circular-buffer",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 13.494080543518066,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 1,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 3451,
+    "completion_tokens": 1232,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "dc41484ceb537cbce0ab0aa3f39c9cc8965e849c"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "9bf9ee2f2e12a7eef5818badf80a5d532fa9f7af"
+        ]
+    ]
+}

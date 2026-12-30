@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/grade-school",
+    "testcase": "grade-school",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 312.6936364173889,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 18,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 63477,
+    "completion_tokens": 10927,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "0356e9802ef66e5a2d012ebde61f03e12221bc4d"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "1874748e1bb46da5bb73b1e33f180f7fb427bd10"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "2fc6c8a94e847f01737f3ea0b7a17fba8f248d15"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "146331d1785248e55d76df00764ca57a1367f031"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "240529cfd7d665011d9fe3e0777b8b1399d2addc"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "18f9d31fe8ef11df23ca7731dc2ce8cb9bc3d686"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "d3bd9e96817a61a60903eb470bb6998214d791a4"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "94d05df93b930f0b8df1d6a135e1aafdfd6d474f"
+        ]
+    ]
+}

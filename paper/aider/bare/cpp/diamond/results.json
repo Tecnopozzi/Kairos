@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/diamond",
+    "testcase": "diamond",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 102.45017385482788,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 1,
+    "num_user_asks": 17,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 1,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 48054,
+    "completion_tokens": 7760,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "7e821ac57179f04654034476fd786bd7a4f35d20"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "08a6ef2f9d5211142ebd0d06bb03ef99a8ee8019"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "7bcef8ba5936651563bbcf1de06e2e8c5782b796"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "14afb8f0f71e4b5d181b029b090fd335851b0574"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f1257665c6e95954d739532fb54ed4f1f460e48b"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "62f9053342ed9aaa896c0edaefd46bb773067651"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "aba9fca2b0b87479bf8aa24e0fccdcff2f005f61"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "fe415b0c0fabee736d93aef332db84a13d1ed9f5"
+        ]
+    ]
+}

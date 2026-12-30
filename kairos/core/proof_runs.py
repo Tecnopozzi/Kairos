@@ -833,6 +833,88 @@ def required_reproduction(pair: dict[str, Any]) -> dict[str, Any]:
                 'attempted_after_last_edit', 'not_rerun_after_last_edit')}}
 
 
+def _files_written_whole(history: Sequence[dict[str, Any]]) -> set[str]:
+    return {path for record in history if (command := recorded_command(record)) == 'create' or _heredoc(command)
+            for path in _written(record)}
+
+
+def _same_file(path: str, others: set[str]) -> bool:
+    """One of the paths is this file, absolute or relative."""
+    return any(path == other or path.endswith('/' + other) or other.endswith('/' + path) for other in others)
+
+
+def _worker_script(history: Sequence[dict[str, Any]], command: str) -> bool:
+    """Every program the command runs is inline Python, a script the worker wrote whole, or a check in a temporary directory."""
+    from kairos.core.verifica_completamento import _pytest_run, _read_only
+
+    line = _running_line(command)
+    if _repository_test(line):
+        return False
+    if _pytest_run(line) is not None or runner_di(line):
+        return True
+    written = _files_written_whole(history)
+    programs = [argv for segment in _shell_segments(line) or []
+                if (argv := _unwrap(segment)) and argv[0] != 'cd' and not _read_only(argv)]
+    for argv in programs:
+        if not (_python(argv) or re.split(r'[/\\]', argv[0])[-1] in _INTERPRETERS):
+            return False
+        script = next((a for a in argv[1:] if not re.fullmatch(r'-[bBdEhiIOqsSuvx]+', a)), '')
+        if _python(argv) and (script in ('-c', '-') or script.startswith('<<')):
+            continue
+        script = posixpath.normpath(script.replace('\\', '/'))
+        if script.startswith('/tmp/') or _WINDOWS_TEMP.search(script):
+            continue
+        # A file among the repository's tests is part of the delivery, whoever wrote it.
+        if re.search(r'(?:^|/)(?:tests?|specs?|__tests__)/', script) or not _same_file(script, written):
+            return False
+    return bool(programs)
+
+
+def _repository_tests_green(history: list[dict[str, Any]], last_source_edit: int) -> bool:
+    """Tests the worker did not write ran after the last source edit, and none is redder than on the original code."""
+    from kairos.core.verifica_completamento import (
+        _base_counts, _base_results, _case_counts, _clean_output, _only_pre_existing, _same_counts_as_base,
+        engine_tests_green)
+
+    written, original = _files_written_whole(history), on_original_code(history)
+    latest: dict[str, dict[str, Any]] = {}
+    for step, record in enumerate(history, 1):
+        command = _running_line(recorded_command(record))
+        if step <= last_source_edit or original[step - 1] or _not_executed(record) or not _repository_test(command):
+            continue
+        targets = _run_targets(command)
+        if not targets or not all(_same_file(target, written) for target in targets):
+            latest[_check_command(command)] = record
+    pre_existing, base_counts = _base_results(history)[0], _base_counts(history)
+    green = engine_tests_green()
+    for record in latest.values():
+        output, passed = _clean_output(record), _passed(record)
+        counts = _case_counts(output)
+        if passed is False and not (
+                _only_pre_existing(output, counts[0] if counts else 1, pre_existing)
+                or _same_counts_as_base(recorded_command(record), output, pre_existing, base_counts)):
+            return False
+        green = green or passed is not None
+    return green
+
+
+@_one_edit_reading
+def exploratory_red(history: list[dict[str, Any]], command: str) -> bool:
+    """A worker's own red script next to green repository tests: a fact for the judge, not an objection.
+
+    Same rule as `required_reproduction`: the script may be wrong itself. It still objects when it is
+    the reproduction, red on the original code and red after the fix, or when no repository test
+    answers for the delivered code.
+    """
+    if not _worker_script(history, command):
+        return False
+    pair = reproduction_pair(history)
+    required = required_reproduction(pair)
+    return (_check_command(command) not in {_check_command(red) for red in pair['failing_after_last_edit']}
+            and not required['failing_after_last_edit'] and not required['not_rerun_after_last_edit']
+            and _repository_tests_green(history, pair['last_source_edit']))
+
+
 # Programs that write, move or deliver files without running the code under work.
 _NOT_A_RUN = ('edit', 'replace', 'tee', 'cp', 'mv', 'rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'truncate',
               'install', 'patch', 'apply_patch', 'true', 'false', ':', 'sleep', 'submit', 'finish',

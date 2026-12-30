@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/rust/exercises/practice/simple-cipher",
+    "testcase": "simple-cipher",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 37.24205160140991,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 0,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 6196,
+    "completion_tokens": 3628,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "8748950e06a03af6b50669d99d67e6c7526f90fa"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "d38edbf38a43a1b3f8c198d503c8b6971acd5fe9"
+        ]
+    ]
+}

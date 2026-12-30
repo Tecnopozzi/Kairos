@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/perfect-numbers",
+    "testcase": "perfect-numbers",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 92.5538809299469,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 1,
+    "num_user_asks": 18,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 1,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 54262,
+    "completion_tokens": 6208,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "b5d1765fe667ffb50262bf611b82e2320581f49a"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "df5da56c824cfcdc9f8222dd0da279237c9b8a8f"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "645b762754439bca3554fe1aa415bbd730ee48a4"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "2771030753fb13d74bf90326d23a8ff04455e91f"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "34b1ce77b5b44e08b723b4f7cfb972a8b968426e"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "d8371e646d8f14b22783a59a158520e6ff8ba42b"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f98a974ea630db6fa343e78a8cda15e21e5adeb9"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f98a974ea630db6fa343e78a8cda15e21e5adeb9"
+        ]
+    ]
+}

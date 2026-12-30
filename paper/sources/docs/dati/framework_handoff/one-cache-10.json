@@ -1,0 +1,48 @@
+{
+ "computed": true,
+ "measured": false,
+ "exchanges": 10,
+ "prompts_kept": 1,
+ "histories": {
+  "native": {
+   "requests": "materiale/claude2_2312/M281_nativa/req/requests-native-10.json",
+   "requests_sha256": "67062b3b3308edc2d7e1cdd1de1afc1f0b0367fc5dad208eaac1ec3728c777c0",
+   "model_check": {
+    "cache_mib": 8192,
+    "calls": 280,
+    "prompt_matches": 280,
+    "cache_matches": 271,
+    "inferred_continuations": 35
+   },
+   "recomputed_tokens": {
+    "openai_agents": 137146,
+    "langgraph": 300525,
+    "agno": 103953,
+    "autogen": 108110,
+    "kairos": 16094,
+    "plain_bare": 1705,
+    "plain_kairos": 3136
+   }
+  },
+  "final": {
+   "requests": "materiale/claude2_2312/M254_prove/requests-final.json",
+   "requests_sha256": "b6eaf82ae4533ea67d29ada8553f5b84de934c460ba5069e17b7aaba30a9759b",
+   "model_check": {
+    "cache_mib": 8192,
+    "calls": 280,
+    "prompt_matches": 280,
+    "cache_matches": 280,
+    "inferred_continuations": 0
+   },
+   "recomputed_tokens": {
+    "openai_agents": 52782,
+    "langgraph": 93814,
+    "agno": 103953,
+    "autogen": 42262,
+    "kairos": 16094,
+    "plain_bare": 1705,
+    "plain_kairos": 3136
+   }
+  }
+ }
+}

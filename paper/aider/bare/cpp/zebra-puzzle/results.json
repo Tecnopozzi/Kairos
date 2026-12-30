@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/zebra-puzzle",
+    "testcase": "zebra-puzzle",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 167.66764211654663,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 8,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 109327,
+    "completion_tokens": 12589,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "8c58cb666b04bb240e146d7809f126197f254fed"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "491dfadc88314923b818c9b0c53abbcf43249329"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "2b1c7270ae65285d3616cd7accd9a6940eb1007d"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "491dfadc88314923b818c9b0c53abbcf43249329"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f3644dcd07487ef47850e79360691b6e3e0fe756"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "67221776ae0916848237c32c4eebaf26c142e07a"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "67221776ae0916848237c32c4eebaf26c142e07a"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "67221776ae0916848237c32c4eebaf26c142e07a"
+        ]
+    ]
+}

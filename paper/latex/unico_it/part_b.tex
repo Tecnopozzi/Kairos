@@ -1,0 +1,73 @@
+% Part B: KV cache, one-shot against long chats. Self-contained.
+\section{KV cache: dove Kairos spende e dove risparmia}
+\label{b:intro}
+
+Un server con una cache dei prefissi riusa un prompt fino al primo token che differisce da uno in cache. Quanto spende un
+assistente dipende quindi da due cose: quanti token manda, che crescono con il numero di ruoli e di chiamate, e quanta parte di
+essi è già calcolata, che la disposizione del testo principale tiene alta. Guardo due casi: i compiti one-shot (una richiesta, un
+risultato, nessuna storia) e le conversazioni in cui più ruoli si passano il lavoro. Lumer et al.\ valutano il prompt caching nei
+compiti agentici a lungo orizzonte \citep{lumer2026don}; qui confronto un motore con molti ruoli e lo stesso modello da solo.
+
+\paragraph{Il risultato in breve.} Su un compito in un colpo solo Kairos spende più del modello nudo, perché fa lavorare più
+ruoli, e in cambio supera compiti che il nudo non ha superato. Quando più ruoli si passano la stessa conversazione, nelle conversazioni lunghe ricalcola meno
+dei framework, e il distacco cresce con gli scambi (Sezione~\ref{sec:evidence}).
+
+\subsection{Contabilità}
+\label{b:accounting}
+
+Per ogni braccio riporto i token di input, la parte letta dalla cache, la parte ricalcolata, i token generati, e i dollari
+dove un provider fa pagare. Sul server locale i token ricalcolati sono il conteggio, fatto dal server, dei token
+effettivamente calcolati; sulle API hosted sono l'input meno le letture dalla cache, scritture in cache comprese. I dollari
+sono il costo riportato dal provider alla data dell'esecuzione.
+
+Una quota di cache da sola inganna. Una quota è un rapporto interno a un braccio: due bracci con la stessa quota possono
+differire di diverse volte nei token, e una quota alta è ciò che ottiene qualunque agente quando la sua conversazione cresce
+in coda. Perciò ogni confronto con il modello nudo qui sotto dà i token di input più output per entrambi i bracci e il
+rapporto tra loro, non solo la quota. Nemmeno prefill e generazione hanno lo stesso costo: sulla mia GPU un token generato
+costa circa lo stesso tempo di \GenerationOverPrefill{} token in prefill, quindi una variazione dei token generati può
+nascondere qualunque effetto della cache (Sezione~\ref{sec:why}).
+
+\subsection{One-shot: Kairos spende di più, e arriva alla meta}
+\label{b:oneshot}
+
+\paragraph{Compiti agentici hosted.}
+\label{b:hosted}
+Due compiti di \tbench{} sono stati eseguiti cinque volte da un modello nudo in un harness agentico e cinque volte dallo
+stesso modello dietro Kairos, esposto all'harness come modello compatibile OpenAI, il 22--23 dicembre. La
+Tabella~\ref{b:tab:oneshot} e la Figura~\ref{b:fig:oneshot} danno le medie per esecuzione.
+
+\begin{table}[htbp]
+\caption{Medie per esecuzione su due compiti hosted. I guasti d'impianto sono esclusi. «Quota» è la
+parte dell'input letta dalla cache: circa la stessa per Kairos sul primo compito, più bassa sul secondo.}
+\label{b:tab:oneshot}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Braccio & Superati & Input & Quota & Output & Costo \\
+\midrule
+\texttt{configure-git-webserver}, nudo & \GitBarePassed/\GitBareRuns & \GitBareInput & \GitBareShare & \GitBareOutput & \GitBareCost \\
+\quad Kairos & \RaceFPassed/\RaceFRuns & \RaceFInput & \RaceFShare & \RaceFOutput & \RaceFCost \\
+\texttt{video-processing}, nudo & \VideoBarePassed/\VideoBareRuns & \VideoBareInput & \VideoBareShare & \VideoBareOutput & \VideoBareCost \\
+\quad \oldengine & \VideoKairosPassed/\VideoKairosRuns & \VideoKairosInput & \VideoKairosShare & \VideoKairosOutput & \VideoKairosCost \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\includegraphics{oneshot_input}
+\caption{Token di input per esecuzione sui due compiti hosted della Tabella~\ref{b:tab:oneshot}, divisi nella parte letta dalla cache
+(grigio) e nella parte non in cache (modello nudo in arancione, Kairos in blu). La quota grigia è vicina sul primo compito e più bassa per Kairos sul secondo; Kairos manda di più in ogni braccio.}
+\label{b:fig:oneshot}
+\end{figure}
+
+Il modello nudo non ha superato nessuna di queste corse; Kairos ne ha superate \RaceFPassed{} su \RaceFRuns{} sul primo compito e
+\VideoKairosPassed{} su \VideoKairosRuns{} sul secondo. Per riuscirci fa più chiamate (\RaceFCalls{} per esecuzione contro
+\GitBareCalls{}; \VideoKairosCalls{} contro \VideoBareCalls{}) e spende di più: \RaceFTokensRatio{} e \VideoKairosTokensRatio{} i
+token, \RaceFCostRatio{} e \VideoKairosCostRatio{} i dollari. Anche la conversazione del nudo cresce in coda, quindi la cache
+lavora bene in tutti e due i bracci: qui il guadagno di Kairos non è la cache, è arrivare in fondo.
+
+Una lezione vale per chi usa un'API cloud: lì la cache dei prefissi scatta solo se il client la chiede, marcando il punto fino a cui
+mettere in cache. Un prefisso stabile non vale nulla finché il client non lo chiede al provider; Kairos lo chiede.
+
+\paragraph{In una riga.} Kairos costa di più su un compito breve, perché più ruoli ci lavorano; in cambio arriva in fondo dove lo
+stesso modello, da solo, si è fermato.

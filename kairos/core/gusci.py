@@ -57,13 +57,14 @@ RISPOSTA_PRECEDENTE: ContextVar[tuple[tuple[str, str], ...]] = ContextVar(
 ULTIMA_CHIAMATA_DAIMON: ContextVar[list[Any] | None] = ContextVar(
     "ultima_chiamata_daimon_gusci", default=None,
 )
-#: Richiesta esatta piu' recente arrivata al provider locale. Durante il
+#: Richiesta esatta piu' recente arrivata al provider (locale o API compatibile OpenAI). Durante il
 #: tool-loop il Ciclope scatta prima che `run_guscio` possa vedere RunOutput.
 ULTIMA_RICHIESTA_MODELLO: ContextVar[list[Any] | None] = ContextVar(
     "ultima_richiesta_modello_gusci", default=None,
 )
-# Istanza Agno che ha prodotto quella richiesta. Il Ciclope interno la riusa:
-# llama-server assegna la prosecuzione calda allo stesso client/slot della run.
+# Istanza Agno che ha prodotto quella richiesta, locale o cloud. Il Ciclope interno la riusa:
+# llama-server assegna la prosecuzione calda allo stesso client/slot della run; sul cloud
+# un altro `reasoning` o un altro modello riscriverebbero il prefisso.
 ULTIMO_MODELLO_LOCALE: ContextVar[Any | None] = ContextVar(
     "ultimo_modello_locale_gusci", default=None,
 )
@@ -97,17 +98,29 @@ TEMPERATURA_FASE: ContextVar[float | None] = ContextVar("temperatura_fase_gusci"
 STRUMENTI_IN_TESTA: ContextVar[list | None] = ContextVar("strumenti_in_testa_gusci", default=None)
 
 
+def chiamate_senza_risposta(messaggi: list[Any]) -> list[str]:
+    """Ids of the last assistant's tool calls that have no result yet (messages as dicts or Agno objects)."""
+    risposte: set[str] = set()
+    for messaggio in reversed(messaggi):
+        campo = messaggio.get if isinstance(messaggio, dict) else lambda k, m=messaggio: getattr(m, k, None)
+        if campo("role") == "tool":
+            risposte.add(campo("tool_call_id"))
+            continue
+        return [c["id"] for c in campo("tool_calls") or []
+                if isinstance(c, dict) and c.get("id") and c["id"] not in risposte]
+    return []
+
+
 def accoda_risultato_strumento(contenuto: str) -> None:
     """Completa la prosecuzione catturata col risultato appena disponibile."""
     messaggi = ULTIMA_RICHIESTA_MODELLO.get()
     if not messaggi or not isinstance(messaggi[-1], dict):
         return
-    chiamate = messaggi[-1].get("tool_calls") or []
-    if not chiamate or not isinstance(chiamate[-1], dict):
+    # Parallel calls finish in order: each result answers the first call still open.
+    aperte = chiamate_senza_risposta(messaggi)
+    if not aperte:
         return
-    tool_call_id = chiamate[-1].get("id")
-    if not tool_call_id:
-        return
+    tool_call_id = aperte[0]
     ULTIMA_RICHIESTA_MODELLO.set([
         *messaggi,
         {"role": "tool", "content": contenuto, "tool_call_id": tool_call_id},

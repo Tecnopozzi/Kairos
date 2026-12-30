@@ -7,6 +7,13 @@ Real-server `replay --input requests.json --base-url URL --model MODEL --output 
 `record --users U` gives every user a separate conversation (same roles, other content from the first user message on); `replay` and `server_model.py simulate` then play turn t of user 1, user 2, ..., user U before turn t+1, on one server, with totals per arm and per user. `--copies N` is the total for all users. LangGraph draws tool-call UUIDs and its tool order at random in every process: `PYTHONHASHSEED=0` fixes the order, the UUIDs do not enter the rendered prompt.
 `server_model.py simulate --cache-mib 8192` limits the kept prompts by size, as llama.cpp does with `--cache-ram` (default 8192): each one weighs its state plus up to 32 checkpoints of about 63 MiB (Qwen3.6-35B-A3B), so 8 GiB hold few of them. It is written from build b12676 and checked against a real run with evictions; `--scripted` gives the other bound, where the server's 16 generated tokens repeat the script.
 
+## Framework configuration
+
+- OpenAI Agents SDK runs on Chat Completions, not on the Responses API, which since GPT-6.2 appends the instructions on the server side.
+- Agno has the sharing of the conversation among the members switched on; it is off by default.
+- LangGraph and Agno make 280 calls at 40 exchanges, the others 160, because of the extra coordinator.
+- The head of Kairos here is minimal, about 83 tokens without tools: with the real head Kairos would re-read more from the cache at every call, but it would not recompute more.
+
 Run the unit test files one at a time in this folder:
 `uv run --frozen pytest -o addopts="" -q test_framework_handoff_unit.py`, then
 `uv run --frozen pytest -o addopts="" -q test_server_model_unit.py`.

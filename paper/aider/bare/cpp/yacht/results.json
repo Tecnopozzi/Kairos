@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/yacht",
+    "testcase": "yacht",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 148.1615560054779,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 8,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 114792,
+    "completion_tokens": 10548,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "005b202169676d2989f1f28068ee94c28bcd7cfd"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "0f0f1db9da12639e68ab566cdd4c5333fadcf11c"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "b290b4ff15d0b75186c51f0ce83ef4257cceff3c"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "b75f164c853311812ab88bb65a1afee8a518386e"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "fe4cb4eba46b34b9e40e369fcfd135e729865963"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f807f8b1b7db080e655a2364a494063c460a8567"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "2e79f49c92cfa77358dc01ccbc70a5c9fead2554"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "d80209cd7c7cb1ce4f55b79022446fedcdd0846d"
+        ]
+    ]
+}

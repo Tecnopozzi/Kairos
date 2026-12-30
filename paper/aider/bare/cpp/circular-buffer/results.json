@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/circular-buffer",
+    "testcase": "circular-buffer",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 124.98588037490845,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 8,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 51862,
+    "completion_tokens": 4960,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "8bfd7676f138eb28d2049b768a0b13a61ead32cd"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "4f7207c67dd80b7b9a1e18b34acbd5833e445c63"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "cd49ee3628d078905b7a826bf115f837ff9bf0f7"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "1b198b8ca5804df92775338ff99ade2420d081de"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "5f958e7783db69c84d822ad5d2b7fe3f3cc2cd15"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6bbe799a1ac06326626fcad97593aea118f8569e"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6f8c82478990835b327b670be1506e7189f6b301"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "47a07bc51f2e2b55850fb7435808d35046271855"
+        ]
+    ]
+}

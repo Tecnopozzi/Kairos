@@ -1,0 +1,1285 @@
+[
+ {
+  "name": "PrefillRate",
+  "value": 2480.0,
+  "tex": "2,480",
+  "kind": "secondary",
+  "what": "prefill, tokens per second, RTX 5060 Ti",
+  "sources": {
+   "docs/prove/01_prefisso_caldo.md": "91b85acaef7a"
+  }
+ },
+ {
+  "name": "GenerationRate",
+  "value": 73.0,
+  "tex": "73",
+  "kind": "secondary",
+  "what": "generation, tokens per second, RTX 5060 Ti",
+  "sources": {
+   "docs/prove/01_prefisso_caldo.md": "91b85acaef7a"
+  }
+ },
+ {
+  "name": "GenerationOverPrefill",
+  "value": 33.97260273972603,
+  "tex": "34",
+  "kind": "secondary",
+  "what": "prefilled tokens that cost as much time as one generated token",
+  "sources": {
+   "docs/prove/01_prefisso_caldo.md": "91b85acaef7a"
+  }
+ },
+ {
+  "name": "GitBareRuns",
+  "value": 5,
+  "tex": "5",
+  "kind": "primary",
+  "what": "configure-git-webserver, bare GPT-6.3 Astra: runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitBarePassed",
+  "value": 0.0,
+  "tex": "0",
+  "kind": "primary",
+  "what": "configure-git-webserver, bare GPT-6.3 Astra: passed",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitBareInput",
+  "value": 95682.4,
+  "tex": "95,682",
+  "kind": "primary",
+  "what": "configure-git-webserver, bare GPT-6.3 Astra: input tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitBareShare",
+  "value": 0.8800615369179703,
+  "tex": "88.0\\%",
+  "kind": "primary",
+  "what": "configure-git-webserver, bare GPT-6.3 Astra: share of input read from cache",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitBareOutput",
+  "value": 3039.4,
+  "tex": "3,039",
+  "kind": "primary",
+  "what": "configure-git-webserver, bare GPT-6.3 Astra: output tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitBareCost",
+  "value": 0.26994416,
+  "tex": "\\$0.270",
+  "kind": "primary",
+  "what": "configure-git-webserver, bare GPT-6.3 Astra: dollars per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitBareCalls",
+  "value": 12.4,
+  "tex": "12.4",
+  "kind": "primary",
+  "what": "configure-git-webserver, bare GPT-6.3 Astra: model calls per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitFirstRuns",
+  "value": 5,
+  "tex": "5",
+  "kind": "primary",
+  "what": "configure-git-webserver, Kairos arm kairos, every run: runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitFirstPassed",
+  "value": 3.0,
+  "tex": "3",
+  "kind": "primary",
+  "what": "configure-git-webserver, Kairos arm kairos, every run: passed",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitSecondRuns",
+  "value": 5,
+  "tex": "5",
+  "kind": "primary",
+  "what": "configure-git-webserver, Kairos arm curato, every run: runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitSecondPassed",
+  "value": 0.0,
+  "tex": "0",
+  "kind": "primary",
+  "what": "configure-git-webserver, Kairos arm curato, every run: passed",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitThirdRuns",
+  "value": 7,
+  "tex": "7",
+  "kind": "primary",
+  "what": "configure-git-webserver, Kairos arm curato2, every run: runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitThirdPassed",
+  "value": 4.0,
+  "tex": "4",
+  "kind": "primary",
+  "what": "configure-git-webserver, Kairos arm curato2, every run: passed",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFRuns",
+  "value": 5,
+  "tex": "5",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F, five declared runs: runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFPassed",
+  "value": 4.0,
+  "tex": "4",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F, five declared runs: passed",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFInput",
+  "value": 427194.8,
+  "tex": "427,195",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F, five declared runs: input tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFShare",
+  "value": 0.8783341932064717,
+  "tex": "87.8\\%",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F, five declared runs: share of input read from cache",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFOutput",
+  "value": 6464.0,
+  "tex": "6,464",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F, five declared runs: output tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFCost",
+  "value": 0.9274943199999999,
+  "tex": "\\$0.927",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F, five declared runs: dollars per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFCalls",
+  "value": 36.4,
+  "tex": "36.4",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F, five declared runs: model calls per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFTokensRatio",
+  "value": 4.3927359509247195,
+  "tex": "4.39$\\times$",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F: all per run, Kairos / bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFCostRatio",
+  "value": 3.435874737945803,
+  "tex": "3.44$\\times$",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F: cost per run, Kairos / bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFCallCostExtra",
+  "value": 0.170462822816702,
+  "tex": "17\\%",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F: extra dollars per model call, Kairos over bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFCallsRatio",
+  "value": 2.9354838709677415,
+  "tex": "2.9$\\times$",
+  "kind": "primary",
+  "what": "configure-git-webserver, race F: model calls per run, Kairos / bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "RaceFTokens",
+  "value": 2168294,
+  "tex": "2,168,294",
+  "kind": "primary",
+  "what": "race F: input plus output tokens, five runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "GitBareTokens",
+  "value": 493609,
+  "tex": "493,609",
+  "kind": "primary",
+  "what": "bare: input plus output tokens, five runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoBareRuns",
+  "value": 5,
+  "tex": "5",
+  "kind": "primary",
+  "what": "video-processing, bare Opus 5.5: runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoBarePassed",
+  "value": 0.0,
+  "tex": "0",
+  "kind": "primary",
+  "what": "video-processing, bare Opus 5.5: passed",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoBareInput",
+  "value": 262274.2,
+  "tex": "262,274",
+  "kind": "primary",
+  "what": "video-processing, bare Opus 5.5: input tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoBareShare",
+  "value": 0.8865431674179161,
+  "tex": "88.7\\%",
+  "kind": "primary",
+  "what": "video-processing, bare Opus 5.5: share of input read from cache",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoBareOutput",
+  "value": 16357.4,
+  "tex": "16,357",
+  "kind": "primary",
+  "what": "video-processing, bare Opus 5.5: output tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoBareCost",
+  "value": 0.52240068,
+  "tex": "\\$0.522",
+  "kind": "primary",
+  "what": "video-processing, bare Opus 5.5: dollars per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoBareCalls",
+  "value": 16.4,
+  "tex": "16.4",
+  "kind": "primary",
+  "what": "video-processing, bare Opus 5.5: model calls per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosRuns",
+  "value": 5,
+  "tex": "5",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: runs",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosPassed",
+  "value": 4.0,
+  "tex": "4",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: passed",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosInput",
+  "value": 600773.8,
+  "tex": "600,774",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: input tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosShare",
+  "value": 0.7919156927282781,
+  "tex": "79.2\\%",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: share of input read from cache",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosOutput",
+  "value": 24648.2,
+  "tex": "24,648",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: output tokens per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosCost",
+  "value": 1.21309404,
+  "tex": "\\$1.213",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: dollars per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosCalls",
+  "value": 30.6,
+  "tex": "30.6",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: model calls per run",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosTokensRatio",
+  "value": 2.244619777512673,
+  "tex": "2.24$\\times$",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: all per run, Kairos / bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosCostRatio",
+  "value": 2.322152490306866,
+  "tex": "2.32$\\times$",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: cost per run, Kairos / bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosCallCostExtra",
+  "value": 0.24455231506642483,
+  "tex": "24\\%",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: extra dollars per model call, Kairos over bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "VideoKairosCallsRatio",
+  "value": 1.8658536585365857,
+  "tex": "1.9$\\times$",
+  "kind": "primary",
+  "what": "video-processing, Kairos 0.1.1: model calls per run, Kairos / bare",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/appendix_runs.csv": "2ef3a37a1ae3"
+  }
+ },
+ {
+  "name": "AiderKairos",
+  "value": 139,
+  "tex": "139",
+  "kind": "primary",
+  "what": "Aider Polyglot pod 19/11, within two tries: Kairos",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderBare",
+  "value": 103,
+  "tex": "103",
+  "kind": "primary",
+  "what": "the same, bare model",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderTotal",
+  "value": 225,
+  "tex": "225",
+  "kind": "primary",
+  "what": "exercises (asserted in aider_pairs)",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderKairosPct",
+  "value": 0.6177777777777778,
+  "tex": "61.8\\%",
+  "kind": "primary",
+  "what": "the same in per cent",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderBarePct",
+  "value": 0.4577777777777778,
+  "tex": "45.8\\%",
+  "kind": "primary",
+  "what": "the same in per cent",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodKairosInput",
+  "value": 186.747586,
+  "tex": "186.7",
+  "kind": "primary",
+  "what": "Aider pod 19/11: Kairos input tokens, millions",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/risultati_per_esercizio.tar.zst": "3e044feeabd4"
+  }
+ },
+ {
+  "name": "AiderPodBareInput",
+  "value": 4.097576,
+  "tex": "4.1",
+  "kind": "primary",
+  "what": "the same: bare input tokens, millions, counted by the model server",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo_server_calls.jsonl": "32c549fffa74"
+  }
+ },
+ {
+  "name": "AiderPodInputRatio",
+  "value": 45.575136617356215,
+  "tex": "45.6",
+  "kind": "primary",
+  "what": "the same: Kairos input / bare input, both counted by the model server",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/risultati_per_esercizio.tar.zst": "3e044feeabd4",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo_server_calls.jsonl": "32c549fffa74"
+  }
+ },
+ {
+  "name": "AiderPodCachedShare",
+  "value": 0.8591736120219514,
+  "tex": "86\\%",
+  "kind": "primary",
+  "what": "the same: share of Kairos input read from cache",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/risultati_per_esercizio.tar.zst": "3e044feeabd4"
+  }
+ },
+ {
+  "name": "AiderPodRecomputed",
+  "value": 26.298988,
+  "tex": "26.3",
+  "kind": "primary",
+  "what": "the same: Kairos recomputed tokens, millions",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/risultati_per_esercizio.tar.zst": "3e044feeabd4"
+  }
+ },
+ {
+  "name": "LeaderboardModels",
+  "value": 69,
+  "tex": "69",
+  "kind": "primary",
+  "what": "Aider Polyglot public leaderboard, fetched 30/12/2026: models",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535"
+  }
+ },
+ {
+  "name": "LeaderboardBareRank",
+  "value": 40,
+  "tex": "40",
+  "kind": "primary",
+  "what": "the same: rank of the bare score",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "LeaderboardKairosRank",
+  "value": 21,
+  "tex": "21",
+  "kind": "primary",
+  "what": "the same: rank of the Kairos score",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "LeaderboardOne",
+  "value": 0.617,
+  "tex": "61.7\\%",
+  "kind": "primary",
+  "what": "the same: o1-2024-12-17 (high)",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535"
+  }
+ },
+ {
+  "name": "LeaderboardSonnetThinking",
+  "value": 0.613,
+  "tex": "61.3\\%",
+  "kind": "primary",
+  "what": "the same: claude-sonnet-4-20250514 (32k thinking)",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535"
+  }
+ },
+ {
+  "name": "LeaderboardSonnet",
+  "value": 0.564,
+  "tex": "56.4\\%",
+  "kind": "primary",
+  "what": "the same: claude-sonnet-4-20250514 (no thinking)",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535"
+  }
+ },
+ {
+  "name": "LeaderboardGptFourOne",
+  "value": 0.524,
+  "tex": "52.4\\%",
+  "kind": "primary",
+  "what": "the same: gpt-4.1",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_polyglot_leaderboard_3012.yml": "85a50b259535"
+  }
+ },
+ {
+  "name": "AiderPodOnlyKairos",
+  "value": 60,
+  "tex": "60",
+  "kind": "primary",
+  "what": "Aider pod 19/11, within two tries: passed only by Kairos",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodOnlyBare",
+  "value": 24,
+  "tex": "24",
+  "kind": "primary",
+  "what": "the same: passed only by the bare model",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodMcNemar",
+  "value": 0.00010714768358467153,
+  "tex": "0.0001",
+  "kind": "primary",
+  "what": "the same: exact McNemar p",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodFirstBare",
+  "value": 45,
+  "tex": "45",
+  "kind": "primary",
+  "what": "Aider pod 19/11, first try: bare passes",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodFirstKairos",
+  "value": 71,
+  "tex": "71",
+  "kind": "primary",
+  "what": "first try: Kairos passes",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodFirstOnlyKairos",
+  "value": 40,
+  "tex": "40",
+  "kind": "primary",
+  "what": "first try: passed only by Kairos",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodFirstOnlyBare",
+  "value": 14,
+  "tex": "14",
+  "kind": "primary",
+  "what": "first try: passed only by the bare model",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderPodFirstMcNemar",
+  "value": 0.0005354355028570623,
+  "tex": "0.0005",
+  "kind": "primary",
+  "what": "first try: exact McNemar p",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/nudo.jsonl": "e3fcefd0b44a",
+   "materiale/paper_rilascio/latex/dati/aider_pod_1911/kairos.jsonl": "1d86bbe93d0b"
+  }
+ },
+ {
+  "name": "AiderReplay",
+  "value": 156.0,
+  "tex": "156",
+  "kind": "secondary",
+  "what": "19/11 race after replaying only its failures: never set against the bare score",
+  "sources": {
+   "materiale/PONTE_2026-11-23.md": "8763522f3baf"
+  }
+ },
+ {
+  "name": "SweLiveTasks",
+  "value": 79,
+  "tex": "79",
+  "kind": "primary",
+  "what": "SWE-rebench, running race, latest version per task: tasks",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/swe_attempts.csv": "8803a30b367c"
+  }
+ },
+ {
+  "name": "SweLiveKairosPct",
+  "value": 0.27172995780590714,
+  "tex": "27.2\\%",
+  "kind": "primary",
+  "what": "Kairos, averaged by task, latest version per task",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/swe_attempts.csv": "8803a30b367c"
+  }
+ },
+ {
+  "name": "SweLiveBarePct",
+  "value": 0.26582278481012656,
+  "tex": "26.6\\%",
+  "kind": "primary",
+  "what": "official bare, averaged over the same tasks",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/swe_bare.csv": "61881afd7180",
+   "materiale/paper_rilascio/latex/dati/swe_attempts.csv": "8803a30b367c"
+  }
+ },
+ {
+  "name": "SweCacheShare",
+  "value": 0.9561267752766235,
+  "tex": "95.6\\%",
+  "kind": "primary",
+  "what": "share of input read from cache, Kairos only",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/swe_attempts.csv": "8803a30b367c"
+  }
+ },
+ {
+  "name": "PrefixSameTail",
+  "value": 0.99,
+  "tex": "99\\%",
+  "kind": "secondary",
+  "what": "apply-template probe: same prefix, other tail: reuse",
+  "sources": {
+   "docs/prove/01_prefisso_caldo.md": "91b85acaef7a"
+  }
+ },
+ {
+  "name": "PrefixWithTools",
+  "value": 0.98,
+  "tex": "98\\%",
+  "kind": "secondary",
+  "what": "apply-template probe: common prefix, then tools: reuse",
+  "sources": {
+   "docs/prove/01_prefisso_caldo.md": "91b85acaef7a"
+  }
+ },
+ {
+  "name": "PrefixOtherSystem",
+  "value": 0.0,
+  "tex": "0\\%",
+  "kind": "secondary",
+  "what": "apply-template probe: system differs from character 0: reuse",
+  "sources": {
+   "docs/prove/01_prefisso_caldo.md": "91b85acaef7a"
+  }
+ },
+ {
+  "name": "PrefixOtherRole",
+  "value": 0.0,
+  "tex": "0\\%",
+  "kind": "secondary",
+  "what": "apply-template probe: same text moved from system to user: reuse",
+  "sources": {
+   "docs/prove/01_prefisso_caldo.md": "91b85acaef7a"
+  }
+ },
+ {
+  "name": "HeadChars",
+  "value": 9961.0,
+  "tex": "9,961",
+  "kind": "secondary",
+  "what": "one real turn: characters of shell A",
+  "sources": {
+   "docs/INFERENZA_ESEMPIO.md": "4bcb1d8c6459"
+  }
+ },
+ {
+  "name": "HeadTools",
+  "value": 56.0,
+  "tex": "56",
+  "kind": "secondary",
+  "what": "one real turn: tools listed in shell A",
+  "sources": {
+   "docs/INFERENZA_ESEMPIO.md": "4bcb1d8c6459"
+  }
+ },
+ {
+  "name": "FinalTaskChars",
+  "value": 8555.0,
+  "tex": "8,555",
+  "kind": "secondary",
+  "what": "one real turn: characters of D's task, persona included",
+  "sources": {
+   "docs/INFERENZA_ESEMPIO.md": "4bcb1d8c6459"
+  }
+ },
+ {
+  "name": "HeadTokens",
+  "value": 8220.0,
+  "tex": "8,220",
+  "kind": "secondary",
+  "what": "one real turn: tokens of shell A in the cache at its bookmark",
+  "sources": {
+   "docs/INFERENZA_ESEMPIO.md": "4bcb1d8c6459"
+  }
+ },
+ {
+  "name": "HandoffTenMin",
+  "value": 0.8450975518826892,
+  "tex": "0.85$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges: lowest framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-10.json": "14707afe7790"
+  }
+ },
+ {
+  "name": "HandoffTenMax",
+  "value": 1.6070585311296135,
+  "tex": "1.61$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges: highest framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-10.json": "14707afe7790"
+  }
+ },
+ {
+  "name": "HandoffFortyMin",
+  "value": 3.058288274370462,
+  "tex": "3.06$\\times$",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: lowest framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffFortyMax",
+  "value": 7.786142437818631,
+  "tex": "7.79$\\times$",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: highest framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffFortyBare",
+  "value": 6996,
+  "tex": "6,996",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges, one role: bare agent, recomputed tokens",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffFortyKairosOne",
+  "value": 12720,
+  "tex": "12,720",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges, one role: Kairos, recomputed tokens",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffNativeFortyMin",
+  "value": 4.590267264019775,
+  "tex": "4.59$\\times$",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges, native history: lowest framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-40.json": "9fb52ac3639d"
+  }
+ },
+ {
+  "name": "HandoffNativeFortyMax",
+  "value": 25.912096400432567,
+  "tex": "25.91$\\times$",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges, native history: highest framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-40.json": "9fb52ac3639d"
+  }
+ },
+ {
+  "name": "HandoffOneRoleGapPerExchange",
+  "value": 147.5897435897436,
+  "tex": "148",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges, one role: Kairos minus bare agent, recomputed tokens per exchange from the second",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffKairosPerExchange",
+  "value": 1618.25,
+  "tex": "1,618",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: Kairos recomputed tokens per exchange",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffKairosCachedShare",
+  "value": 0.9070162308606134,
+  "tex": "90.7\\%",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: share of Kairos prompt tokens read from cache",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffBareCachedShare",
+  "value": 0.9496976538514081,
+  "tex": "95.0\\%",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: share of prompt tokens read from cache, one bare agent with no handoff",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffCliffAutogen",
+  "value": 16,
+  "tex": "16",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: first exchange where AutoGen loses its cache",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffCliffSdk",
+  "value": 29,
+  "tex": "29",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: first exchange where the OpenAI Agents SDK loses its cache",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffCliffLanggraph",
+  "value": 36,
+  "tex": "36",
+  "kind": "primary",
+  "what": "handoff, 40 exchanges: first exchange where LangGraph loses its cache",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-40.json": "d8250e71a694"
+  }
+ },
+ {
+  "name": "HandoffOneCacheNativeMin",
+  "value": 6.4591151982105135,
+  "tex": "6.46$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges, native history, server that keeps one prompt (computed): min framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/one-cache-10.json": "8407f26e0722"
+  }
+ },
+ {
+  "name": "HandoffOneCacheNativeMax",
+  "value": 18.673107990555486,
+  "tex": "18.67$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges, native history, server that keeps one prompt (computed): max framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/one-cache-10.json": "8407f26e0722"
+  }
+ },
+ {
+  "name": "HandoffOneCacheEqualMin",
+  "value": 2.625947558096185,
+  "tex": "2.63$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges, final history, server that keeps one prompt (computed): min framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/one-cache-10.json": "8407f26e0722"
+  }
+ },
+ {
+  "name": "HandoffOneCacheEqualMax",
+  "value": 6.4591151982105135,
+  "tex": "6.46$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges, final history, server that keeps one prompt (computed): max framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/one-cache-10.json": "8407f26e0722"
+  }
+ },
+ {
+  "name": "HandoffModelRight",
+  "value": 271,
+  "tex": "271",
+  "kind": "primary",
+  "what": "server model against the measured 10-exchange native run: cache_matches",
+  "sources": {
+   "docs/dati/framework_handoff/one-cache-10.json": "8407f26e0722"
+  }
+ },
+ {
+  "name": "HandoffModelCalls",
+  "value": 280,
+  "tex": "280",
+  "kind": "primary",
+  "what": "server model against the measured 10-exchange native run: calls",
+  "sources": {
+   "docs/dati/framework_handoff/one-cache-10.json": "8407f26e0722"
+  }
+ },
+ {
+  "name": "HandoffNativeTenMin",
+  "value": 1.5673542935255376,
+  "tex": "1.57$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges, native history: min framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-10.json": "f9655294d96b"
+  }
+ },
+ {
+  "name": "HandoffNativeTenMax",
+  "value": 4.473219833478315,
+  "tex": "4.47$\\times$",
+  "kind": "primary",
+  "what": "handoff, 10 exchanges, native history: max framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-10.json": "f9655294d96b"
+  }
+ },
+ {
+  "name": "HandoffUsersOneMin",
+  "value": 1.2169213566902721,
+  "tex": "1.22$\\times$",
+  "kind": "primary",
+  "what": "handoff, one user, first 5 exchanges, native history: min framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-10.json": "f9655294d96b"
+  }
+ },
+ {
+  "name": "HandoffUsersFiveMin",
+  "value": 2.0718730318679937,
+  "tex": "2.07$\\times$",
+  "kind": "primary",
+  "what": "handoff, five users, 5 exchanges, native history: min framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-u5-t5.json": "f8bb396a7c84"
+  }
+ },
+ {
+  "name": "HandoffUsersGrowthMin",
+  "value": 6.148549641148326,
+  "tex": "6.15$\\times$",
+  "kind": "primary",
+  "what": "handoff, 5 exchanges, native history, five users over one: min growth of the frameworks' recomputed tokens",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-u5-t5.json": "f8bb396a7c84",
+   "docs/dati/framework_handoff/measurement-native-10.json": "f9655294d96b"
+  }
+ },
+ {
+  "name": "HandoffUsersOneMax",
+  "value": 2.1277177289104237,
+  "tex": "2.13$\\times$",
+  "kind": "primary",
+  "what": "handoff, one user, first 5 exchanges, native history: max framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-10.json": "f9655294d96b"
+  }
+ },
+ {
+  "name": "HandoffUsersFiveMax",
+  "value": 5.878045093840534,
+  "tex": "5.88$\\times$",
+  "kind": "primary",
+  "what": "handoff, five users, 5 exchanges, native history: max framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-u5-t5.json": "f8bb396a7c84"
+  }
+ },
+ {
+  "name": "HandoffUsersGrowthMax",
+  "value": 13.62425551792596,
+  "tex": "13.62$\\times$",
+  "kind": "primary",
+  "what": "handoff, 5 exchanges, native history, five users over one: max growth of the frameworks' recomputed tokens",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-u5-t5.json": "f8bb396a7c84",
+   "docs/dati/framework_handoff/measurement-native-10.json": "f9655294d96b"
+  }
+ },
+ {
+  "name": "HandoffUsersKairosGrowth",
+  "value": 4.931668530252205,
+  "tex": "4.93$\\times$",
+  "kind": "primary",
+  "what": "handoff, 5 exchanges, native history, five users over one: growth of Kairos's recomputed tokens",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-u5-t5.json": "f8bb396a7c84",
+   "docs/dati/framework_handoff/measurement-native-10.json": "f9655294d96b"
+  }
+ },
+ {
+  "name": "HandoffUsersForecastError",
+  "value": 0.02039079313740988,
+  "tex": "2.0\\%",
+  "kind": "primary",
+  "what": "server model, native history, prediction written before the five-user run: largest distance from the measured tokens, Kairos and four frameworks",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-native-u5-t5.json": "f8bb396a7c84",
+   "docs/dati/framework_handoff/prediction-native-u5-t5.json": "88ae1ff1f69e"
+  }
+ },
+ {
+  "name": "HandoffUsersFinalOneMin",
+  "value": 0.8387377313952044,
+  "tex": "0.84$\\times$",
+  "kind": "primary",
+  "what": "handoff, one user, first 5 exchanges, equal history: min framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-10.json": "14707afe7790"
+  }
+ },
+ {
+  "name": "HandoffUsersFinalFiveMin",
+  "value": 1.4552966368560272,
+  "tex": "1.46$\\times$",
+  "kind": "primary",
+  "what": "handoff, five users, 5 exchanges, equal history: min framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-u5-t5.json": "c57bf2efd795"
+  }
+ },
+ {
+  "name": "HandoffUsersFinalOneMax",
+  "value": 1.6120014908684308,
+  "tex": "1.61$\\times$",
+  "kind": "primary",
+  "what": "handoff, one user, first 5 exchanges, equal history: max framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-10.json": "14707afe7790"
+  }
+ },
+ {
+  "name": "HandoffUsersFinalFiveMax",
+  "value": 2.169064113868245,
+  "tex": "2.17$\\times$",
+  "kind": "primary",
+  "what": "handoff, five users, 5 exchanges, equal history: max framework/Kairos recomputed ratio",
+  "sources": {
+   "docs/dati/framework_handoff/measurement-final-u5-t5.json": "c57bf2efd795"
+  }
+ },
+ {
+  "name": "AstraDedaloPrompt",
+  "value": 14462.684210526315,
+  "tex": "14,463",
+  "kind": "primary",
+  "what": "configure-git-webserver, GPT-6.3 Astra, last five Kairos runs, dedalo: mean prompt tokens per call",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/astra_roles.csv": "ae78a92f513e"
+  }
+ },
+ {
+  "name": "AstraJudgePrompt",
+  "value": 2952.133333333333,
+  "tex": "2,952",
+  "kind": "primary",
+  "what": "configure-git-webserver, GPT-6.3 Astra, last five Kairos runs, judge: mean prompt tokens per call",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/astra_roles.csv": "ae78a92f513e"
+  }
+ },
+ {
+  "name": "AstraDedaloShare",
+  "value": 0.9504475349317429,
+  "tex": "95\\%",
+  "kind": "primary",
+  "what": "configure-git-webserver, GPT-6.3 Astra, last five Kairos runs, dedalo: share of prompt read from cache",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/astra_roles.csv": "ae78a92f513e"
+  }
+ },
+ {
+  "name": "GitSecondJudgements",
+  "value": 14,
+  "tex": "14",
+  "kind": "primary",
+  "what": "configure-git-webserver, Kairos arm curato, five runs: judgements, all with the never-run command in the judge's sheet",
+  "sources": {
+   "materiale/paper_rilascio/latex/dati/astra_judgements.csv": "4e4e142d8a34"
+  }
+ },
+ {
+  "name": "ShellTests",
+  "value": 19.0,
+  "tex": "19",
+  "kind": "secondary",
+  "what": "shell unit test on engine 0.1.5.dev1: tests passed",
+  "sources": {
+   "materiale/paper_rilascio/fonti/gusci_015dev1_3012.md": "54ded492cb44"
+  }
+ },
+ {
+  "name": "ShellTraceCalls",
+  "value": 48,
+  "tex": "48",
+  "kind": "secondary",
+  "what": "trace checker on engine 0.1.4: model calls read, no rule broken",
+  "sources": {
+   "materiale/paper_rilascio/fonti/gusci_015dev1_3012.md": "54ded492cb44"
+  }
+ }
+]

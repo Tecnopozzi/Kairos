@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from kairos.core import client_tools, executed_lines, guardia_uscita, router_engine
+from kairos.core import client_tools, executed_lines, guardia_uscita, proof_runs, router_engine
 from kairos.core import verifica_completamento as completion
 from kairos.core.client_tools import ClientBridge
 
@@ -289,6 +289,105 @@ def test_the_delivery_is_refused_once_and_the_judge_reads_the_fact(repo, client)
     history.append(_record('python -c "print(1)"', '1'))
     assert router_engine._completion_gap('fix double', 'OUTCOME: DONE') == '', 'an unrelated run does not reopen it'
     assert client.completion_state['changed_line_probes'] == 1
+
+
+def _printed(repo: Path, client, source: str, *names: str) -> list[dict]:
+    """The fix, then checks never run before it that only print PASS: no exit status is recorded."""
+    history = [_record("sed -i 's/x + 1/x * 2/' pkg/mod.py")]
+    for name in names:
+        (repo / name).write_text(source)
+        history.append({**_record(f"cat > {name} << 'EOF'\n{source}EOF\npython {name}", 'PASS'), 'exit_code': None})
+    guardia_uscita.inizia('fix double')
+    guardia_uscita.stato_estensioni()['completion_history'] = client.completion_state['completion_history'] = history
+    return history
+
+
+def _done(*refs: int) -> str:
+    return 'OUTCOME: DONE\nREQUIREMENT_RESULTS: {"S1": ' + str(list(refs)) + '}'
+
+
+def test_a_cited_proof_of_unknown_outcome_must_execute_the_change(repo, client):
+    history = _printed(repo, client, _BLIND, 'copy.py')
+    assert proof_runs._passed(history[-1]) is None and completion._ran_code(history[-1])
+    assert router_engine._completion_gap('fix double', 'OUTCOME: DONE') == '', 'not offered as proof'
+    assert "executed 0 of the 1 changed lines (pkg/mod.py): 'python copy.py'" in router_engine._completion_gap(
+        'fix double', _done(2))
+    assert 'executed 0 of the 1' in router_engine._completion_facts(), 'the next judge reads it before citing'
+    assert router_engine._completion_gap('fix double', _done(2)) == '', 'refused once'
+    assert client.completion_state['changed_line_probes'] == 1
+
+
+def test_a_cited_proof_of_unknown_outcome_that_calls_the_change_closes(repo, client):
+    _printed(repo, client, _REAL, 'real.py')
+    assert router_engine._completion_gap('fix double', _done(2)) == '' and _result(client) == [True]
+
+
+def _named(repo: Path, client, **sources: str) -> str:
+    """The judge's answer to a DONE citing one check per source, in the order they ran."""
+    history = []
+    for name, source in sources.items():
+        history = history + _printed(repo, client, source, f'{name}.py')[bool(history):]
+    guardia_uscita.stato_estensioni()['completion_history'] = client.completion_state['completion_history'] = history
+    return router_engine._completion_gap('fix double', _done(*range(2, len(history) + 1)))
+
+
+@pytest.mark.parametrize('order', [('copy', 'real'), ('real', 'copy')])
+def test_a_proof_the_tracer_cannot_see_is_not_overruled_by_a_copy(repo, client, order):
+    isolated = ('import subprocess, sys\nsubprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, \'.\'); '
+                'from pkg.mod import double; assert double(4) == 8"], check=True)\n')
+    sources = {'copy': _BLIND, 'real': isolated}
+    assert _named(repo, client, **{name: sources[name] for name in order}) == ''
+    assert sorted(_result(client), key=str) == [False, None]
+
+
+@pytest.mark.parametrize('run', ['python -I real.py', 'python real.py > out.txt', 'node real.js'])
+def test_a_proof_that_cannot_be_run_again_is_not_overruled_by_a_copy(repo, client, run):
+    history = _printed(repo, client, _BLIND, 'copy.py')
+    history.append({**_record(run, 'PASS'), 'exit_code': None})
+    assert executed_lines._check_line(history[-1], history) == '' and completion._ran_code(history[-1])
+    assert router_engine._completion_gap('fix double', _done(2, 3)) == ''
+    assert 'changed_line_probes' not in client.completion_state, 'nothing to learn from a probe'
+
+
+def test_a_proof_that_writes_a_file_is_not_overruled_by_a_later_copy(repo, client):
+    writer = _REAL + 'open("out.txt", "w").write("x")\n'
+    assert _named(repo, client, real=writer, copy=_BLIND) == ''
+    assert proof_runs.reproduction_pair(client.completion_state['completion_history'])['last_source_edit'] == 2
+    assert 'changed_line_probes' not in client.completion_state
+
+
+def test_a_copy_run_in_the_command_of_the_fix_is_measured(repo, client):
+    _printed(repo, client, _BLIND, 'copy.py')
+    history = [_record(f"cat > pkg/mod.py << 'EOF'\n{_NEW}EOF\npython copy.py", 'PASS')]
+    guardia_uscita.stato_estensioni()['completion_history'] = client.completion_state['completion_history'] = history
+    assert "'python copy.py'" in router_engine._completion_gap('fix double', _done(1))
+
+
+@pytest.mark.parametrize('read', ['cat pkg/mod.py', 'git diff', 'mkdir -p out'])
+def test_a_cited_command_that_runs_no_code_does_not_cover_a_copy(repo, client, read):
+    history = _printed(repo, client, _BLIND, 'copy.py')
+    history.append(_record(read, 'text'))
+    assert 'executed 0 of the 1' in router_engine._completion_gap('fix double', _done(2, 3))
+
+
+def test_copies_beyond_one_probe_are_all_measured(repo, client):
+    gap = _named(repo, client, one=_BLIND, two=_BLIND, three=_BLIND)
+    assert "'python one.py'; 'python three.py'; 'python two.py'." in gap and 'not measured' not in gap
+    assert _result(client) == [False] * 3 and client.completion_state['changed_line_probes'] == 2
+
+
+def test_the_real_proof_beyond_one_probe_closes(repo, client):
+    assert _named(repo, client, real=_REAL, one=_BLIND, two=_BLIND) == ''
+    assert _result(client) == [False, False, True]
+
+
+def test_checks_beyond_the_budget_are_stated_and_refused_once(repo, client):
+    client.completion_state['changed_line_probes'] = executed_lines.CHANGED_LINE_PROBES_CAP - 1
+    gap = _named(repo, client, one=_BLIND, two=_BLIND, three=_BLIND)
+    assert 'executed 0 of the 1' in gap and ' 1 more offered check(s) were not measured, the budget is spent.' in gap
+    assert _result(client) == [False, False], 'two measured, the cap holds'
+    assert client.completion_state['changed_line_probes'] == executed_lines.CHANGED_LINE_PROBES_CAP
+    assert router_engine._completion_gap('fix double', _done(2, 3, 4)) == '', 'refused once'
 
 
 _DELETIONS = {

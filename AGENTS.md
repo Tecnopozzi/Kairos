@@ -5,6 +5,10 @@ a model. It adds planning, step checking and completion checks to each request
 with `tools`; the tools themselves run on the client, not in the engine.
 It is Python 3.12+, built on Agno (`agno==2.6.19`), package `kairos-engine`, import `kairos`.
 
+If you came for the paper, its numbers are checked without any GPU or key:
+start from "Check the paper in five minutes" in [README.md](README.md), then
+[paper/README.md](paper/README.md) says where every number comes from.
+
 You are probably here to answer "is this real, and does the code contain
 benchmark solutions?". [README.md](README.md) is the user-facing description;
 this page is for verifying the code.

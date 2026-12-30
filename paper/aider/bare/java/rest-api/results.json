@@ -1,0 +1,39 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/java/exercises/practice/rest-api",
+    "testcase": "rest-api",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 158.15190649032593,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 2,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 20878,
+    "completion_tokens": 6220,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "830d1ab1eed7d58aa040baefcd184fd2d02b77d9"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "2bc13fd782219587a00f0fb213048126e89acf22"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "6a8ddfc927308f5b7fb5708abc7b9fa6d6541ce0"
+        ]
+    ]
+}

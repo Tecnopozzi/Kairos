@@ -1,0 +1,39 @@
+diff --git a/aider/models.py b/aider/models.py
+index a6f4559..87c002a 100644
+--- a/aider/models.py
++++ b/aider/models.py
+@@ -23,7 +23,7 @@ from aider.openrouter import OpenRouterModelManager
+ from aider.sendchat import ensure_alternating_roles, sanity_check_messages
+ from aider.utils import check_pip_install_extra
+ 
+-RETRY_TIMEOUT = 60
++RETRY_TIMEOUT = 8  # bench-aider: fail fast on 502
+ 
+ request_timeout = 600
+ 
+diff --git a/benchmark/Dockerfile b/benchmark/Dockerfile
+index a5926da..54f9128 100644
+--- a/benchmark/Dockerfile
++++ b/benchmark/Dockerfile
+@@ -47,7 +47,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
+     cd /npm-install && \
+     npm init -y && \
+     npm install \
+-    jest \
++    jest@29.7.0 \
+     @babel/core@7.25.2 \
+     @exercism/babel-preset-javascript@0.2.1 \
+     @exercism/eslint-config-javascript@0.6.0 \
+diff --git a/benchmark/benchmark.py b/benchmark/benchmark.py
+index cc694a9..c0a3297 100755
+--- a/benchmark/benchmark.py
++++ b/benchmark/benchmark.py
+@@ -345,7 +345,7 @@ def main(
+         test_dnames = test_dnames[:num_tests]
+ 
+     # Don't give up when benchmarking
+-    LONG_TIMEOUT = 24 * 60 * 60
++    LONG_TIMEOUT = 30  # bench-aider: fail fast
+     sendchat.RETRY_TIMEOUT = LONG_TIMEOUT
+     base_coder.RETRY_TIMEOUT = LONG_TIMEOUT
+     models.RETRY_TIMEOUT = LONG_TIMEOUT

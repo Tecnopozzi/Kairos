@@ -1,0 +1,42 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/linked-list",
+    "testcase": "linked-list",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        true
+    ],
+    "cost": 0.0,
+    "duration": 144.11758494377136,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 6,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 21649,
+    "completion_tokens": 5225,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "dc68efb957d1e9395e57736452e135306141bd3a"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "44619671d8f6266e1c94229b134a733a5dfc6123"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "e9a33e61617fefb9468c1dcc40f7848bccd2d0cb"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "7c95eea0bb67d1bf0826773a2f7ed92bbc3cfa7e"
+        ]
+    ]
+}

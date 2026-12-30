@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/crypto-square",
+    "testcase": "crypto-square",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        true
+    ],
+    "cost": 0.0,
+    "duration": 124.23048186302185,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 1,
+    "num_user_asks": 11,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 1,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 70384,
+    "completion_tokens": 10520,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "0981f0e0f471a304fbb2b75fb9dcff4d09b91c11"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "e9c43c8d9f9d031a21f66c6634cd26b2aec8d848"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "f2c18107078aaf0869baef40e06cf2a61bda6722"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "c56b5906d413ac9941bb305677cfa38b091b8ef8"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "04bb8e32d47a4fa4aab62ca1b8c2d4305f57375b"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "fbeb3bfbae405fe1e7740c3ab44a74c668520e23"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "efc44374bc95bb882886e28310637007420f2f2b"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "e0730be5340a030734fe90e8e18c2351f720d98d"
+        ]
+    ]
+}

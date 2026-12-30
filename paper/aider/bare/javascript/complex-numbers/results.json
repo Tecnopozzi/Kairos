@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/javascript/exercises/practice/complex-numbers",
+    "testcase": "complex-numbers",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 16.780128240585327,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 0,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 4425,
+    "completion_tokens": 1517,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "ee3ec3c9b9f6e7f463fa0ec5fc227a7e9b5b430b"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "ac1ddc1223216ea1194d2686593c5eb14027fc90"
+        ]
+    ]
+}

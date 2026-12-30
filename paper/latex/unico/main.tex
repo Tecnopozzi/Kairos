@@ -1,0 +1,118 @@
+\documentclass[10pt]{article}
+\newif\iffinalpaper\finalpapertrue % uncomment for the release build: placeholders become errors
+\input{../shared/preamble}
+\usepackage{xurl}
+\usepackage{array}
+\newcommand{\rr}{\raggedright\arraybackslash}
+% Names used only by this paper. Version numerals go through \design{} so that the number checker accepts them.
+\newcommand{\haiku}{Claude Haiku \design{5.5}}
+\newcommand{\tbench}{Terminal-Bench \design{2.1}}
+\newcommand{\oldengine}{Kairos \design{0.1.1}}
+\newcommand{\faultengine}{Kairos \design{0.1.0}}
+\newcommand{\gb}{\design{16}~GB}
+\date{\iffinalpaper\else Draft, version \design{1}, 24 December 2026. Red marks are placeholders and missing sources.\fi}
+
+\title{The System Prompt at the End, as Anthropic Advises,\\ Hides a Door. I Looked Inside.\\[\design{0.6}em] \large A New Way of Doing Inference}
+\author{\paperauthor}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Kairos gets more out of the model you already use. You call it as you would call a model, through the standard OpenAI interface; inside,
+it is a harness that puts to work the model you assign to it, whichever it is.
+
+I started out to improve small models, the ones that run on a card at home. The first was \qwen{}, an
+open model quantised to \design{3} bits so that it would fit in an RTX \design{3060}, and even so it does not fit entirely in VRAM. On Aider Polyglot, with two tries as in the
+public leaderboard and on the same rented GPU, it went from \AiderBare{} exercises out of \AiderTotal{} on its own to \AiderKairos{} inside
+Kairos (from \AiderBarePct{} to \AiderKairosPct). The public leaderboard measures models at full precision. Among its \LeaderboardModels{} models, \AiderBarePct{} would be number \LeaderboardBareRank{}, below the middle; \AiderKairosPct{} would be number
+\LeaderboardKairosRank{}, next to o1 (\LeaderboardOne) and above Claude Sonnet \design{4} (\LeaderboardSonnetThinking{} with thinking, \LeaderboardSonnet{} without) and GPT-\design{4.1} (\LeaderboardGptFourOne).
+
+Then I noticed that the same method also improves frontier models. I tried it on two of them, each on a
+\tbench{} task that it never solved on its own. \astra{}, by OpenAI, on \texttt{configure-\allowbreak git-\allowbreak webserver}: on its own
+\GitBarePassed{} runs passed out of \GitBareRuns{}; inside Kairos, after three rounds of fixes to the engine, \RaceFPassed{} runs out of \RaceFRuns{}. \opus{}, by Anthropic, on \texttt{video-processing}: on its own \VideoBarePassed{} out of
+\VideoBareRuns{}; inside Kairos \VideoKairosPassed{} out of \VideoKairosRuns{}, with Kairos \design{0.1.1}.
+
+The engine holds neither the name nor the text of any task. When the model gets stuck, the engine puts the facts back in front of it and
+makes it reason until it finds the solution by itself. Kairos is like a good psychologist, who does not know the answer to your
+problem but leads you to find it. All the local
+work was done on two consumer cards, an RTX \design{3060} and an \gpuhome{}.
+
+This paper explains how it works.
+
+I was trying to optimise the work of an LLM during inference, to make the KV cache work better, and I was wondering whether the
+system prompt could be moved to the end. Anthropic gives two pieces of advice. The first: in long contexts, putting the question after the documents improves the quality of the
+answer \citep{anthropic-longcontext}. The second: an instruction needed halfway through a conversation can be added at the end, as
+a system message, without breaking the cache \citep{anthropic-midconv}. In both cases the real system prompt stays at the
+top. They serve to work better and to make use of the cache, not to change the way an agent is built.
+
+Behind the second piece of advice I glimpsed a little-explored door. If the beginning of the prompt never changes, the KV cache
+already has it. Then the instruction at the end can be rewritten at every call, for every role, paying only for the computation
+of the instruction itself.
+
+This paper describes everything that came after that intuition, and therefore the engine I built. At the top there is a
+fixed head, the same for every role and every person, that says only where the instructions are. Below it is the material,
+ordered from the most stable to the most volatile, which grows only at the tail. Last comes the instruction of the role that acts at
+that moment, and it is removed when that role is done.
+
+I ran the same multi-role conversation through four real frameworks (OpenAI Agents SDK, LangGraph, Agno, AutoGen) and
+through Kairos, on the same server. When the roles hand the work to each other, at \design{40} exchanges the frameworks recompute from \HandoffFortyMin{} to
+\HandoffFortyMax{} the tokens of Kairos, which grows in a straight line. On a
+paid service, tokens read from the cache cost a fraction of the full price.
+
+The tests always compare the same model, with the same input prompts, in two ways. The first is the
+\emph{bare model}: the model on its own, called through the standard OpenAI interface. The second is the very same
+model inside Kairos. Kairos, in turn, is called like a model, through the same interface, but inside it is a harness
+that uses the model you set. And since from the outside it looks like a model, it can in turn be used inside another harness.
+
+The numbers on cost and cache can be redone with the scripts of the release, on your model and with your key;
+Table~\ref{tab:reproduce} says, for each claim, what is needed.
+
+Two parts follow. Part A: the engine at work on real tasks. Part B: the token accounting. Section~\ref{sec:reproduce} gives, for each claim, the command that re-runs it.
+
+The name has two readings. In Greek \emph{kair\'os} is the right moment to do something: it is the idea of the engine, to give the
+model the right instruction at the moment it is needed, and to remove it when it is no longer needed. It is also an acronym:
+\textbf{K}ernel, \textbf{AI}, \textbf{R}outing, \textbf{OS}. Kairos is a kernel that routes the work of the AI to
+the right role, inside an operating system in which the daimons act as services around the model. Some are system daimons:
+they are part of the core and cannot be removed; others are created by the user. An operating system for LLMs.
+\end{abstract}
+
+\begin{center}
+\fbox{\parbox{0.92\linewidth}{\small
+\textbf{Author's note.} I was a programmer for part of my life. Today that trade, as I knew it, hardly exists any more: much of the code is written by artificial intelligence, and Kairos's code too was written by AI systems, by vibe coding, while I decided what to build, steered the work and checked its results. The English of this text is not mine either: I wrote it in Italian and AI translated it. I do not say this with resentment. I say it with gratitude, because without this help I would never have written a scientific paper, and I would never have thought I could present myself saying that I too have an idea worth hearing.
+
+\smallskip
+Kairos is my way of giving something back. AI gave me a hand doing what I could not do alone; I have tried to give it a hand in return. A model that says it used a tool and did not use it does not need retraining: it needs help to work. One puts beside it what an expert would do for a colleague: code that checks the facts instead of trusting the words, the rules and practices humans have already learned, the right task at the right moment. None of this changes the model; it changes the way it is made to work.
+
+\smallskip
+I worked with very limited funds. That is why almost all the measurements are made with local models, on two graphics cards at
+home: the problems I ran into are the ones anybody working with little runs into, and they are the people this work serves first. The runs on
+frontier models are few, chosen one by one, and I say so every time. Whoever has more means than I do can redo them, extend them and prove me wrong:
+that is why I publish the engine.
+
+\smallskip
+I believe the near future is this: an intelligence that helps people have a voice, and people who help intelligence work better. This work is a small step toward bringing them closer.}}
+\end{center}
+
+\input{body}
+
+\appendix
+\renewcommand{\thesection}{\Alph{section}}
+\input{part_a}
+\input{part_b}
+
+\section*{Data, code and use of AI}
+Every number in this paper is a macro generated by a script from a file of the project's repository, with the file's
+hash; some come from the reports of the tests, not from the raw data. The engine, the scripts that rebuild the numbers on cost and cache, and the material of this paper are public at
+\url{https://github.com/Tecnopozzi/Kairos}. The folder \path{paper/} holds the sources, the data and the scripts that rebuild every number, table and
+figure; the black boxes of the two frontier tasks and of the Aider race, with every call of Kairos to the model; and the harness of the Aider race. Of the
+internal reports it holds only the lines the number comes from. The harness and the black boxes of the \sweset{} race, which is still running, and the
+assistant's data stay private. The engine
+measured in the main text and in Part~\ref{b:intro} is described in the code of the released tag (\engine); the races of
+Part~\ref{a:intro} ran on versions named there, and where a run recorded no version I say so. All the work was done by me, in vibe coding, with the help of AI systems
+(Claude, Codex, Cursor): they wrote most of the engine's code under my direction, read the black-box records and the failed
+runs, counted the numbers through the scripts above, and drafted the prose of this version, which I direct and review. The
+name on this paper is only mine, and the text is in the first person singular. An AI system is not an author.
+
+\bibliography{../shared/refs}
+\end{document}

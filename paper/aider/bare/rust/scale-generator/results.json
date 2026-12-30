@@ -1,0 +1,35 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/rust/exercises/practice/scale-generator",
+    "testcase": "scale-generator",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 39.6723906993866,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 0,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 9303,
+    "completion_tokens": 3319,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "3cedc27b46f9ca06216b8fc71cb0578c18e00bdc"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "3c3d91177c701810cb53747a3a96a1e4bdadcfef"
+        ]
+    ]
+}

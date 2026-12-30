@@ -1,0 +1,59 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/cpp/exercises/practice/binary-search-tree",
+    "testcase": "binary-search-tree",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 150.16977167129517,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 0,
+    "num_user_asks": 12,
+    "num_exhausted_context_windows": 0,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 96041,
+    "completion_tokens": 10404,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "c53a07977b4feec9c7d13396e79c712a23b37423"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "ab06d39c50dd0f9644e286567aa6db33e16ba15b"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "a1e53fd3798c7a8dd0a00317599afdb9b9aa75cc"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "e859b73ec3b027bd5628502ba4d7b3e9a5b1ea56"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "1b1dbd68f8f8db1f52ab0eceaf9a424758e85fa1"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "4daef3f203bc8670a9c7a14f1b2ffcd5654893f6"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "958ae00036a81e127303d5d66b5263967efccf4e"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "51798a422b4ccf5d8179c0e0502b47156498d5cc"
+        ]
+    ]
+}

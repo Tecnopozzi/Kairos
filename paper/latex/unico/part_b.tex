@@ -1,0 +1,73 @@
+% Part B: KV cache, one-shot against long chats. Self-contained.
+\section{KV cache: where Kairos spends and where it saves}
+\label{b:intro}
+
+A server with a prefix cache reuses a prompt up to the first token that differs from a cached one. How much an
+assistant spends therefore depends on two things: how many tokens it sends, which grow with the number of roles and calls, and how much of
+them is already computed, which the layout of the main text keeps high. I look at two cases: one-shot tasks (one request, one
+result, no history) and conversations in which several roles hand the work to each other. Lumer et al.\ evaluate prompt caching in
+long-horizon agentic tasks \citep{lumer2026don}; here I compare an engine with many roles and the same model alone.
+
+\paragraph{The result in brief.} On a one-shot task Kairos spends more than the bare model, because it puts more roles to
+work, and in return it passes tasks that the bare model did not pass. When several roles hand the same conversation to each other, in long conversations it recomputes less
+than the frameworks, and the gap grows with the exchanges (Section~\ref{sec:evidence}).
+
+\subsection{Accounting}
+\label{b:accounting}
+
+For each arm I report the input tokens, the part read from the cache, the part recomputed, the generated tokens, and the dollars
+where a provider bills. On the local server the recomputed tokens are the server's own count of the tokens
+actually computed; on hosted APIs they are the input minus the cache reads, cache writes included. The dollars
+are the cost reported by the provider at the date of the run.
+
+A cache share alone misleads. A share is a ratio inside one arm: two arms with the same share can
+differ several times in tokens, and a high share is what any agent gets when its conversation grows
+at the tail. So every comparison with the bare model below gives the input plus output tokens for both arms and the
+ratio between them, not only the share. Prefill and generation do not have the same cost either: on my GPU one generated token
+costs about as much time as \GenerationOverPrefill{} prefilled ones, so a change in the generated tokens can
+hide any effect of the cache (Section~\ref{sec:why}).
+
+\subsection{One-shot: Kairos spends more, and reaches the goal}
+\label{b:oneshot}
+
+\paragraph{Hosted agentic tasks.}
+\label{b:hosted}
+Two \tbench{} tasks were run five times by a bare model in an agent harness and five times by the
+same model behind Kairos, exposed to the harness as an OpenAI-compatible model, on 22--23 December.
+Table~\ref{b:tab:oneshot} and Figure~\ref{b:fig:oneshot} give the averages per run.
+
+\begin{table}[htbp]
+\caption{Averages per run on two hosted tasks. Infrastructure faults are excluded. ``Share'' is the
+part of the input read from the cache: about the same for Kairos on the first task, lower on the second.}
+\label{b:tab:oneshot}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Arm & Passed & Input & Share & Output & Cost \\
+\midrule
+\texttt{configure-git-webserver}, bare & \GitBarePassed/\GitBareRuns & \GitBareInput & \GitBareShare & \GitBareOutput & \GitBareCost \\
+\quad Kairos & \RaceFPassed/\RaceFRuns & \RaceFInput & \RaceFShare & \RaceFOutput & \RaceFCost \\
+\texttt{video-processing}, bare & \VideoBarePassed/\VideoBareRuns & \VideoBareInput & \VideoBareShare & \VideoBareOutput & \VideoBareCost \\
+\quad \oldengine & \VideoKairosPassed/\VideoKairosRuns & \VideoKairosInput & \VideoKairosShare & \VideoKairosOutput & \VideoKairosCost \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\includegraphics{oneshot_input_en}
+\caption{Input tokens per run on the two hosted tasks of Table~\ref{b:tab:oneshot}, split into the part read from the cache
+(grey) and the part not cached (bare model orange, Kairos blue). The grey share is close on the first task and lower for Kairos on the second; Kairos sends more in every arm.}
+\label{b:fig:oneshot}
+\end{figure}
+
+The bare model passed none of these runs; Kairos passed \RaceFPassed{} out of \RaceFRuns{} on the first task and
+\VideoKairosPassed{} out of \VideoKairosRuns{} on the second. To do so it makes more calls (\RaceFCalls{} per run against
+\GitBareCalls{}; \VideoKairosCalls{} against \VideoBareCalls{}) and spends more: \RaceFTokensRatio{} and \VideoKairosTokensRatio{} the
+tokens, \RaceFCostRatio{} and \VideoKairosCostRatio{} the dollars. The bare model's conversation grows at the tail too, so the cache
+works well in both arms: here what Kairos gains is not the cache, it is getting to the end.
+
+One lesson holds for anyone who uses a cloud API: there the prefix cache works only if the client asks for it, by marking the point up to which
+to cache. A stable prefix is worth nothing until the client asks the provider for it; Kairos asks for it.
+
+\paragraph{In one line.} Kairos costs more on a short task, because more roles work on it; in return it gets to the end where the
+same model, on its own, stopped.

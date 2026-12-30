@@ -1,0 +1,39 @@
+{
+    "testdir": "/workspace/bench/2026-11-19-13-20-46--nudo_moe/javascript/exercises/practice/react",
+    "testcase": "react",
+    "model": "openai/qwen3.6-35b-a3b",
+    "edit_format": "whole",
+    "tests_outcomes": [
+        false,
+        false
+    ],
+    "cost": 0.0,
+    "duration": 177.6327896118164,
+    "test_timeouts": 0,
+    "commit_hash": "5dc9490-dirty",
+    "num_error_outputs": 1,
+    "num_user_asks": 2,
+    "num_exhausted_context_windows": 1,
+    "num_malformed_responses": 0,
+    "syntax_errors": 0,
+    "indentation_errors": 0,
+    "lazy_comments": 0,
+    "reasoning_effort": null,
+    "prompt_tokens": 5964,
+    "completion_tokens": 2562,
+    "thinking_tokens": null,
+    "chat_hashes": [
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "ef53b8f3c3f508d1bf951032aff11397695a89d8"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "ec2389765c0a6864e18eca61e598cf5b599df361"
+        ],
+        [
+            "f882552681952329625f70f91f00df215d34bb4a",
+            "756e9cf6e10d939a1e1cd034036f34cb14c50325"
+        ]
+    ]
+}
